@@ -114,7 +114,10 @@ class SettingsViewModelTest {
         return store
     }
 
-    private fun newViewModel(client: AiClient = FakeAiClient()): SettingsViewModel =
+    private fun newViewModel(
+        client: AiClient = FakeAiClient(),
+        imageStore: ImageStore = this.imageStore,
+    ): SettingsViewModel =
         SettingsViewModel(
             keyStore = keyStore,
             settingsStore = settingsStore,
@@ -458,6 +461,51 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertThat(vm.clearHistoryFailed.value).isFalse()
+    }
+
+    @Test
+    fun history_usage_degrades_to_zero_bytes_when_the_screenshot_measurement_fails() = runTest {
+        sessions.value = listOf(session("a"), session("b"))
+        val failingImageStore = mockk<ImageStore>(relaxed = true)
+        coEvery { failingImageStore.totalBytes() } throws IllegalStateException("boom")
+
+        val vm = newViewModel(imageStore = failingImageStore)
+        advanceUntilIdle()
+
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(2, 0L))
+
+        // The flow keeps collecting after the failure instead of completing with a stale count.
+        sessions.value = listOf(session("c"))
+        advanceUntilIdle()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(1, 0L))
+    }
+
+    @Test
+    fun a_partial_clear_that_left_screenshots_can_be_retried() = runTest {
+        sessions.value = listOf(session("a"))
+        screenshotBytes = 4_096L
+        // The first attempt deletes the rows and then fails while deleting screenshots.
+        coEvery { sessionStore.clearAll() } coAnswers {
+            sessions.value = emptyList()
+            throw IllegalStateException("screenshots")
+        }
+        val vm = newViewModel()
+        advanceUntilIdle()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(1, 4_096L))
+
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        assertThat(vm.clearHistoryFailed.value).isTrue()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 4_096L))
+
+        // The orphaned screenshots remain, so a retry can still clear them.
+        coEvery { sessionStore.clearAll() } coAnswers { screenshotBytes = 0L }
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        assertThat(vm.clearHistoryFailed.value).isFalse()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0L))
     }
 
     private class FakeApiKeyStore : ApiKeyStore {

@@ -284,6 +284,33 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun clear_history_with_only_screenshots_stays_tappable_and_uses_the_orphan_copy() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var cleared = 0
+        setSettingsContent(
+            historyUsage = HistoryUsage(0, 2_400_000L),
+            onClearAllHistory = { cleared++ },
+        )
+        val usage = context.getString(
+            R.string.settings_clear_history_orphans,
+            Formatter.formatShortFileSize(context, 2_400_000L),
+        )
+
+        composeRule.onNodeWithText(usage).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message_orphans))
+            .assertIsDisplayed()
+        // The orphan case must never claim that zero records will be deleted.
+        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message, 0))
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).performClick()
+
+        assertEquals(1, cleared)
+    }
+
+    @Test
     fun clear_history_failure_is_shown_inline() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         setSettingsContent(

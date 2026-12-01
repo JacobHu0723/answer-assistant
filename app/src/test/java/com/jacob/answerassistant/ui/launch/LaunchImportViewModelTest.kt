@@ -94,12 +94,13 @@ class LaunchImportViewModelTest {
     private val projection: MediaProjection = mockk(relaxed = true)
     private val sessionStore = FakeSessionStore()
 
-    private fun newViewModel(): LaunchImportViewModel = LaunchImportViewModel(
+    private fun newViewModel(sdkInt: Int = 35): LaunchImportViewModel = LaunchImportViewModel(
         permissionChecker = permissionChecker,
         serviceStarter = serviceStarter,
         overlayController = overlay,
         captureSessionHolder = captureSessionHolder,
         sessionStore = sessionStore,
+        sdkInt = sdkInt,
     )
 
     /** Simulates the service obtaining the projection after a successful start. */
@@ -173,7 +174,8 @@ class LaunchImportViewModelTest {
 
     @Test
     fun overlay_granted_result_requests_media_projection() = runTest {
-        val vm = newViewModel()
+        // Below Android 15 there is no whole-screen hint, so the consent request is direct.
+        val vm = newViewModel(sdkInt = 34)
         val events = collectEvents(vm)
 
         vm.onOverlayPermissionResult()
@@ -236,7 +238,8 @@ class LaunchImportViewModelTest {
 
     @Test
     fun granted_overlay_permission_requests_media_projection() = runTest {
-        val vm = newViewModel()
+        // Below Android 15 the consent request is direct: no whole-screen hint first.
+        val vm = newViewModel(sdkInt = 34)
         val events = collectEvents(vm)
 
         vm.onCapturePressed()
@@ -244,6 +247,101 @@ class LaunchImportViewModelTest {
 
         assertThat(events).containsExactly(LaunchEvent.RequestMediaProjection)
         assertThat(serviceStarter.startCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun android_15_capture_shows_the_full_screen_hint_without_requesting_consent() = runTest {
+        val vm = newViewModel(sdkInt = 35)
+        val events = collectEvents(vm)
+
+        vm.onCapturePressed()
+        runCurrent()
+
+        assertThat(vm.showFullScreenHint.value).isTrue()
+        assertThat(events).isEmpty()
+        assertThat(serviceStarter.startCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun confirming_the_hint_hides_it_and_requests_consent_once() = runTest {
+        val vm = newViewModel(sdkInt = 35)
+        val events = collectEvents(vm)
+        vm.onCapturePressed()
+        runCurrent()
+
+        vm.confirmFullScreenHint()
+        runCurrent()
+
+        assertThat(vm.showFullScreenHint.value).isFalse()
+        assertThat(events).containsExactly(LaunchEvent.RequestMediaProjection)
+    }
+
+    @Test
+    fun dismissing_the_hint_neither_requests_consent_nor_shows_an_error() = runTest {
+        val vm = newViewModel(sdkInt = 35)
+        val events = collectEvents(vm)
+        vm.onCapturePressed()
+        runCurrent()
+
+        vm.dismissFullScreenHint()
+        runCurrent()
+
+        assertThat(vm.showFullScreenHint.value).isFalse()
+        assertThat(vm.error.value).isNull()
+        assertThat(events).isEmpty()
+    }
+
+    @Test
+    fun a_capture_after_acknowledging_the_hint_requests_consent_directly() = runTest {
+        val vm = newViewModel(sdkInt = 35)
+        val events = collectEvents(vm)
+        vm.onCapturePressed()
+        vm.confirmFullScreenHint()
+        runCurrent()
+
+        vm.onCapturePressed()
+        runCurrent()
+
+        assertThat(vm.showFullScreenHint.value).isFalse()
+        assertThat(events).containsExactly(
+            LaunchEvent.RequestMediaProjection,
+            LaunchEvent.RequestMediaProjection,
+        )
+    }
+
+    @Test
+    fun below_android_15_capture_requests_consent_directly() = runTest {
+        val vm = newViewModel(sdkInt = 34)
+        val events = collectEvents(vm)
+
+        vm.onCapturePressed()
+        runCurrent()
+
+        assertThat(vm.showFullScreenHint.value).isFalse()
+        assertThat(events).containsExactly(LaunchEvent.RequestMediaProjection)
+    }
+
+    @Test
+    fun android_15_overlay_grant_shows_the_hint_only_once() = runTest {
+        val vm = newViewModel(sdkInt = 35)
+        val events = collectEvents(vm)
+
+        vm.onOverlayPermissionResult()
+        runCurrent()
+        assertThat(vm.showFullScreenHint.value).isTrue()
+        assertThat(events).isEmpty()
+
+        vm.confirmFullScreenHint()
+        runCurrent()
+        assertThat(events).containsExactly(LaunchEvent.RequestMediaProjection)
+
+        vm.onOverlayPermissionResult()
+        runCurrent()
+        assertThat(vm.showFullScreenHint.value).isFalse()
+        assertThat(events).containsExactly(
+            LaunchEvent.RequestMediaProjection,
+            LaunchEvent.RequestMediaProjection,
+        )
     }
 
     @Test

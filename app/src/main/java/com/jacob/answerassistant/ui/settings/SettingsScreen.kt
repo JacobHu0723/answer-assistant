@@ -627,6 +627,10 @@ private fun ClearAllKeysRow(onClearAllKeys: () -> Unit) {
  * Data-management row for clearing all history: shows the record count and screenshot usage,
  * opens a destructive confirmation dialog, reports progress and failures, and does nothing when
  * no records exist. All state arrives as parameters, so it stays stateless for tests (R58).
+ *
+ * The row is disabled only when there is nothing at all to delete. Sessions can be gone while
+ * screenshots remain after a partially failed clear; that orphan state must stay tappable so the
+ * user can retry (T14 review).
  */
 @Composable
 private fun ClearHistoryRow(
@@ -636,16 +640,23 @@ private fun ClearHistoryRow(
     onClearAllHistory: () -> Unit,
 ) {
     var showConfirm by remember { mutableStateOf(false) }
-    val hasHistory = usage.sessionCount > 0
+    val hasData = usage.sessionCount > 0 || usage.bytes > 0L
+    val hasOrphanScreenshots = usage.sessionCount == 0 && usage.bytes > 0L
     val context = LocalContext.current
-    val usageText = if (hasHistory) {
-        stringResource(
+    val formattedBytes = Formatter.formatShortFileSize(context, usage.bytes)
+    val usageText = when {
+        usage.sessionCount > 0 -> stringResource(
             R.string.settings_clear_history_usage,
             usage.sessionCount,
-            Formatter.formatShortFileSize(context, usage.bytes),
+            formattedBytes,
         )
-    } else {
-        stringResource(R.string.settings_clear_history_empty)
+
+        hasOrphanScreenshots -> stringResource(
+            R.string.settings_clear_history_orphans,
+            formattedBytes,
+        )
+
+        else -> stringResource(R.string.settings_clear_history_empty)
     }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -654,7 +665,7 @@ private fun ClearHistoryRow(
             .fillMaxWidth()
             .testTag(SETTINGS_CLEAR_HISTORY_TAG)
             .clickable(
-                enabled = hasHistory && !isClearing,
+                enabled = hasData && !isClearing,
                 role = Role.Button,
                 onClick = { showConfirm = true },
             )
@@ -668,7 +679,7 @@ private fun ClearHistoryRow(
             Icon(
                 imageVector = Icons.Filled.History,
                 contentDescription = null,
-                tint = if (hasHistory) {
+                tint = if (hasData) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -680,7 +691,7 @@ private fun ClearHistoryRow(
             Text(
                 text = stringResource(R.string.settings_clear_history),
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (hasHistory) {
+                color = if (hasData) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -708,10 +719,14 @@ private fun ClearHistoryRow(
             title = { Text(stringResource(R.string.settings_clear_history_title)) },
             text = {
                 Text(
-                    stringResource(
-                        R.string.settings_clear_history_message,
-                        usage.sessionCount,
-                    ),
+                    if (hasOrphanScreenshots) {
+                        stringResource(R.string.settings_clear_history_message_orphans)
+                    } else {
+                        stringResource(
+                            R.string.settings_clear_history_message,
+                            usage.sessionCount,
+                        )
+                    },
                 )
             },
             confirmButton = {

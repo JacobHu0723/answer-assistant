@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +44,11 @@ import java.io.File
 /** Test tag of the recent-session card (R48). */
 const val LAUNCH_RECENT_CARD_TAG = "launch_recent_card"
 
+/** Test tags for the Android 15 whole-screen guidance dialog. */
+const val LAUNCH_FULLSCREEN_HINT_TAG = "launch_fullscreen_hint"
+const val LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG = "launch_fullscreen_hint_confirm"
+const val LAUNCH_FULLSCREEN_HINT_CANCEL_TAG = "launch_fullscreen_hint_cancel"
+
 /**
  * Launch screen: start screen capture, or import from the album. A denied capture permission
  * shows an inline error with a retry action; the start button is disabled while capturing.
@@ -53,14 +59,24 @@ fun LaunchImportScreen(
     isCapturing: Boolean = false,
     error: LaunchError? = null,
     recentSession: SessionEntity? = null,
+    showFullScreenHint: Boolean = false,
     onStartCapture: () -> Unit = {},
     onRetry: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
     onOpenRecent: (String) -> Unit = {},
+    onConfirmFullScreenHint: () -> Unit = {},
+    onDismissFullScreenHint: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
     ReportTabBarScrolling { scrollState.isScrollInProgress }
+
+    if (showFullScreenHint) {
+        FullScreenHintDialog(
+            onConfirm = onConfirmFullScreenHint,
+            onDismiss = onDismissFullScreenHint,
+        )
+    }
 
     // Scrolls when the content is taller than the screen but stays vertically centered when it
     // fits, so small screens can reach the CTA without changing the normal layout (R68).
@@ -115,6 +131,39 @@ fun LaunchImportScreen(
             }
         }
     }
+}
+
+@Composable
+private fun FullScreenHintDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_TAG),
+        title = { Text(stringResource(R.string.launch_fullscreen_hint_title)) },
+        text = {
+            // Plain, full-size body: the whole-screen choice is the point of this dialog.
+            Text(
+                text = stringResource(R.string.launch_fullscreen_hint_body),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG),
+            ) {
+                Text(stringResource(R.string.launch_fullscreen_hint_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CANCEL_TAG),
+            ) {
+                Text(stringResource(R.string.launch_fullscreen_hint_cancel))
+            }
+        },
+    )
 }
 
 @Composable

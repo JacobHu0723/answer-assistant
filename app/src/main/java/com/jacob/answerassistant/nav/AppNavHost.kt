@@ -71,16 +71,21 @@ fun AppNavHost(
             val isCapturing by launchViewModel.isCapturing.collectAsStateWithLifecycle()
             val error by launchViewModel.error.collectAsStateWithLifecycle()
             val recentSession by launchViewModel.recentSession.collectAsStateWithLifecycle()
+            val showFullScreenHint by
+                launchViewModel.showFullScreenHint.collectAsStateWithLifecycle()
             LaunchImportScreen(
                 isCapturing = isCapturing,
                 error = error,
                 recentSession = recentSession,
+                showFullScreenHint = showFullScreenHint,
                 onStartCapture = launchViewModel::onCapturePressed,
                 onRetry = launchViewModel::onCapturePressed,
                 onImportAlbum = { navController.navigate(AppRoutes.ALBUM) },
                 onOpenRecent = { sessionId ->
                     navController.navigate(AppRoutes.session(sessionId))
                 },
+                onConfirmFullScreenHint = launchViewModel::confirmFullScreenHint,
+                onDismissFullScreenHint = launchViewModel::dismissFullScreenHint,
             )
         }
 

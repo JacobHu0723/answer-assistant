@@ -25,10 +25,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -97,11 +98,27 @@ class SettingsViewModel @Inject constructor(
     /** True when the last clear attempt failed; reset by the next attempt. */
     val clearHistoryFailed: StateFlow<Boolean> = _clearHistoryFailed.asStateFlow()
 
-    /** Saved record count and screenshot bytes, refreshed whenever the sessions change. */
-    val historyUsage: StateFlow<HistoryUsage> = sessionStore.observeSessions()
-        .map { sessions -> HistoryUsage(sessions.size, imageStore.totalBytes()) }
-        .flowOn(ioDispatcher)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, HistoryUsage(0, 0))
+    /** Bumped after a successful clear so the usage re-measures even when the rows were gone. */
+    private val usageRefresh = MutableStateFlow(0L)
+
+    /**
+     * Saved record count and screenshot bytes, refreshed whenever the sessions change or a clear
+     * succeeds. A failed screenshot measurement degrades to 0 bytes for that emission instead of
+     * throwing: an exception here would end this flow and freeze the record count (T14 review).
+     */
+    val historyUsage: StateFlow<HistoryUsage> =
+        combine(sessionStore.observeSessions(), usageRefresh) { sessions, _ ->
+            val bytes = try {
+                imageStore.totalBytes()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                0L
+            }
+            HistoryUsage(sessions.size, bytes)
+        }
+            .flowOn(ioDispatcher)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, HistoryUsage(0, 0))
 
     init {
         refreshKeyHints()
@@ -136,6 +153,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 sessionStore.clearAll()
+                // A retry after a partial clear has no rows left to delete, so the sessions flow
+                // does not emit; re-measure explicitly so the row leaves the orphan state.
+                usageRefresh.update { it + 1 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

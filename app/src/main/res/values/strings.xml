@@ -7,6 +7,10 @@
     <string name="launch_start_screen">开始识屏</string>
     <string name="launch_import_album">从相册导入</string>
     <string name="launch_retry">重试</string>
+    <string name="launch_fullscreen_hint_title">共享整个屏幕</string>
+    <string name="launch_fullscreen_hint_body">Android 15 会询问要共享的范围。请选择「整个屏幕」；如果只共享单个应用，切换应用后将停止识屏。</string>
+    <string name="launch_fullscreen_hint_confirm">知道了</string>
+    <string name="launch_fullscreen_hint_cancel">取消</string>
     <string name="album_title">从相册导入</string>
     <string name="album_pick">选择图片</string>
     <string name="album_change">重新选择</string>
@@ -93,9 +97,11 @@
     <string name="settings_cancel">取消</string>
     <string name="settings_clear_history">清空历史记录</string>
     <string name="settings_clear_history_usage">%1$d 条记录 · %2$s</string>
+    <string name="settings_clear_history_orphans">仅剩截图 · %1$s</string>
     <string name="settings_clear_history_empty">暂无记录</string>
     <string name="settings_clear_history_title">清空历史记录？</string>
     <string name="settings_clear_history_message">将删除 %1$d 条记录及其截图，此操作不可撤销。</string>
+    <string name="settings_clear_history_message_orphans">将删除剩余截图，此操作不可恢复。</string>
     <string name="settings_clear_history_confirm">清空</string>
     <string name="settings_clear_history_failed">清空失败，请重试</string>
     <string name="settings_privacy_notice">截图会发送给所选模型服务商用于解答，不会上传到其他服务器。API Key 仅加密保存在本机。</string>

@@ -2,6 +2,7 @@ package com.jacob.answerassistant.ui.launch
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +10,7 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.capture.CaptureSessionHolder
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.di.SdkInt
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
@@ -66,10 +68,18 @@ class LaunchImportViewModel @Inject constructor(
     private val overlayController: OverlayController,
     captureSessionHolder: CaptureSessionHolder,
     sessionStore: SessionStore,
+    @SdkInt private val sdkInt: Int,
 ) : ViewModel() {
 
     private val _isCapturing = MutableStateFlow(captureSessionHolder.running.value)
     val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
+
+    /** Whether the Android 15 whole-screen guidance dialog should be shown before consent. */
+    private val _showFullScreenHint = MutableStateFlow(false)
+    val showFullScreenHint: StateFlow<Boolean> = _showFullScreenHint.asStateFlow()
+
+    /** Android 15's chooser defaults to one app; the hint has been read once per ViewModel. */
+    private var fullScreenHintAcknowledged = false
 
     /** The most recently updated session, shown as the launch screen's recent card (R48). */
     val recentSession: StateFlow<SessionEntity?> = sessionStore.observeSessions()
@@ -105,7 +115,7 @@ class LaunchImportViewModel @Inject constructor(
         if (!permissionChecker.canDrawOverlays()) {
             _events.tryEmit(LaunchEvent.RequestOverlayPermission)
         } else {
-            _events.tryEmit(LaunchEvent.RequestMediaProjection)
+            requestProjection()
         }
     }
 
@@ -117,10 +127,38 @@ class LaunchImportViewModel @Inject constructor(
     fun onOverlayPermissionResult() {
         if (permissionChecker.canDrawOverlays()) {
             _error.value = null
-            _events.tryEmit(LaunchEvent.RequestMediaProjection)
+            requestProjection()
         } else {
             _error.value = LaunchError.OverlayPermissionRequired
         }
+    }
+
+    /**
+     * On Android 15 the MediaProjection chooser defaults to a single app, which stops the capture
+     * as soon as the user switches apps. Explain the whole-screen choice once before the system
+     * dialog; every other platform goes straight to consent.
+     */
+    private fun requestProjection() {
+        val needsFullScreenHint = sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            !fullScreenHintAcknowledged
+        if (needsFullScreenHint) {
+            _showFullScreenHint.value = true
+        } else {
+            _events.tryEmit(LaunchEvent.RequestMediaProjection)
+        }
+    }
+
+    /** The whole-screen hint was read: remember it and continue to the system consent dialog. */
+    fun confirmFullScreenHint() {
+        fullScreenHintAcknowledged = true
+        _showFullScreenHint.value = false
+        _error.value = null
+        _events.tryEmit(LaunchEvent.RequestMediaProjection)
+    }
+
+    /** The whole-screen hint was dismissed: no capture and no error, the user can decide later. */
+    fun dismissFullScreenHint() {
+        _showFullScreenHint.value = false
     }
 
     /** Result of the MediaProjection consent dialog: start the service or report denial. */
