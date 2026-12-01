@@ -1,5 +1,7 @@
 package com.jacob.answerassistant.overlay.ui
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -42,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +65,11 @@ import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.component.PrimaryButton
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.overlay.PanelMotion
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
 import com.jacob.answerassistant.session.SessionState
+import kotlinx.coroutines.delay
 
 /**
  * Content of the floating answer panel: drag handle, model chip, copy/minimize/close actions,
@@ -90,6 +95,14 @@ fun AnswerPanelContent(
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
     dark: Boolean = isSystemInDarkTheme(),
+    /**
+     * Bumped after a successful capture (Spec §8.1). Each change runs a 180ms accent border
+     * flash; it is a color/alpha transition, so it stays under reduced motion (R69).
+     */
+    flashToken: Int = 0,
+    /** Token already flashed by this panel; prevents a restore from replaying it. */
+    lastFlashedToken: Int = flashToken,
+    onFlashShown: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val streaming = state is SessionState.Streaming
@@ -109,7 +122,36 @@ fun AnswerPanelContent(
     val genericError = captureError
         ?: stateError?.takeIf { it.sessionId.isNotEmpty() }?.message
 
-    PanelSurface(modifier = modifier.fillMaxSize()) {
+    val highlight = remember { Animatable(0f) }
+    LaunchedEffect(flashToken) {
+        if (flashToken <= 0 || flashToken == lastFlashedToken) return@LaunchedEffect
+        onFlashShown(flashToken)
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            // Reduced motion keeps the capture feedback (R69). A tween would snap through both
+            // ends within one frame when animators are disabled, so hold the highlight instead.
+            highlight.snapTo(1f)
+            delay(PanelMotion.CaptureHighlightDurationMs.toLong())
+            highlight.snapTo(0f)
+        } else {
+            highlight.snapTo(0f)
+            highlight.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = PanelMotion.CaptureHighlightDurationMs / 2,
+                    easing = PanelMotion.EaseOut,
+                ),
+            )
+            highlight.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = PanelMotion.CaptureHighlightDurationMs / 2),
+            )
+        }
+    }
+
+    PanelSurface(
+        modifier = modifier.fillMaxSize(),
+        highlightAlpha = { highlight.value },
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             PanelHeader(
                 modelName = modelName,
@@ -219,7 +261,11 @@ fun MinimizedPanelHandle(onOpen: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PanelSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun PanelSurface(
+    modifier: Modifier = Modifier,
+    highlightAlpha: () -> Float = { 0f },
+    content: @Composable () -> Unit,
+) {
     val glass = LocalGlassColors.current
     val shape = RoundedCornerShape(24.dp)
     Box(
@@ -236,6 +282,18 @@ private fun PanelSurface(modifier: Modifier = Modifier, content: @Composable () 
             .border(width = Tokens.GlassBorderWidth, color = glass.edgeHighlight, shape = shape),
     ) {
         content()
+        // Capture-success edge highlight. `graphicsLayer` alpha reads the animation state in the
+        // draw phase, so the flash never triggers layout or recomposition of the panel content.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = highlightAlpha() }
+                .border(
+                    width = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = shape,
+                ),
+        )
     }
 }
 

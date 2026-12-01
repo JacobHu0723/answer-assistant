@@ -1,14 +1,17 @@
 package com.jacob.answerassistant.overlay
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.View
+import android.view.ViewPropertyAnimator
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,6 +33,11 @@ data class PanelUiState(
     val localError: String? = null,
     /** App-wide dark flag resolved from settings, shared with the app's theme (R57). */
     val darkTheme: Boolean = false,
+    /**
+     * Bumped by [AnswerPanelWindow.flashEdgeHighlight] after a successful capture; the content
+     * animates a 180ms accent border whenever it changes (Spec §8.1, §12.5).
+     */
+    val flashToken: Int = 0,
 )
 
 /**
@@ -65,6 +73,30 @@ class AnswerPanelWindow(
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var params: WindowManager.LayoutParams? = null
 
+    /** In-flight entrance animation on the window root, cancelled by dismissal or removal. */
+    private var enterAnimator: ViewPropertyAnimator? = null
+
+    /** In-flight exit animation on the window root, cancelled when the panel is reopened. */
+    private var exitAnimator: ViewPropertyAnimator? = null
+
+    /** True while the exit animation runs; the window is removed when it ends. */
+    private var dismissing = false
+
+    /**
+     * Identifies the current exit animation. Bumped whenever the exit is cancelled or the window
+     * is torn down, so a stale `withEndAction` cannot complete a dismissal that no longer exists.
+     */
+    private var dismissalToken = 0
+    private var dismissCallback: (() -> Unit)? = null
+
+    private val flashTokens = FlashTokenCounter()
+
+    /**
+     * Token the content has already flashed. Kept on the window (not in the composition) so
+     * restoring a minimized panel does not replay the highlight of an earlier capture.
+     */
+    private val lastFlashedToken = mutableIntStateOf(0)
+
     private var attached = false
     private var hidden = false
     private var inputFocusable = false
@@ -83,12 +115,15 @@ class AnswerPanelWindow(
         get() = (screenSize(context).y * PANEL_HEIGHT_FRACTION).roundToInt()
 
     fun show(initial: PanelUiState = PanelUiState()) {
+        // Reopening during the exit animation must win: cancel the exit, restore the view and
+        // continue as an ordinary attached panel instead of finishing the dismissal.
+        cancelDismissal()
         if (attached) {
             render(initial)
             restore()
             return
         }
-        panelState.value = initial
+        panelState.value = initial.copy(flashToken = flashTokens.token)
         val screen = screenSize(context)
         val width = panelWidth
         val height = panelHeight
@@ -153,6 +188,9 @@ class AnswerPanelWindow(
                                 lastAnswer = panelState.value.lastAnswer,
                                 localError = panelState.value.localError,
                                 onOpenSettings = callbacks.onOpenSettings,
+                                flashToken = panelState.value.flashToken,
+                                lastFlashedToken = lastFlashedToken.intValue,
+                                onFlashShown = { lastFlashedToken.intValue = it },
                                 onInputFocusChanged = { focused ->
                                     if (focused) activateInputFocus() else deactivateInputFocus()
                                 },
@@ -176,11 +214,26 @@ class AnswerPanelWindow(
         attached = true
         hidden = false
         minimizedState.value = false
+        playEntrance(windowView)
     }
 
-    /** Pushes the latest session, answer and model name into the composition. Main thread only. */
+    /**
+     * Pushes the latest session, answer and model name into the composition. Main thread only.
+     *
+     * The flash token is owned by the window, so a render never resets a pending highlight.
+     */
     fun render(ui: PanelUiState) {
-        panelState.value = ui
+        panelState.value = ui.copy(flashToken = flashTokens.token)
+    }
+
+    /**
+     * Bumps the capture-highlight token, so the content flashes its 180ms accent border. While
+     * the panel is minimized there is no border to flash, so the bump is skipped entirely and a
+     * later restore does not replay it (Spec §8.1).
+     */
+    fun flashEdgeHighlight() {
+        if (minimizedState.value) return
+        panelState.value = panelState.value.copy(flashToken = flashTokens.bump())
     }
 
     /** Collapses the panel into its 44dp edge handle, keeping [lastPanelY] for restore. */
@@ -219,8 +272,54 @@ class AnswerPanelWindow(
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
-    /** Removes the window and disposes its composition. */
+    /**
+     * Animates the panel out and removes it when the 240ms exit ends (Spec §12.5). When the
+     * window is not attached the callback runs immediately. Calling [show] during the exit
+     * cancels it, restores the view and keeps the window attached.
+     */
+    fun dismiss(onDismissed: () -> Unit = {}) {
+        if (!attached) {
+            onDismissed()
+            return
+        }
+        if (dismissing) {
+            // A second close keeps the single exit animation; the newest callback completes it.
+            dismissCallback = onDismissed
+            return
+        }
+        val view = root
+        if (view == null) {
+            onDismissed()
+            return
+        }
+        cancelEntryAnimation()
+        val reducedMotion = !ValueAnimator.areAnimatorsEnabled()
+        dismissing = true
+        dismissCallback = onDismissed
+        val token = ++dismissalToken
+        val endScale = PanelMotion.exitScale(reducedMotion)
+        val animator = view.animate()
+            .alpha(0f)
+            .scaleX(endScale)
+            .scaleY(endScale)
+            .setDuration(PanelMotion.EnterExitDurationMs.toLong())
+            .setInterpolator(PanelMotion.viewInterpolator())
+            .withEndAction { completeDismissal(token) }
+        exitAnimator = animator
+        animator.start()
+    }
+
+    /**
+     * Removes the window immediately and disposes its composition. Cancels any entrance or exit
+     * animation; idempotent and never throws.
+     */
     fun remove() {
+        // Invalidate any pending exit end action before cancelling it: cancelling an animator
+        // may run its end action synchronously.
+        dismissing = false
+        dismissalToken += 1
+        dismissCallback = null
+        cancelAnimations()
         deactivateInputFocus()
         hideIme()
         val view = root
@@ -235,6 +334,60 @@ class AnswerPanelWindow(
         hidden = false
         inputFocusable = false
         minimizedState.value = false
+    }
+
+    private fun playEntrance(view: View) {
+        val reducedMotion = !ValueAnimator.areAnimatorsEnabled()
+        val startScale = PanelMotion.enterScale(reducedMotion)
+        view.alpha = 0f
+        view.scaleX = startScale
+        view.scaleY = startScale
+        val animator = view.animate()
+            .alpha(1f)
+            .scaleX(PanelMotion.FullScale)
+            .scaleY(PanelMotion.FullScale)
+            .setDuration(PanelMotion.EnterExitDurationMs.toLong())
+            .setInterpolator(PanelMotion.viewInterpolator())
+        enterAnimator = animator
+        animator.start()
+    }
+
+    private fun completeDismissal(token: Int) {
+        if (token != dismissalToken || !dismissing) return
+        val callback = dismissCallback
+        dismissing = false
+        dismissalToken += 1
+        dismissCallback = null
+        exitAnimator = null
+        remove()
+        callback?.invoke()
+    }
+
+    private fun cancelDismissal() {
+        if (!dismissing) return
+        // Invalidate before cancelling: cancelling runs the end action synchronously.
+        dismissing = false
+        dismissalToken += 1
+        dismissCallback = null
+        val animator = exitAnimator
+        exitAnimator = null
+        animator?.cancel()
+        val view = root ?: return
+        view.alpha = PanelMotion.FullScale
+        view.scaleX = PanelMotion.FullScale
+        view.scaleY = PanelMotion.FullScale
+    }
+
+    private fun cancelEntryAnimation() {
+        val animator = enterAnimator
+        enterAnimator = null
+        animator?.cancel()
+    }
+
+    private fun cancelAnimations() {
+        cancelEntryAnimation()
+        exitAnimator?.cancel()
+        exitAnimator = null
     }
 
     /** Hides the panel (or handle) for a screenshot, or restores it exactly (R32). */
@@ -351,6 +504,11 @@ class AnswerPanelWindow(
     @VisibleForTesting
     internal val isHiddenForCapture: Boolean
         get() = hidden
+
+    /** The capture-highlight token currently pushed into the composition. */
+    @VisibleForTesting
+    internal val currentFlashToken: Int
+        get() = panelState.value.flashToken
 
     @VisibleForTesting
     internal val isViewVisible: Boolean

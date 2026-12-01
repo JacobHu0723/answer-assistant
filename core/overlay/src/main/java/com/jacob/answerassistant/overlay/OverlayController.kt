@@ -122,6 +122,9 @@ class OverlayController @Inject constructor(
     fun showAnswerPanel() = onMain {
         localError = null
         openPanel()
+        // MainActivity calls this only after a good frame, so this is the single capture-success
+        // signal: flash the panel edge instead of showing a toast (Spec §8.1, §12.5).
+        panel?.flashEdgeHighlight()
     }
 
     /**
@@ -136,8 +139,11 @@ class OverlayController @Inject constructor(
     private fun openPanel() {
         val existing = panel
         if (existing != null) {
-            existing.restore()
-            renderPanel()
+            // show() cancels an in-flight animated dismissal and restores a minimized panel.
+            existing.show(panelUiState())
+            // hidePanel() stops the observers when a dismissal starts, so a reopen during the
+            // exit must start them again. Calling it while they run is a no-op.
+            startObservers()
             return
         }
         sessionState = sessionManager.state.value
@@ -145,7 +151,7 @@ class OverlayController @Inject constructor(
         lastAnswer = (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
         val window = AnswerPanelWindow(context = context, callbacks = panelCallbacks())
         panel = window
-        window.show(PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme))
+        window.show(panelUiState())
         if (hiddenForCapture) window.setHidden(true)
         bringPillAbovePanel()
         startObservers()
@@ -282,8 +288,11 @@ class OverlayController @Inject constructor(
     }
 
     private fun renderPanel() {
-        panel?.render(PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme))
+        panel?.render(panelUiState())
     }
+
+    private fun panelUiState() =
+        PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme)
 
     private fun isSystemDark(context: Context): Boolean =
         isSystemDark(context.resources.configuration)
@@ -296,13 +305,33 @@ class OverlayController @Inject constructor(
         hidePanel()
     }
 
+    /**
+     * Closes the panel with the 240ms exit animation and clears the controller only once the
+     * window is gone (Spec §12.5). A capture during the exit reopens the same window through
+     * [openPanel], which cancels the animation, so this callback does not run then.
+     */
     private fun hidePanel() {
         stateJob?.cancel()
         stateJob = null
         settingsJob?.cancel()
         settingsJob = null
-        panel?.remove()
-        panel = null
+        val window = panel
+        if (window == null) {
+            clearPanelState()
+            return
+        }
+        window.dismiss {
+            // A reopen during the exit keeps the same window and cancels this callback; only a
+            // dismissal that really completed may clear the panel and its state.
+            if (panel === window) {
+                panel = null
+                clearPanelState()
+            }
+        }
+    }
+
+    /** Forgets the displayed answer once the panel window is gone. */
+    private fun clearPanelState() {
         lastAnswer = null
         localError = null
         sessionState = SessionState.Idle
