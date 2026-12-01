@@ -1,0 +1,398 @@
+package com.jacob.answerassistant.overlay
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import com.jacob.answerassistant.overlay.ui.AnswerPanelContent
+import com.jacob.answerassistant.overlay.ui.MinimizedPanelHandle
+import com.jacob.answerassistant.session.SessionState
+import kotlin.math.roundToInt
+
+/** Everything the answer panel renders, pushed in by [OverlayController]. */
+data class PanelUiState(
+    val session: SessionState = SessionState.Idle,
+    val lastAnswer: String? = null,
+    val modelName: String = "自定义",
+)
+
+/**
+ * The answer panel window and its 44dp minimized handle.
+ *
+ * The window is `TYPE_APPLICATION_OVERLAY` and non-focusable until the user touches the input
+ * row; then `FLAG_NOT_FOCUSABLE` is cleared and `SOFT_INPUT_ADJUST_RESIZE` lets the IME push the
+ * panel up (R31). Dragging the header moves the window; releasing within 24dp of the left, right
+ * or bottom edge collapses it into the edge handle, and tapping the handle restores the previous
+ * vertical position (R33).
+ */
+class AnswerPanelWindow(
+    private val context: Context,
+    private val callbacks: Callbacks,
+) {
+
+    /** Panel actions; the window handles minimize and handle taps itself. */
+    data class Callbacks(
+        val onSend: (String) -> Unit = {},
+        val onStop: () -> Unit = {},
+        val onCopy: () -> Unit = {},
+        val onRetry: () -> Unit = {},
+        val onClose: () -> Unit = {},
+        val onOpenSettings: () -> Unit = {},
+    )
+
+    private val windowManager = context.getSystemService(WindowManager::class.java)
+
+    private val panelState = mutableStateOf(PanelUiState())
+    private val minimizedState = mutableStateOf(false)
+
+    private var root: View? = null
+    private var lifecycleOwner: OverlayLifecycleOwner? = null
+    private var params: WindowManager.LayoutParams? = null
+
+    private var attached = false
+    private var hidden = false
+    private var inputFocusable = false
+    private var lastPanelY = 0
+    private val locationOnScreen = IntArray(2)
+
+    /** Window content origin in screen pixels, including any system-bar inset. */
+    private fun contentOrigin(): Offset {
+        val view = root ?: return Offset.Zero
+        view.getLocationOnScreen(locationOnScreen)
+        return Offset(locationOnScreen[0].toFloat(), locationOnScreen[1].toFloat())
+    }
+
+    private val panelWidth: Int get() = screenSize(context).x - context.dp(PANEL_HORIZONTAL_MARGIN_DP)
+    private val panelHeight: Int
+        get() = (screenSize(context).y * PANEL_HEIGHT_FRACTION).roundToInt()
+
+    fun show(initial: PanelUiState = PanelUiState()) {
+        if (attached) {
+            render(initial)
+            restore()
+            return
+        }
+        panelState.value = initial
+        val screen = screenSize(context)
+        val width = panelWidth
+        val height = panelHeight
+        lastPanelY = screen.y - height - context.dp(PANEL_BOTTOM_MARGIN_DP)
+
+        val layoutParams = WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
+            y = lastPanelY
+        }
+
+        val owner = OverlayLifecycleOwner()
+        val dragInterceptor = OverlayDragInterceptor(
+            slopPx = context.dp(DRAG_SLOP_DP).toFloat(),
+            canStart = { _, y ->
+                !minimizedState.value && y <= context.dp(HEADER_DRAG_HEIGHT_DP)
+            },
+            onDown = { _, y ->
+                if (!minimizedState.value &&
+                    y >= rootHeight() - context.dp(INPUT_TOUCH_ZONE_DP)
+                ) {
+                    activateInputFocus()
+                }
+            },
+            onDrag = { dx, dy -> moveBy(dx, dy) },
+            onDragEnd = { x, y -> endDragAt(x, y) },
+        )
+        val windowView = OverlayComposeView(context)
+        // The window root must expose the owners too: the Compose recomposer resolves them by
+        // walking up from the root view of the window, not from the ComposeView.
+        windowView.setViewTreeLifecycleOwner(owner)
+        windowView.setViewTreeSavedStateRegistryOwner(owner)
+        windowView.composeView.apply {
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
+            )
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                AnswerTheme {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (minimizedState.value) {
+                            MinimizedPanelHandle(onOpen = { restore() })
+                        } else {
+                            AnswerPanelContent(
+                                state = panelState.value.session,
+                                modelName = panelState.value.modelName,
+                                onSend = callbacks.onSend,
+                                onStop = callbacks.onStop,
+                                onCopy = callbacks.onCopy,
+                                onRetry = callbacks.onRetry,
+                                onMinimize = { minimize() },
+                                onClose = callbacks.onClose,
+                                lastAnswer = panelState.value.lastAnswer,
+                                onOpenSettings = callbacks.onOpenSettings,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        windowView.onTouchEvent = dragInterceptor::onTouchEvent
+
+        val added = runCatching { windowManager.addView(windowView, layoutParams) }.isSuccess
+        if (!added) {
+            owner.destroy()
+            return
+        }
+        root = windowView
+        params = layoutParams
+        lifecycleOwner = owner
+        attached = true
+        hidden = false
+        minimizedState.value = false
+    }
+
+    /** Pushes the latest session, answer and model name into the composition. Main thread only. */
+    fun render(ui: PanelUiState) {
+        panelState.value = ui
+    }
+
+    /** Collapses the panel into its 44dp edge handle, keeping [lastPanelY] for restore. */
+    fun minimize() {
+        if (!attached || minimizedState.value) return
+        minimizedState.value = true
+        val layoutParams = params ?: return
+        val screen = screenSize(context)
+        val view = root ?: return
+        lastPanelY = layoutParams.y
+        val handleSize = context.dp(HANDLE_SIZE_DP)
+        val onLeftHalf = layoutParams.x + layoutParams.width / 2 < screen.x / 2
+        setNotFocusable()
+        layoutParams.width = handleSize
+        layoutParams.height = handleSize
+        layoutParams.x = if (onLeftHalf) 0 else screen.x - handleSize
+        layoutParams.y = lastPanelY.coerceIn(
+            context.dp(EDGE_INSET_DP),
+            (screen.y - handleSize - context.dp(EDGE_INSET_DP)).coerceAtLeast(context.dp(EDGE_INSET_DP)),
+        )
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+    }
+
+    /** Restores the panel at the vertical position it had before minimizing. */
+    fun restore() {
+        if (!attached || !minimizedState.value) return
+        minimizedState.value = false
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val screen = screenSize(context)
+        val height = panelHeight
+        layoutParams.width = panelWidth
+        layoutParams.height = height
+        layoutParams.x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
+        layoutParams.y = lastPanelY.coerceIn(0, (screen.y - height).coerceAtLeast(0))
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+    }
+
+    /** Removes the window and disposes its composition. */
+    fun remove() {
+        hideIme()
+        val view = root
+        if (view != null) {
+            runCatching { windowManager.removeView(view) }
+        }
+        lifecycleOwner?.destroy()
+        root = null
+        lifecycleOwner = null
+        params = null
+        attached = false
+        hidden = false
+        inputFocusable = false
+        minimizedState.value = false
+    }
+
+    /** Hides the panel (or handle) for a screenshot, or restores it exactly (R32). */
+    fun setHidden(hidden: Boolean) {
+        if (this.hidden == hidden) return
+        this.hidden = hidden
+        val view = root ?: return
+        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        val layoutParams = params ?: return
+        layoutParams.flags = if (hidden) {
+            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+        if (attached) {
+            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        }
+    }
+
+    /** Makes the window focusable so the IME can attach to the input field. */
+    @Suppress("DEPRECATION")
+    fun activateInputFocus() {
+        if (inputFocusable) return
+        inputFocusable = true
+        val layoutParams = params ?: return
+        if (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) return
+        layoutParams.flags = layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        layoutParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (attached) {
+            root?.let { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
+        }
+    }
+
+    private fun setNotFocusable() {
+        inputFocusable = false
+        val layoutParams = params ?: return
+        layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        hideIme()
+    }
+
+    private fun hideIme() {
+        val view = root ?: return
+        val imm = context.getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun rootHeight(): Int {
+        val height = root?.height ?: 0
+        return height.takeIf { it > 0 } ?: params?.height ?: panelHeight
+    }
+
+    private fun moveBy(dx: Float, dy: Float) {
+        if (minimizedState.value) return
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val screen = screenSize(context)
+        layoutParams.x = (layoutParams.x + dx).roundToInt()
+            .coerceIn(0, (screen.x - layoutParams.width).coerceAtLeast(0))
+        layoutParams.y = (layoutParams.y + dy).roundToInt()
+            .coerceIn(0, (screen.y - layoutParams.height).coerceAtLeast(0))
+        if (attached) {
+            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        }
+    }
+
+    /**
+     * Ends a header drag at the finger's screen position. The panel is nearly screen-wide, so
+     * the touch point (not the window box) decides whether the release was near an edge.
+     */
+    private fun endDragAt(touchX: Float, touchY: Float) {
+        if (!attached || minimizedState.value) return
+        val screen = screenSize(context)
+        val threshold = context.dp(MINIMIZE_THRESHOLD_DP)
+        val nearSide = SnapMath.shouldMinimizeAfterDrag(
+            x = touchX,
+            screenW = screen.x,
+            viewW = 0,
+            threshold = threshold,
+        )
+        val nearBottom = SnapMath.isNearBottomEdge(
+            y = touchY,
+            screenH = screen.y,
+            viewH = 0,
+            threshold = threshold,
+        )
+        if (nearSide || nearBottom) {
+            minimize()
+        }
+    }
+
+    @VisibleForTesting
+    internal val isMinimized: Boolean
+        get() = minimizedState.value
+
+    @VisibleForTesting
+    internal val isAttached: Boolean
+        get() = attached
+
+    @VisibleForTesting
+    internal val isHiddenForCapture: Boolean
+        get() = hidden
+
+    @VisibleForTesting
+    internal val isViewVisible: Boolean
+        get() = root?.visibility == View.VISIBLE
+
+    @VisibleForTesting
+    internal val isContentLaidOut: Boolean
+        get() {
+            val view = root ?: return false
+            val origin = contentOrigin()
+            return view.isAttachedToWindow && view.width > 0 && view.height > 0 &&
+                origin.x > 0f && origin.y > 0f
+        }
+
+    @VisibleForTesting
+    internal val windowX: Int
+        get() = params?.x ?: 0
+
+    @VisibleForTesting
+    internal val windowY: Int
+        get() = params?.y ?: 0
+
+    @VisibleForTesting
+    internal val windowWidth: Int
+        get() = params?.width ?: 0
+
+    @VisibleForTesting
+    internal val windowHeight: Int
+        get() = params?.height ?: 0
+
+    @VisibleForTesting
+    internal val isFocusableWindow: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0
+        } ?: false
+
+    @VisibleForTesting
+    internal val isTouchable: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        } ?: false
+
+    @VisibleForTesting
+    internal val lastRestoreY: Int
+        get() = lastPanelY
+
+    @VisibleForTesting
+    internal val contentX: Int
+        get() = contentOrigin().x.roundToInt()
+
+    @VisibleForTesting
+    internal val contentY: Int
+        get() = contentOrigin().y.roundToInt()
+
+    @VisibleForTesting
+    internal fun dragBy(dx: Float, dy: Float) = moveBy(dx, dy)
+
+    @VisibleForTesting
+    internal fun endDragAtForTest(x: Float, y: Float) = endDragAt(x, y)
+
+    private companion object {
+        const val PANEL_HORIZONTAL_MARGIN_DP = 24f
+        const val PANEL_BOTTOM_MARGIN_DP = 24f
+        const val PANEL_HEIGHT_FRACTION = 0.62f
+        const val HANDLE_SIZE_DP = 44f
+        const val EDGE_INSET_DP = 8f
+        const val DRAG_SLOP_DP = 8f
+        const val HEADER_DRAG_HEIGHT_DP = 64f
+        const val INPUT_TOUCH_ZONE_DP = 96f
+        const val MINIMIZE_THRESHOLD_DP = 24f
+    }
+}

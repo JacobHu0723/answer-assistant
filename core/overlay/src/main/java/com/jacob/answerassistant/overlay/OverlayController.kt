@@ -1,0 +1,278 @@
+package com.jacob.answerassistant.overlay
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.jacob.answerassistant.ai.ProviderPresets
+import com.jacob.answerassistant.capture.CaptureBlocker
+import com.jacob.answerassistant.data.settings.SettingsSource
+import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.SessionState
+import com.jacob.answerassistant.session.di.ApplicationScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/**
+ * Owns the two overlay windows and implements [CaptureBlocker].
+ *
+ * Callbacks for capture, exit and settings are supplied by Task 10 through [setActions]; the
+ * overlay never depends on `CaptureController`, which would close a Hilt cycle through
+ * [CaptureBlocker] (R29).
+ *
+ * The controller keeps the last non-empty streaming answer so the panel can keep rendering it
+ * after the session becomes [SessionState.Idle] (R30). Window work always runs on the main thread.
+ */
+@Singleton
+class OverlayController @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val sessionManager: SessionManager,
+    private val settingsSource: SettingsSource,
+    @ApplicationScope private val scope: CoroutineScope,
+) : CaptureBlocker {
+
+    private class Actions(
+        val onCapture: () -> Unit,
+        val onExit: () -> Unit,
+        val onOpenSettings: () -> Unit,
+    )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var actions = Actions({}, {}, {})
+
+    private var pill: ControlPillWindow? = null
+    private var panel: AnswerPanelWindow? = null
+    private var stateJob: Job? = null
+    private var settingsJob: Job? = null
+
+    @Volatile
+    private var sessionState: SessionState = SessionState.Idle
+
+    @Volatile
+    private var lastAnswer: String? = null
+
+    /** Session whose answer is currently held in [lastAnswer]. */
+    @Volatile
+    private var answerSessionId: String? = null
+
+    @Volatile
+    private var modelName: String = FALLBACK_MODEL_NAME
+
+    private var hiddenForCapture = false
+
+    /** Wires the overlay actions; called once by Task 10 after permission is granted. */
+    fun setActions(onCapture: () -> Unit, onExit: () -> Unit, onOpenSettings: () -> Unit) {
+        actions = Actions(onCapture, onExit, onOpenSettings)
+    }
+
+    /** Shows the capture pill unless it is already on screen. */
+    fun showControlPill() = onMain {
+        if (pill != null) return@onMain
+        val window = createPill()
+        pill = window
+        window.show()
+        if (hiddenForCapture) window.setHidden(true)
+    }
+
+    /** Opens the answer panel, or restores it when it is minimized. */
+    fun showAnswerPanel() = onMain {
+        val existing = panel
+        if (existing != null) {
+            existing.restore()
+            renderPanel()
+            return@onMain
+        }
+        sessionState = sessionManager.state.value
+        answerSessionId = (sessionState as? SessionState.Streaming)?.sessionId
+        lastAnswer = (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
+        val window = AnswerPanelWindow(context = context, callbacks = panelCallbacks())
+        panel = window
+        window.show(PanelUiState(sessionState, lastAnswer, modelName))
+        if (hiddenForCapture) window.setHidden(true)
+        bringPillAbovePanel()
+        startObservers()
+    }
+
+    /** Collapses the answer panel into its edge handle. */
+    fun minimizePanel() = onMain {
+        panel?.minimize()
+    }
+
+    /** Removes both windows and stops observing the session. */
+    fun removeAll() = onMain {
+        stateJob?.cancel()
+        stateJob = null
+        settingsJob?.cancel()
+        settingsJob = null
+        pill?.remove()
+        pill = null
+        panel?.remove()
+        panel = null
+        hiddenForCapture = false
+        lastAnswer = null
+        sessionState = SessionState.Idle
+    }
+
+    /** Hides both windows while a screenshot is taken. Idempotent and never throws (R32). */
+    override suspend fun hideForCapture() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            hideWindows()
+            return
+        }
+        suspendCancellableCoroutine { continuation ->
+            mainHandler.post {
+                runCatching { hideWindows() }
+                if (continuation.isActive) continuation.resume(Unit)
+            }
+        }
+    }
+
+    /** Restores both windows after the screenshot. Idempotent and never throws (R32). */
+    override fun restoreAfterCapture() = onMain {
+        runCatching {
+            if (!hiddenForCapture) return@onMain
+            hiddenForCapture = false
+            pill?.setHidden(false)
+            panel?.setHidden(false)
+        }
+    }
+
+    private fun createPill(): ControlPillWindow = ControlPillWindow(
+        context = context,
+        onCapture = { actions.onCapture() },
+        onExit = {
+            actions.onExit()
+            removeAll()
+        },
+    )
+
+    /**
+     * Same-type overlay windows stack in add order, so a newly added panel would cover the pill.
+     * Re-add the pill at its current position to keep it on top (Spec §8.1).
+     */
+    private fun bringPillAbovePanel() {
+        val current = pill ?: return
+        val x = current.windowX
+        val y = current.windowY
+        current.remove()
+        val replacement = createPill()
+        pill = replacement
+        replacement.show(initialX = x, initialY = y)
+        if (hiddenForCapture) replacement.setHidden(true)
+    }
+
+    private fun hideWindows() {
+        if (hiddenForCapture) return
+        hiddenForCapture = true
+        pill?.setHidden(true)
+        panel?.setHidden(true)
+    }
+
+    private fun startObservers() {
+        if (stateJob == null) {
+            stateJob = scope.launch {
+                sessionManager.state.collect { state ->
+                    retainAnswerFor(state)
+                    sessionState = state
+                    mainHandler.post { renderPanel() }
+                }
+            }
+        }
+        if (settingsJob == null) {
+            settingsJob = scope.launch {
+                settingsSource.settings.collect { settings ->
+                    modelName = ProviderPresets.all
+                        .firstOrNull { it.id == settings.defaultProviderId }
+                        ?.name
+                        ?: FALLBACK_MODEL_NAME
+                    mainHandler.post { renderPanel() }
+                }
+            }
+        }
+    }
+
+    /**
+     * Keeps the last non-empty answer of the active session so it survives [SessionState.Idle]
+     * (R30). A new session id means a new capture, so the previous session's answer is dropped.
+     */
+    private fun retainAnswerFor(state: SessionState) {
+        when (state) {
+            is SessionState.Streaming -> {
+                if (state.sessionId != answerSessionId) {
+                    answerSessionId = state.sessionId
+                    lastAnswer = null
+                }
+                if (state.answer.isNotEmpty()) {
+                    lastAnswer = state.answer
+                }
+            }
+
+            is SessionState.Error -> {
+                if (state.sessionId.isNotEmpty() && state.sessionId != answerSessionId) {
+                    answerSessionId = state.sessionId
+                    lastAnswer = null
+                }
+            }
+
+            SessionState.Idle -> Unit
+        }
+    }
+
+    private fun renderPanel() {
+        panel?.render(PanelUiState(sessionState, lastAnswer, modelName))
+    }
+
+    private fun closePanel() {
+        sessionManager.closePanel()
+        hidePanel()
+    }
+
+    private fun hidePanel() {
+        stateJob?.cancel()
+        stateJob = null
+        settingsJob?.cancel()
+        settingsJob = null
+        panel?.remove()
+        panel = null
+        lastAnswer = null
+        sessionState = SessionState.Idle
+    }
+
+    private fun copyAnswer() {
+        val text = lastAnswer
+            ?: (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
+            ?: return
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+    }
+
+    private fun panelCallbacks() = AnswerPanelWindow.Callbacks(
+        onSend = { text -> sessionManager.sendFollowUp(text) },
+        onStop = { sessionManager.stop() },
+        onCopy = { copyAnswer() },
+        onRetry = { actions.onCapture() },
+        onClose = { closePanel() },
+        onOpenSettings = { actions.onOpenSettings() },
+    )
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private companion object {
+        const val FALLBACK_MODEL_NAME = "自定义"
+        const val CLIP_LABEL = "answer"
+    }
+}

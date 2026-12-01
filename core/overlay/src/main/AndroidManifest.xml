@@ -1,2 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The two overlay windows are TYPE_APPLICATION_OVERLAY; the permission is granted by the
+         user in system settings and checked by Task 10 before the windows are shown. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+</manifest>
