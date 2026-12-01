@@ -19,6 +19,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 kotlin {
@@ -28,6 +34,19 @@ kotlin {
 }
 
 dependencies {
+    // ChatMessage, AiClient and AiErrorKind are part of the public API.
+    api(project(":core:ai"))
+    // SessionStore/ImageStore/ApiKeyStore/SettingsSource are part of the public API.
+    api(project(":core:data"))
+    // SessionManager exposes StateFlow and takes an injected CoroutineScope.
+    api(libs.kotlinx.coroutines.core)
+
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

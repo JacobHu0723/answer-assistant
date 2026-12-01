@@ -17,11 +17,11 @@ import kotlinx.coroutines.flow.map
 val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 /** Persists [AppSettings] and exposes them as a hot snapshot flow. */
-class SettingsStore(private val dataStore: DataStore<Preferences>) {
+class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSource {
 
     constructor(context: Context) : this(context.settingsDataStore)
 
-    val settings: Flow<AppSettings> = dataStore.data
+    override val settings: Flow<AppSettings> = dataStore.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }

@@ -9,7 +9,9 @@ import com.jacob.answerassistant.data.image.FileImageStore
 import com.jacob.answerassistant.data.image.ImageStore
 import com.jacob.answerassistant.data.repository.SessionRepository
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.secure.SecureKeyStore
+import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.data.settings.SettingsStore
 import dagger.Module
 import dagger.Provides
@@ -52,8 +54,16 @@ object DataModule {
 
     @Provides
     @Singleton
+    fun provideApiKeyStore(secureKeyStore: SecureKeyStore): ApiKeyStore = secureKeyStore
+
+    @Provides
+    @Singleton
     fun provideSettingsStore(@ApplicationContext context: Context): SettingsStore =
         SettingsStore(context)
+
+    @Provides
+    @Singleton
+    fun provideSettingsSource(settingsStore: SettingsStore): SettingsSource = settingsStore
 
     private const val DATABASE_NAME = "answer_assistant.db"
 }

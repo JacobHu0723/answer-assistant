@@ -1,0 +1,505 @@
+package com.jacob.answerassistant.session
+
+import android.graphics.Bitmap
+import com.google.common.truth.Truth.assertThat
+import com.jacob.answerassistant.ai.AiClient
+import com.jacob.answerassistant.ai.AiErrorKind
+import com.jacob.answerassistant.ai.ChatMessage
+import com.jacob.answerassistant.ai.ChatStreamEvent
+import com.jacob.answerassistant.ai.ProviderConfig
+import com.jacob.answerassistant.ai.ProviderPresets
+import com.jacob.answerassistant.data.db.MessageEntity
+import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.data.image.ImageStore
+import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.data.secure.ApiKeyStore
+import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.data.settings.SettingsSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SessionManagerTest {
+
+    private val store = FakeSessionStore()
+    private val imageStore = FakeImageStore()
+    private val keyStore = FakeApiKeyStore("test-key")
+    private val settingsSource = FakeSettingsSource()
+    private val imageEncoder = FakeImageEncoder()
+    private val aiClient = FakeAiClient()
+    private var workScope: CoroutineScope? = null
+
+    @After
+    fun tearDown() {
+        workScope?.cancel()
+    }
+
+    private fun TestScope.newManager(): SessionManager {
+        // The manager needs a scope whose tasks advance with the test scheduler;
+        // backgroundScope work is not advanced by advanceUntilIdle in this version.
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        workScope = scope
+        return SessionManager(
+            aiClient = aiClient,
+            sessionStore = store,
+            imageStore = imageStore,
+            apiKeyStore = keyStore,
+            settingsSource = settingsSource,
+            imageEncoder = imageEncoder,
+            scope = scope,
+            promptBuilder = PromptBuilder(),
+        )
+    }
+
+    private fun bitmap(): Bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+
+    private suspend fun lastMessage(sessionId: String): MessageEntity = store.getMessages(sessionId).last()
+
+    @Test
+    fun new_capture_cancels_previous_and_marks_it_stopped() = runTest {
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val previousId = store.sessions.values.single().id
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        assertThat(store.getMessages(previousId).last().status).isEqualTo("stopped")
+        assertThat(store.sessions).hasSize(2)
+        assertThat(aiClient.activeStreams).isEqualTo(1)
+        assertThat(manager.state.value).isInstanceOf(SessionState.Streaming::class.java)
+    }
+
+    @Test
+    fun cancelled_previous_capture_does_not_publish_error_state() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Streaming
+        assertThat(state.sessionId).isEqualTo(store.sessions.values.last().id)
+    }
+
+    @Test
+    fun follow_up_is_rejected_while_streaming() = runTest {
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        assertThat(manager.sendFollowUp("为什么？")).isFalse()
+        assertThat(aiClient.streamCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun capture_creates_session_messages_and_streaming_state() = runTest {
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(session.source).isEqualTo("screen")
+        assertThat(session.title).isEqualTo("解答中")
+        assertThat(session.modelId).isEqualTo(ProviderPresets.deepSeek.model)
+        assertThat(imageStore.savedIds).hasSize(1)
+        assertThat(manager.currentSessionId.value).isEqualTo(session.id)
+
+        val messages = store.getMessages(session.id)
+        assertThat(messages.map { it.role }).containsExactly("user", "assistant").inOrder()
+        assertThat(messages[0].content).isEqualTo("请解答截图中的题目")
+        assertThat(messages[0].status).isEqualTo("done")
+        assertThat(messages[1].content).isEmpty()
+        assertThat(messages[1].status).isEqualTo("streaming")
+
+        val state = manager.state.value as SessionState.Streaming
+        assertThat(state.sessionId).isEqualTo(session.id)
+        assertThat(state.answer).isEmpty()
+        assertThat(state.reasoning).isEmpty()
+
+        val prompt = aiClient.lastMessages
+        assertThat(prompt.first().role).isEqualTo("system")
+        assertThat(prompt[1].content).isEqualTo("请解答截图中的题目")
+        assertThat(prompt[1].imageBase64).isEqualTo("encoded-image")
+        assertThat(imageEncoder.calls).isEqualTo(1)
+        assertThat(aiClient.lastConfig?.id).isEqualTo(ProviderPresets.deepSeek.id)
+        assertThat(aiClient.lastApiKey).isEqualTo("test-key")
+    }
+
+    @Test
+    fun stop_persists_partial_answer_as_stopped() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("部分答案"))
+        advanceUntilIdle()
+
+        manager.stop()
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val assistant = lastMessage(session.id)
+        assertThat(assistant.status).isEqualTo("stopped")
+        assertThat(assistant.content).isEqualTo("部分答案")
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+        assertThat(aiClient.activeStreams).isEqualTo(0)
+    }
+
+    @Test
+    fun close_panel_persists_partial_answer_as_stopped() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("半个答案"))
+        advanceUntilIdle()
+
+        manager.closePanel()
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(lastMessage(session.id).status).isEqualTo("stopped")
+        assertThat(lastMessage(session.id).content).isEqualTo("半个答案")
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+        assertThat(manager.currentSessionId.value).isEqualTo(session.id)
+    }
+
+    @Test
+    fun done_persists_answer_updates_title_and_returns_idle() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("## 答案：A\n解析内容"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val assistant = lastMessage(session.id)
+        assertThat(assistant.status).isEqualTo("done")
+        assertThat(assistant.content).isEqualTo("## 答案：A\n解析内容")
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+        assertThat(manager.currentSessionId.value).isEqualTo(session.id)
+    }
+
+    @Test
+    fun reasoning_is_streamed_and_persisted() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Reasoning("先分析"))
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Streaming
+        assertThat(state.reasoning).isEqualTo("先分析")
+
+        manager.stop()
+        advanceUntilIdle()
+        assertThat(lastMessage(store.sessions.values.single().id).reasoning).isEqualTo("先分析")
+    }
+
+    @Test
+    fun failure_persists_error_and_emits_error_state() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "连接失败"))
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(lastMessage(session.id).status).isEqualTo("error")
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.sessionId).isEqualTo(session.id)
+        assertThat(state.message).isEqualTo("连接失败")
+        assertThat(state.kind).isEqualTo(AiErrorKind.NETWORK)
+        assertThat(aiClient.activeStreams).isEqualTo(0)
+    }
+
+    @Test
+    fun exit_all_stops_stream_and_clears_current_session() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("部分"))
+        advanceUntilIdle()
+
+        manager.exitAll()
+        advanceUntilIdle()
+
+        assertThat(manager.currentSessionId.value).isNull()
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+        assertThat(manager.sendFollowUp("还在吗？")).isFalse()
+        assertThat(lastMessage(store.sessions.values.single().id).status).isEqualTo("stopped")
+    }
+
+    @Test
+    fun follow_up_streams_with_image_only_on_the_first_user_message() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("首答"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.sendFollowUp("为什么？")).isTrue()
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val messages = store.getMessages(session.id)
+        assertThat(messages.map { it.role }).containsExactly("user", "assistant", "user", "assistant").inOrder()
+        assertThat(messages[2].content).isEqualTo("为什么？")
+        assertThat(messages.last().status).isEqualTo("streaming")
+        assertThat(aiClient.streamCalls).isEqualTo(2)
+        assertThat(aiClient.activeStreams).isEqualTo(1)
+
+        val prompt = aiClient.lastMessages
+        assertThat(prompt.count { it.imageBase64 != null }).isEqualTo(1)
+        assertThat(prompt.first { it.imageBase64 != null }.content).isEqualTo("请解答截图中的题目")
+        assertThat(prompt.first().content).contains(PromptBuilder.FOLLOW_UP_RULE)
+        assertThat(prompt.last().role).isEqualTo("user")
+        assertThat(prompt.last().content).isEqualTo("为什么？")
+    }
+
+    @Test
+    fun missing_api_key_sets_auth_error_without_creating_a_session() = runTest {
+        keyStore.key = null
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.kind).isEqualTo(AiErrorKind.AUTH)
+        assertThat(state.sessionId).isEmpty()
+        assertThat(store.sessions).isEmpty()
+        assertThat(imageStore.savedIds).isEmpty()
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun missing_provider_sets_unknown_error_without_crashing() = runTest {
+        settingsSource.settings.value = AppSettings(defaultProviderId = "missing-provider")
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun streaming_content_is_persisted_only_after_the_debounce_window() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("第一段"))
+        runCurrent()
+
+        assertThat(lastMessage(session.id).content).isEmpty()
+
+        advanceTimeBy(SessionManager.PERSIST_INTERVAL_MS - 1)
+        assertThat(lastMessage(session.id).content).isEmpty()
+
+        advanceTimeBy(1)
+        runCurrent()
+
+        assertThat(lastMessage(session.id).content).isEqualTo("第一段")
+        assertThat(lastMessage(session.id).status).isEqualTo("streaming")
+    }
+
+    @Test
+    fun title_is_truncated_to_eighty_characters() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("## " + "题".repeat(120)))
+        advanceUntilIdle()
+
+        val title = store.sessions.values.single().title
+        assertThat(title).hasLength(80)
+    }
+
+    private class FakeSessionStore : SessionStore {
+        val sessions = LinkedHashMap<String, SessionEntity>()
+        private val messages = mutableListOf<MessageEntity>()
+        private var counter = 0
+
+        override fun observeSessions(): Flow<List<SessionEntity>> = flowOf(sessions.values.toList())
+
+        override fun search(q: String): Flow<List<SessionEntity>> = flowOf(emptyList())
+
+        override fun observeMessages(sessionId: String): Flow<List<MessageEntity>> = flowOf(messagesFor(sessionId))
+
+        override suspend fun getSession(id: String): SessionEntity? = sessions[id]
+
+        override suspend fun getMessages(id: String): List<MessageEntity> = messagesFor(id)
+
+        private fun messagesFor(id: String) = messages.filter { it.sessionId == id }
+
+        override suspend fun createSession(
+            imagePath: String,
+            source: String,
+            modelId: String,
+            title: String,
+        ): SessionEntity {
+            val id = "session-${++counter}"
+            val entity = SessionEntity(
+                id = id,
+                createdAt = counter.toLong(),
+                updatedAt = counter.toLong(),
+                source = source,
+                imagePath = imagePath,
+                title = title,
+                modelId = modelId,
+            )
+            sessions[id] = entity
+            return entity
+        }
+
+        override suspend fun addMessage(
+            sessionId: String,
+            role: String,
+            content: String,
+            reasoning: String?,
+            modelId: String?,
+            status: String,
+        ): MessageEntity {
+            val entity = MessageEntity(
+                id = "message-${++counter}",
+                sessionId = sessionId,
+                role = role,
+                content = content,
+                reasoning = reasoning,
+                modelId = modelId,
+                status = status,
+                createdAt = counter.toLong(),
+            )
+            messages += entity
+            return entity
+        }
+
+        override suspend fun updateMessage(id: String, content: String, reasoning: String?, status: String) {
+            val index = messages.indexOfFirst { it.id == id }
+            if (index >= 0) {
+                messages[index] = messages[index].copy(content = content, reasoning = reasoning, status = status)
+            }
+        }
+
+        override suspend fun updateSessionTitle(id: String, title: String) {
+            sessions[id]?.let { sessions[id] = it.copy(title = title) }
+        }
+
+        override suspend fun deleteSession(id: String) {
+            sessions.remove(id)
+            messages.removeAll { it.sessionId == id }
+        }
+
+        override suspend fun clearAll() {
+            sessions.clear()
+            messages.clear()
+        }
+    }
+
+    private class FakeImageStore : ImageStore {
+        val savedIds = mutableListOf<String>()
+        var loadResult: Bitmap? = null
+
+        override suspend fun saveScreenshot(bitmap: Bitmap, id: String): String {
+            savedIds += id
+            return "history/$id.webp"
+        }
+
+        override suspend fun load(path: String): Bitmap? = loadResult
+
+        override suspend fun delete(path: String) = Unit
+
+        override suspend fun deleteAll() = Unit
+    }
+
+    private class FakeApiKeyStore(var key: String?) : ApiKeyStore {
+        override fun getKey(providerId: String): String? = key
+    }
+
+    private class FakeSettingsSource : SettingsSource {
+        override val settings = MutableStateFlow(AppSettings())
+    }
+
+    private class FakeImageEncoder : ImageEncoder {
+        var calls = 0
+
+        override fun toBase64Jpeg(bitmap: Bitmap, maxLongSide: Int): String {
+            calls++
+            return "encoded-image"
+        }
+    }
+
+    private class FakeAiClient : AiClient {
+        private val events = MutableSharedFlow<ChatStreamEvent>(extraBufferCapacity = 64)
+        var activeStreams = 0
+            private set
+        var streamCalls = 0
+            private set
+        var lastMessages: List<ChatMessage> = emptyList()
+            private set
+        var lastConfig: ProviderConfig? = null
+            private set
+        var lastApiKey: String? = null
+            private set
+
+        override fun stream(
+            config: ProviderConfig,
+            apiKey: String,
+            messages: List<ChatMessage>,
+            quickMode: Boolean,
+        ): Flow<ChatStreamEvent> = flow {
+            streamCalls++
+            lastConfig = config
+            lastApiKey = apiKey
+            lastMessages = messages
+            activeStreams++
+            try {
+                events.collect { emit(it) }
+            } finally {
+                activeStreams--
+            }
+        }
+
+        suspend fun send(event: ChatStreamEvent) {
+            events.emit(event)
+        }
+    }
+}

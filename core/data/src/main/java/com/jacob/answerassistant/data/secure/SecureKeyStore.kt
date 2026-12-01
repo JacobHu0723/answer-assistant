@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
  * Each value is persisted as Base64(iv + ciphertext) in the [PREFS_NAME]
  * SharedPreferences file under the provider id. Plaintext keys never touch disk.
  */
-class SecureKeyStore(context: Context) {
+class SecureKeyStore(context: Context) : ApiKeyStore {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -36,7 +36,7 @@ class SecureKeyStore(context: Context) {
     }
 
     /** Returns the decrypted key, or null when absent or not decryptable. */
-    fun getKey(providerId: String): String? {
+    override fun getKey(providerId: String): String? {
         val encoded = prefs.getString(providerId, null) ?: return null
         return try {
             val payload = Base64.decode(encoded, Base64.NO_WRAP)
