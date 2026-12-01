@@ -1,14 +1,25 @@
 package com.jacob.answerassistant.ai
 
-import kotlinx.coroutines.flow.take
+import java.io.IOException
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -257,20 +268,81 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
-    fun cancellation_closes_stream_without_failure() = runBlocking {
-        server.enqueue(
-            sseResponse(
-                """{"choices":[{"delta":{"content":"B"}}]}""",
-                DONE,
-            ),
-        )
+    fun cancellation_mid_stream_closes_call_without_failure() = runBlocking {
+        ServerSocket(0).use { serverSocket ->
+            val callCancelled = CountDownLatch(1)
+            val socketClosed = CountDownLatch(1)
+            val streamingClient = OpenAiCompatibleClient(
+                OkHttpClient.Builder()
+                    .eventListener(
+                        object : EventListener() {
+                            override fun canceled(call: Call) {
+                                callCancelled.countDown()
+                            }
+                        },
+                    )
+                    .build(),
+            )
 
-        val events = client
-            .stream(deepSeekAt(server), "sk-x", question, quickMode = false)
-            .take(1)
-            .toList()
+            // A raw socket can hold the response body open, which MockWebServer's
+            // KEEP_OPEN policy cannot (the client already sees the Content-Length EOF).
+            val serverThread = thread(isDaemon = true, name = "held-sse-server") {
+                try {
+                    serverSocket.accept().use { socket ->
+                        val reader = socket.getInputStream().bufferedReader()
+                        var line = reader.readLine()
+                        while (line != null && line.isNotEmpty()) {
+                            line = reader.readLine()
+                        }
 
-        assertEquals(listOf(ChatStreamEvent.Content("B")), events)
+                        val chunk = "data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n"
+                        val out = socket.getOutputStream()
+                        out.write(
+                            (
+                                "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: text/event-stream\r\n" +
+                                    "Transfer-Encoding: chunked\r\n\r\n"
+                                ).toByteArray(),
+                        )
+                        out.write(
+                            "${Integer.toHexString(chunk.toByteArray().size)}\r\n$chunk\r\n".toByteArray(),
+                        )
+                        out.flush()
+
+                        // Hold the stream open: no terminating chunk, no EOF.
+                        while (reader.read() != -1) {
+                            // Discard bytes until the client cancels and closes the socket.
+                        }
+                        socketClosed.countDown()
+                    }
+                } catch (_: IOException) {
+                    // The client tearing down the connection is the expected outcome.
+                    socketClosed.countDown()
+                }
+            }
+
+            val config = ProviderPresets.custom(
+                "X",
+                "http://127.0.0.1:${serverSocket.localPort}",
+                "m",
+            )
+            val events = mutableListOf<ChatStreamEvent>()
+            val firstContent = CompletableDeferred<Unit>()
+            val collector = launch {
+                streamingClient.stream(config, "sk-x", question, quickMode = false).collect { event ->
+                    events += event
+                    if (event is ChatStreamEvent.Content) firstContent.complete(Unit)
+                }
+            }
+
+            withTimeout(5_000) { firstContent.await() }
+            collector.cancelAndJoin()
+
+            assertEquals(listOf(ChatStreamEvent.Content("B")), events)
+            assertTrue("client call should be canceled", callCancelled.await(5, TimeUnit.SECONDS))
+            assertTrue("server socket should be closed", socketClosed.await(5, TimeUnit.SECONDS))
+            serverThread.join(5_000)
+        }
     }
 
     // ----- helpers -----

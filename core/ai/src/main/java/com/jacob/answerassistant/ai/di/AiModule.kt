@@ -6,6 +6,7 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
 
@@ -13,9 +14,21 @@ import okhttp3.OkHttpClient
 @InstallIn(SingletonComponent::class)
 object AiModule {
 
+    /**
+     * Streaming needs a long read timeout: a reasoning model may stay silent for
+     * well over OkHttp's 10s default before its first SSE chunk. `callTimeout` is
+     * disabled because the total stream duration is unbounded.
+     */
+    fun createHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder().build()
+    fun provideOkHttpClient(): OkHttpClient = createHttpClient()
 
     @Provides
     @Singleton

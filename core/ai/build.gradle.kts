@@ -31,7 +31,8 @@ kotlin {
 dependencies {
     // AiClient exposes Flow, so coroutines are part of the module's public API.
     api(libs.kotlinx.coroutines.core)
-    implementation(libs.okhttp)
+    // OkHttpClient is provided by AiModule and is part of the module's public API.
+    api(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.hilt.android)

@@ -1,13 +1,16 @@
 package com.jacob.answerassistant.ai
 
 import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -46,56 +49,65 @@ class OpenAiCompatibleClient(
         }
 
         val call = httpClient.newCall(request)
-        val cancellation = currentCoroutineContext().job.invokeOnCompletion { cause ->
-            // Unblock a blocking read if the collector cancels while the socket is idle.
-            if (cause != null) call.cancel()
-        }
-
-        try {
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    emit(
-                        ChatStreamEvent.Failure(
-                            kind = mapHttpStatus(response.code),
-                            message = "HTTP ${response.code}",
-                        ),
-                    )
-                    return@use
+        coroutineScope {
+            // The read below blocks and cannot observe coroutine cancellation, so a
+            // watcher closes the call; that unblocks the socket read promptly.
+            // UNDISPATCHED installs the try/finally before the blocking read starts, so
+            // cancellation can never arrive before the watcher is listening.
+            val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
                 }
+            }
 
-                val body = response.body
-                if (body == null) {
-                    emit(ChatStreamEvent.Done)
-                    return@use
-                }
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        emit(
+                            ChatStreamEvent.Failure(
+                                kind = mapHttpStatus(response.code),
+                                message = "HTTP ${response.code}",
+                            ),
+                        )
+                        return@use
+                    }
 
-                val sseParser = SseParser()
-                val chunkParser = ChatChunkParser()
-                val source = body.source()
-                var finished = false
-                while (!finished) {
-                    val line = source.readUtf8Line() ?: break
-                    for (event in sseParser.feed(line)) {
-                        when (event) {
-                            SseEvent.Done -> finished = true
-                            is SseEvent.Data -> when (val parsed = chunkParser.parse(event.json)) {
-                                null -> Unit
-                                ChatStreamEvent.Done -> finished = true
-                                else -> emit(parsed)
+                    val body = response.body
+                    if (body == null) {
+                        emit(ChatStreamEvent.Done)
+                        return@use
+                    }
+
+                    val sseParser = SseParser()
+                    val chunkParser = ChatChunkParser()
+                    val source = body.source()
+                    var finished = false
+                    while (!finished) {
+                        val line = source.readUtf8Line() ?: break
+                        for (event in sseParser.feed(line)) {
+                            when (event) {
+                                SseEvent.Done -> finished = true
+                                is SseEvent.Data -> when (val parsed = chunkParser.parse(event.json)) {
+                                    null -> Unit
+                                    ChatStreamEvent.Done -> finished = true
+                                    else -> emit(parsed)
+                                }
                             }
                         }
                     }
+                    emit(ChatStreamEvent.Done)
                 }
-                emit(ChatStreamEvent.Done)
+            } catch (e: IOException) {
+                // A cancelled flow closes the call, which surfaces as IOException; do
+                // not report that as a failure.
+                if (currentCoroutineContext().isActive) {
+                    emit(ChatStreamEvent.Failure(AiErrorKind.NETWORK, e.message ?: "Network error"))
+                }
+            } finally {
+                watcher.cancel()
             }
-        } catch (e: IOException) {
-            // A cancelled flow closes the call, which surfaces as IOException; do not
-            // report that as a failure.
-            if (currentCoroutineContext().isActive) {
-                emit(ChatStreamEvent.Failure(AiErrorKind.NETWORK, e.message ?: "Network error"))
-            }
-        } finally {
-            cancellation.dispose()
         }
     }.flowOn(Dispatchers.IO)
 
