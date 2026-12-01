@@ -14,7 +14,9 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.jacob.answerassistant.capture.CaptureController
 import com.jacob.answerassistant.capture.CaptureResult
 import com.jacob.answerassistant.capture.CaptureSessionHolder
@@ -62,8 +64,9 @@ class MainActivity : ComponentActivity() {
     private val overlaySettingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        // Back from overlay settings: re-check; when granted this now asks for MediaProjection.
-        viewModel.onCapturePressed()
+        // Back from overlay settings: report the result inline instead of relaunching settings,
+        // so pressing Back cannot bounce the user into a loop (Important 1).
+        viewModel.onOverlayPermissionResult()
     }
 
     private val notificationLauncher = registerForActivityResult(
@@ -98,7 +101,9 @@ class MainActivity : ComponentActivity() {
         )
 
         lifecycleScope.launch {
-            viewModel.events.collect(::handleEvent)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.events.collect(::handleEvent)
+            }
         }
 
         handleRoute(intent)
@@ -114,6 +119,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleRoute(intent)
+    }
+
+    override fun onDestroy() {
+        // The overlay outlives this Activity; never retain its lambdas past destruction.
+        overlayController.setActions({}, {}, {})
+        super.onDestroy()
     }
 
     private fun handleEvent(event: LaunchEvent) {
@@ -132,8 +143,6 @@ class MainActivity : ComponentActivity() {
             }
 
             // The ViewModel already started the service through CaptureServiceStarter.
-            is LaunchEvent.StartService -> Unit
-
             LaunchEvent.OpenSettings -> openSettings()
         }
     }
@@ -161,7 +170,9 @@ class MainActivity : ComponentActivity() {
     private fun captureAndAnswer() {
         val projection = captureSessionHolder.projection
         if (projection == null) {
-            overlayController.showError("录屏未启动，请重新开始识屏")
+            // A retry that re-reads a null projection would fail again: restart the permission
+            // and consent flow instead.
+            viewModel.onCapturePressed()
             return
         }
         val (width, height) = screenSize()
@@ -172,7 +183,9 @@ class MainActivity : ComponentActivity() {
                     overlayController.showAnswerPanel()
                 }
 
-                CaptureResult.BlackFrame -> overlayController.showError("此页面禁止截屏")
+                CaptureResult.BlackFrame ->
+                    overlayController.showError(getString(R.string.capture_error_black_frame))
+
                 is CaptureResult.Failure -> overlayController.showError(result.message)
             }
         }

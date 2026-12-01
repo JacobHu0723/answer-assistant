@@ -7,6 +7,10 @@
     <string name="launch_start_screen">开始识屏</string>
     <string name="launch_import_album">从相册导入</string>
     <string name="launch_retry">重试</string>
+    <string name="launch_error_capture_denied">未获得录屏权限，无法开始识屏</string>
+    <string name="launch_error_overlay_required">需要悬浮窗权限才能开始识屏</string>
+    <string name="launch_error_capture_start_failed">启动录屏服务失败，请重试</string>
+    <string name="capture_error_black_frame">此页面禁止截屏</string>
     <string name="history_placeholder">历史记录将显示在这里</string>
     <string name="settings_placeholder">设置将显示在这里</string>
 </resources>

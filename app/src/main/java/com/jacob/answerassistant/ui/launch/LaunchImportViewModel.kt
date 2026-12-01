@@ -2,7 +2,10 @@ package com.jacob.answerassistant.ui.launch
 
 import android.app.Activity
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.jacob.answerassistant.R
 import com.jacob.answerassistant.capture.CaptureSessionHolder
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** One-shot requests the launch screen needs the Activity to perform (R42). */
 sealed interface LaunchEvent {
@@ -25,17 +29,30 @@ sealed interface LaunchEvent {
     /** Overlay permission is held; ask for MediaProjection consent. */
     data object RequestMediaProjection : LaunchEvent
 
-    /** The projection was granted and the capture service was started. */
-    data class StartService(val resultCode: Int, val data: Intent) : LaunchEvent
-
     /** The user asked to leave the launch flow for the settings tab. */
     data object OpenSettings : LaunchEvent
+}
+
+/** Inline launch errors; the launch screen resolves each to its string resource. */
+enum class LaunchError(@StringRes val messageRes: Int) {
+    /** The MediaProjection consent dialog was dismissed. */
+    CapturePermissionDenied(R.string.launch_error_capture_denied),
+
+    /** Back from overlay settings without granting the permission. */
+    OverlayPermissionRequired(R.string.launch_error_overlay_required),
+
+    /** The platform rejected the foreground-service start. */
+    CaptureStartFailed(R.string.launch_error_capture_start_failed),
 }
 
 /**
  * Owns the launch screen's permission flow: which permission to request, starting and
  * stopping the capture service, showing or removing the overlay, and the inline error shown
- * when the user denies screen capture (R42).
+ * when a permission is denied (R42).
+ *
+ * [isCapturing] mirrors [CaptureSessionHolder.running] for the ViewModel's lifetime, so a
+ * service that stops itself (revoked sharing, null projection) cannot leave the launch screen
+ * disabled or a dead pill on screen.
  */
 @HiltViewModel
 class LaunchImportViewModel @Inject constructor(
@@ -51,8 +68,24 @@ class LaunchImportViewModel @Inject constructor(
     private val _events = MutableSharedFlow<LaunchEvent>(extraBufferCapacity = EVENTS_BUFFER)
     val events: SharedFlow<LaunchEvent> = _events.asSharedFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<LaunchError?>(null)
+    val error: StateFlow<LaunchError?> = _error.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            var wasRunning = captureSessionHolder.running.value
+            captureSessionHolder.running.collect { running ->
+                _isCapturing.value = running
+                when {
+                    running -> overlayController.showControlPill()
+                    // A transition to stopped means the service ended (user revoked sharing or
+                    // the projection failed): never leave a dead pill or panel behind.
+                    wasRunning -> overlayController.removeAll()
+                }
+                wasRunning = running
+            }
+        }
+    }
 
     /** Start button: request overlay permission first, then MediaProjection consent. */
     fun onCapturePressed() {
@@ -65,17 +98,32 @@ class LaunchImportViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Result of the overlay-settings screen (including Back). A still-missing permission is
+     * reported inline and never relaunches settings: only the explicit retry does that, so the
+     * user cannot be trapped in a settings loop.
+     */
+    fun onOverlayPermissionResult() {
+        if (permissionChecker.canDrawOverlays()) {
+            _error.value = null
+            _events.tryEmit(LaunchEvent.RequestMediaProjection)
+        } else {
+            _error.value = LaunchError.OverlayPermissionRequired
+        }
+    }
+
     /** Result of the MediaProjection consent dialog: start the service or report denial. */
     fun onCapturePermissionGranted(resultCode: Int, data: Intent) {
-        if (resultCode == Activity.RESULT_OK) {
-            _error.value = null
-            serviceStarter.start(resultCode, data)
-            _isCapturing.value = true
-            overlayController.showControlPill()
-            _events.tryEmit(LaunchEvent.StartService(resultCode, data))
-        } else {
-            _error.value = CAPTURE_PERMISSION_DENIED
+        if (resultCode != Activity.RESULT_OK) {
+            _error.value = LaunchError.CapturePermissionDenied
+            return
         }
+        _error.value = null
+        if (!serviceStarter.start(resultCode, data)) {
+            _error.value = LaunchError.CaptureStartFailed
+        }
+        // On a successful start the running observer shows the pill once the service publishes
+        // the projection; a service that never starts therefore never leaves a pill behind.
     }
 
     /** Exit: stop the capture service and remove both overlay windows. */
@@ -86,10 +134,7 @@ class LaunchImportViewModel @Inject constructor(
         _error.value = null
     }
 
-    companion object {
-        /** Inline error shown when the MediaProjection dialog is dismissed. */
-        const val CAPTURE_PERMISSION_DENIED = "未获得录屏权限，无法开始识屏"
-
-        private const val EVENTS_BUFFER = 16
+    private companion object {
+        const val EVENTS_BUFFER = 16
     }
 }

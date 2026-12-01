@@ -97,15 +97,15 @@ fun AnswerPanelContent(
         !lastAnswer.isNullOrEmpty() -> lastAnswer
         else -> ""
     }
-    val error = state as? SessionState.Error
-    val configurationError = error != null && error.sessionId.isEmpty()
-    // A capture failure is a local override: it beats stale answers but not a running stream.
-    val showCaptureError = localError != null && !streaming
-    val errorMessage = when {
-        localError != null && !streaming -> localError
-        error != null && !configurationError -> error.message
-        else -> null
-    }
+    val stateError = state as? SessionState.Error
+    // A local capture error overrides everything except a running stream, including a
+    // configuration error, so a capture failure is never masked by stale session state.
+    val captureError = localError?.takeIf { !streaming }
+    val configurationError = stateError != null &&
+        stateError.sessionId.isEmpty() &&
+        captureError == null
+    val genericError = captureError
+        ?: stateError?.takeIf { it.sessionId.isNotEmpty() }?.message
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
 
     PanelSurface(modifier = modifier.fillMaxSize()) {
@@ -133,12 +133,12 @@ fun AnswerPanelContent(
                     .weight(1f),
             ) {
                 when {
+                    captureError != null -> ErrorBody(message = captureError)
+
                     configurationError -> ConfigurationError(
-                        message = error?.message.orEmpty(),
+                        message = stateError?.message.orEmpty(),
                         onOpenSettings = onOpenSettings,
                     )
-
-                    showCaptureError -> ErrorBody(message = localError.orEmpty())
 
                     answer.isNotEmpty() -> AnswerWebView(
                         state = AnswerRenderState(markdown = answer, dark = dark),
@@ -146,14 +146,14 @@ fun AnswerPanelContent(
                     )
 
                     streaming -> Preparing()
-                    error != null -> ErrorBody(message = error.message)
+                    genericError != null -> ErrorBody(message = genericError)
                     else -> EmptyBody()
                 }
             }
 
-            if (errorMessage != null) {
+            if (genericError != null) {
+                // The message already renders once in the body; this row is actions only.
                 ErrorActions(
-                    message = errorMessage,
                     onRetry = onRetry,
                     onOpenSettings = onOpenSettings,
                 )
@@ -406,19 +406,14 @@ private fun ConfigurationError(message: String, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ErrorActions(message: String, onRetry: () -> Unit, onOpenSettings: () -> Unit) {
+private fun ErrorActions(onRetry: () -> Unit, onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.weight(1f),
-        )
         TextButton(onClick = onRetry, modifier = Modifier.testTag("panel_retry")) {
             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))

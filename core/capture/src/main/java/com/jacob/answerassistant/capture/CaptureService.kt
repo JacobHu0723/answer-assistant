@@ -148,12 +148,15 @@ class CaptureService : Service() {
         private const val CHANNEL_ID = "capture"
         private const val NOTIFICATION_ID = 1001
 
-        /** Starts the foreground service with the screen-capture permission result. */
-        fun start(context: Context, resultCode: Int, data: Intent) {
+        /**
+         * Starts the foreground service with the screen-capture permission result.
+         * Returns false when the platform rejects the start instead of throwing on the caller.
+         */
+        fun start(context: Context, resultCode: Int, data: Intent): Boolean {
             val intent = Intent(context, CaptureService::class.java)
                 .putExtra(EXTRA_RESULT_CODE, resultCode)
                 .putExtra(EXTRA_DATA, data)
-            context.startForegroundService(intent)
+            return runCatching { context.startForegroundService(intent) }.isSuccess
         }
 
         /** Asks the running service to stop and release the projection. */

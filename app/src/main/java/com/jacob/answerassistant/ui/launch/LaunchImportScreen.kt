@@ -27,7 +27,7 @@ import com.jacob.answerassistant.R
 @Composable
 fun LaunchImportScreen(
     isCapturing: Boolean = false,
-    error: String? = null,
+    error: LaunchError? = null,
     onStartCapture: () -> Unit = {},
     onRetry: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
@@ -62,7 +62,7 @@ fun LaunchImportScreen(
         if (error != null) {
             Spacer(Modifier.height(20.dp))
             Text(
-                text = error,
+                text = stringResource(error.messageRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,

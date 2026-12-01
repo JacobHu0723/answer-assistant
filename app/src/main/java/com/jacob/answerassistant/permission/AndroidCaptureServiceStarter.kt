@@ -11,9 +11,8 @@ class AndroidCaptureServiceStarter @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : CaptureServiceStarter {
 
-    override fun start(resultCode: Int, data: Intent) {
+    override fun start(resultCode: Int, data: Intent): Boolean =
         CaptureService.start(context, resultCode, data)
-    }
 
     override fun stop() {
         CaptureService.stop(context)
