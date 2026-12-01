@@ -3,9 +3,6 @@ package com.jacob.answerassistant.nav
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,14 +75,11 @@ fun AppNavHost(
         composable(AppRoutes.HISTORY) {
             val viewModel: HistoryViewModel = hiltViewModel()
             val sessions by viewModel.sessions.collectAsStateWithLifecycle()
-            var query by rememberSaveable { mutableStateOf("") }
+            val query by viewModel.query.collectAsStateWithLifecycle()
             HistoryScreen(
                 sessions = sessions,
                 query = query,
-                onSearch = { text ->
-                    query = text
-                    viewModel.search(text)
-                },
+                onSearch = viewModel::search,
                 onDelete = viewModel::delete,
                 onOpen = { sessionId ->
                     navController.navigate(AppRoutes.session(sessionId))
@@ -108,10 +102,12 @@ fun AppNavHost(
             val session by viewModel.session.collectAsStateWithLifecycle()
             val messages by viewModel.messages.collectAsStateWithLifecycle()
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
             SessionDetailScreen(
                 session = session,
                 messages = messages,
                 state = state,
+                isLoaded = isLoaded,
                 onBack = { navController.popBackStack() },
                 onSend = viewModel::sendFollowUp,
                 onStop = viewModel::stop,

@@ -62,7 +62,6 @@ class SessionDetailViewModelTest {
     private val managerState = MutableStateFlow<SessionState>(SessionState.Idle)
     private val manager = mockk<SessionManager>(relaxed = true) {
         every { state } returns managerState
-        coEvery { openSession(any()) } returns true
         coEvery { sendFollowUp(any(), any()) } returns true
         coEvery { regenerate(any()) } returns true
     }
@@ -79,6 +78,9 @@ class SessionDetailViewModelTest {
         }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.messages.collect { }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.isLoaded.collect { }
         }
     }
 
@@ -101,13 +103,27 @@ class SessionDetailViewModelTest {
         }
 
     @Test
-    fun opens_the_session_in_the_manager_on_creation() =
+    fun opening_a_detail_does_not_repoint_the_manager_session() =
         runTest(mainDispatcherRule.testDispatcher) {
+            store.sessionsFlow.value = listOf(session("s1", "答案：A"), session("s2", "另一题"))
             newViewModel()
             runCurrent()
 
-            coVerify { manager.openSession("s1") }
+            // Browsing history must not hijack the overlay's current session (R45).
+            coVerify(exactly = 0) { manager.openSession(any()) }
         }
+
+    @Test
+    fun is_loaded_stays_false_until_the_store_emits() = runTest(mainDispatcherRule.testDispatcher) {
+        store.sessionsFlow.value = listOf(session("s1", "答案：A"))
+        val vm = newViewModel()
+        assertThat(vm.isLoaded.value).isFalse()
+
+        collectState(vm)
+        runCurrent()
+
+        assertThat(vm.isLoaded.value).isTrue()
+    }
 
     @Test
     fun send_follow_up_targets_the_open_session() = runTest(mainDispatcherRule.testDispatcher) {
@@ -117,6 +133,8 @@ class SessionDetailViewModelTest {
         runCurrent()
 
         coVerify { manager.sendFollowUp("s1", "为什么第二步成立？") }
+        // The no-arg overload targets the manager's current session and must never be used here.
+        verify(exactly = 0) { manager.sendFollowUp(any<String>()) }
     }
 
     @Test

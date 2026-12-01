@@ -34,6 +34,9 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // MockK attaches its agent in-process; without this, the JVM refuses self-attach
+            // and MockK falls back to a helper process that the sandbox blocks.
+            all { test -> test.jvmArgs("-Djdk.attach.allowAttachSelf=true") }
         }
     }
 

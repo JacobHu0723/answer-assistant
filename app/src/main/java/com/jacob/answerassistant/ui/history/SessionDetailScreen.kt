@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,6 +81,7 @@ fun SessionDetailScreen(
     session: SessionEntity?,
     messages: List<MessageEntity>,
     state: SessionState,
+    isLoaded: Boolean,
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
@@ -89,8 +91,10 @@ fun SessionDetailScreen(
     val sessionId = session?.id
     val streamingState = state as? SessionState.Streaming
     val streaming = streamingState != null && streamingState.sessionId == sessionId
+    // Only this session's errors belong here; capture failures carry an empty id and are shown
+    // by the overlay instead of every detail screen (R47).
     val streamError = (state as? SessionState.Error)
-        ?.takeIf { it.sessionId.isEmpty() || it.sessionId == sessionId }
+        ?.takeIf { it.sessionId == sessionId }
     val lastMessageIsAssistant = messages.lastOrNull()?.role == ROLE_ASSISTANT
     val questionPrefix = stringResource(R.string.detail_copy_question_prefix)
 
@@ -103,28 +107,16 @@ fun SessionDetailScreen(
             onBack = onBack,
         )
 
-        if (session == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.detail_not_found),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            return@Column
-        }
-
-        CollapsibleImage(session = session)
-
-        if (streaming) {
-            LinearProgressIndicator(
+        if (!isLoaded) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
-            )
-        }
-
-        if (messages.isEmpty()) {
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (session == null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,50 +124,76 @@ fun SessionDetailScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.detail_empty_messages),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(R.string.detail_not_found),
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                    if (message.role == ROLE_USER) {
-                        UserBubble(text = message.content)
-                    } else {
-                        val isLast = index == messages.lastIndex
-                        val streamed = isLast && streaming
-                        AssistantAnswer(
-                            content = if (streamed) streamingState?.answer.orEmpty() else message.content,
-                            reasoning = if (streamed) {
-                                streamingState?.reasoning.orEmpty()
-                            } else {
-                                message.reasoning.orEmpty()
-                            },
-                            streaming = streamed,
-                        )
+            CollapsibleImage(session = session)
+
+            if (streaming) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                )
+            }
+
+            if (messages.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.detail_empty_messages),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                        if (message.role == ROLE_USER) {
+                            UserBubble(text = message.content)
+                        } else {
+                            val isLast = index == messages.lastIndex
+                            val streamed = isLast && streaming
+                            AssistantAnswer(
+                                content = if (streamed) streamingState?.answer.orEmpty() else message.content,
+                                reasoning = if (streamed) {
+                                    streamingState?.reasoning.orEmpty()
+                                } else {
+                                    message.reasoning.orEmpty()
+                                },
+                                streaming = streamed,
+                            )
+                        }
                     }
                 }
             }
+
+            if (streamError != null) {
+                Text(
+                    text = streamError.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
         }
 
-        if (streamError != null) {
-            Text(
-                text = streamError.message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-
+        // Always present so the first store emission does not flash the input away.
         DetailInputBar(
             streaming = streaming,
             canRegenerate = !streaming && lastMessageIsAssistant,

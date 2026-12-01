@@ -20,11 +20,12 @@
     <string name="history_no_results">没有匹配的记录</string>
     <string name="history_delete">删除</string>
     <string name="history_open">查看详情</string>
+    <string name="history_no_answer">未生成答案</string>
     <string name="recent_label">最近解答</string>
     <string name="launch_recent_open">查看最近解答</string>
     <string name="detail_back">返回</string>
     <string name="detail_copy">复制全文</string>
-    <string name="detail_copy_question_prefix">**问：** </string>
+    <string name="detail_copy_question_prefix">"**问：** "</string>
     <string name="detail_original_image">原图</string>
     <string name="detail_show_image">展开原图</string>
     <string name="detail_hide_image">收起原图</string>

@@ -204,7 +204,7 @@ private fun HistoryCard(session: SessionEntity, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = session.title.ifBlank { stringResource(R.string.detail_streaming) },
+                    text = session.title.ifBlank { stringResource(R.string.history_no_answer) },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,

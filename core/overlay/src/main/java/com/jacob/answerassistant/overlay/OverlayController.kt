@@ -277,7 +277,14 @@ class OverlayController @Inject constructor(
     }
 
     private fun panelCallbacks() = AnswerPanelWindow.Callbacks(
-        onSend = { text -> sessionManager.sendFollowUp(text) },
+        onSend = { text ->
+            // Feed the panel's own session, never the manager's current id: a history detail
+            // screen does not repoint the manager, so the no-arg overload would target the wrong
+            // session (R45).
+            panelFollowUpSessionId(answerSessionId, sessionState)?.let { sessionId ->
+                sessionManager.sendFollowUp(sessionId, text)
+            }
+        },
         onStop = { sessionManager.stop() },
         onCopy = { copyAnswer() },
         onRetry = { actions.onCapture() },
@@ -298,3 +305,11 @@ class OverlayController @Inject constructor(
         const val CLIP_LABEL = "answer"
     }
 }
+
+/**
+ * Session a panel follow-up must target: the session whose answer the panel is showing. The
+ * manager's current session is deliberately not consulted as the primary source, because a
+ * history detail screen may be browsing another session (R45).
+ */
+internal fun panelFollowUpSessionId(answerSessionId: String?, state: SessionState): String? =
+    answerSessionId ?: (state as? SessionState.Streaming)?.sessionId

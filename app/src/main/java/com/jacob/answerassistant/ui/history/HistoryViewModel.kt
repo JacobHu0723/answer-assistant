@@ -11,6 +11,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -26,10 +27,13 @@ class HistoryViewModel @Inject constructor(
     private val sessionStore: SessionStore,
 ) : ViewModel() {
 
-    private val query = MutableStateFlow("")
+    private val _query = MutableStateFlow("")
+
+    /** The current search text, owned here so navigation keeps a single source of truth (R46). */
+    val query: StateFlow<String> = _query.asStateFlow()
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-    val sessions: StateFlow<List<SessionEntity>> = query
+    val sessions: StateFlow<List<SessionEntity>> = _query
         // An empty field restores the full list immediately; typing is debounced.
         .debounce { text -> if (text.isBlank()) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
@@ -40,7 +44,7 @@ class HistoryViewModel @Inject constructor(
 
     /** Updates the search text; the list follows after [SEARCH_DEBOUNCE_MS]. */
     fun search(q: String) {
-        query.value = q
+        _query.value = q
     }
 
     /** Deletes one session and its stored screenshot. */

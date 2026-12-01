@@ -119,6 +119,17 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun query_is_hoisted_and_follows_search() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = HistoryViewModel(store)
+
+        assertThat(vm.query.value).isEmpty()
+        vm.search("勾股")
+        assertThat(vm.query.value).isEqualTo("勾股")
+        vm.search("")
+        assertThat(vm.query.value).isEmpty()
+    }
+
+    @Test
     fun delete_removes_the_session_from_the_store() = runTest(mainDispatcherRule.testDispatcher) {
         store.sessionsFlow.value = listOf(session("s1", "答案：A"))
         val vm = HistoryViewModel(store)

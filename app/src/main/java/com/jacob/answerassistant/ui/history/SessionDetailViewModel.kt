@@ -36,16 +36,16 @@ class SessionDetailViewModel @Inject constructor(
         .map { sessions -> sessions.firstOrNull { it.id == sessionId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
+    /** True once the store has emitted at least once, so the screen can tell loading from missing. */
+    val isLoaded: StateFlow<Boolean> = sessionStore.observeSessions()
+        .map { true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
     val messages: StateFlow<List<MessageEntity>> = sessionStore.observeMessages(sessionId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     /** The live stream state, used for the streaming indicator and inline errors. */
     val state: StateFlow<SessionState> = sessionManager.state
-
-    init {
-        // Make this the current session so a later capture/follow-up has the right context.
-        viewModelScope.launch { sessionManager.openSession(sessionId) }
-    }
 
     /** Appends a follow-up to this session; the manager rejects it while another stream runs. */
     fun sendFollowUp(text: String) {
