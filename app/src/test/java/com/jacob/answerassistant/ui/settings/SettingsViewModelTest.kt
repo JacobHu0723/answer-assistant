@@ -7,12 +7,16 @@ import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.ai.ChatMessage
 import com.jacob.answerassistant.ai.ChatStreamEvent
 import com.jacob.answerassistant.ai.ProviderConfig
+import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.data.image.ImageStore
+import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -63,6 +68,25 @@ class SettingsViewModelTest {
     private val keyStore = FakeApiKeyStore()
     private val settingsStore = fakeSettingsStore()
 
+    private val sessions = MutableStateFlow<List<SessionEntity>>(emptyList())
+    private var screenshotBytes = 0L
+    private val sessionStore: SessionStore = mockk<SessionStore>(relaxed = true).also { store ->
+        every { store.observeSessions() } returns sessions
+    }
+    private val imageStore: ImageStore = mockk<ImageStore>(relaxed = true).also { store ->
+        coEvery { store.totalBytes() } answers { screenshotBytes }
+    }
+
+    private fun session(id: String) = SessionEntity(
+        id = id,
+        createdAt = 0,
+        updatedAt = 0,
+        source = "screen",
+        imagePath = "history/$id.webp",
+        title = id,
+        modelId = "deepseek",
+    )
+
     private fun fakeSettingsStore(): SettingsStore {
         val store = mockk<SettingsStore>(relaxed = true)
         every { store.settings } returns settingsState
@@ -91,7 +115,14 @@ class SettingsViewModelTest {
     }
 
     private fun newViewModel(client: AiClient = FakeAiClient()): SettingsViewModel =
-        SettingsViewModel(keyStore = keyStore, settingsStore = settingsStore, aiClient = client)
+        SettingsViewModel(
+            keyStore = keyStore,
+            settingsStore = settingsStore,
+            aiClient = client,
+            sessionStore = sessionStore,
+            imageStore = imageStore,
+            ioDispatcher = mainDispatcherRule.dispatcher,
+        )
 
     @Test
     fun save_key_encrypts_and_updates_default_model() = runTest {
@@ -368,6 +399,65 @@ class SettingsViewModelTest {
         val settings = settingsStore.settings.first()
         assertThat(settings.followSystemTheme).isFalse()
         assertThat(settings.darkTheme).isTrue()
+    }
+
+    @Test
+    fun history_usage_reflects_session_count_and_screenshot_bytes() = runTest {
+        sessions.value = listOf(session("a"), session("b"))
+        screenshotBytes = 2_400_000L
+
+        val vm = newViewModel()
+        advanceUntilIdle()
+
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(2, 2_400_000L))
+    }
+
+    @Test
+    fun clear_all_history_runs_once_and_resets_usage() = runTest {
+        sessions.value = listOf(session("a"), session("b"), session("c"))
+        screenshotBytes = 2_400_000L
+        var calls = 0
+        val gate = CompletableDeferred<Unit>()
+        coEvery { sessionStore.clearAll() } coAnswers {
+            calls++
+            sessions.value = emptyList()
+            screenshotBytes = 0L
+            gate.await()
+        }
+        val vm = newViewModel()
+        advanceUntilIdle()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(3, 2_400_000L))
+
+        vm.clearAllHistory()
+        vm.clearAllHistory()
+
+        assertThat(calls).isEqualTo(1)
+        assertThat(vm.isClearingHistory.value).isTrue()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertThat(vm.isClearingHistory.value).isFalse()
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0))
+    }
+
+    @Test
+    fun clear_all_history_failure_is_reported_without_crashing() = runTest {
+        sessions.value = listOf(session("a"))
+        coEvery { sessionStore.clearAll() } throws IllegalStateException("boom")
+        val vm = newViewModel()
+
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        assertThat(vm.clearHistoryFailed.value).isTrue()
+        assertThat(vm.isClearingHistory.value).isFalse()
+
+        coEvery { sessionStore.clearAll() } returns Unit
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        assertThat(vm.clearHistoryFailed.value).isFalse()
     }
 
     private class FakeApiKeyStore : ApiKeyStore {

@@ -103,6 +103,24 @@ class FileImageStoreTest {
     }
 
     @Test
+    fun totalBytes_isZeroWhenHistoryDirectoryIsMissing() = runBlocking<Unit> {
+        File(context.filesDir, "history").deleteRecursively()
+
+        assertThat(store.totalBytes()).isEqualTo(0L)
+    }
+
+    @Test
+    fun totalBytes_sumsSavedScreenshots() = runBlocking<Unit> {
+        val bitmap = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888)
+        val first = store.saveScreenshot(bitmap, "usage-a")
+        val second = store.saveScreenshot(bitmap, "usage-b")
+        val expected = File(first).length() + File(second).length()
+
+        assertThat(expected).isGreaterThan(0L)
+        assertThat(store.totalBytes()).isEqualTo(expected)
+    }
+
+    @Test
     fun deleteAll_clearsHistoryDirectory() = runBlocking<Unit> {
         val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
         val first = store.saveScreenshot(bitmap, "shot-a")

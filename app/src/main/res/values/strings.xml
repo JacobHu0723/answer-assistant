@@ -91,6 +91,11 @@
     <string name="settings_clear_all_confirm">清除</string>
     <string name="settings_cancel">取消</string>
     <string name="settings_clear_history">清空历史记录</string>
-    <string name="settings_clear_history_coming">将在后续版本提供</string>
+    <string name="settings_clear_history_usage">%1$d 条记录 · %2$s</string>
+    <string name="settings_clear_history_empty">暂无记录</string>
+    <string name="settings_clear_history_title">清空历史记录？</string>
+    <string name="settings_clear_history_message">将删除 %1$d 条记录及其截图，此操作不可撤销。</string>
+    <string name="settings_clear_history_confirm">清空</string>
+    <string name="settings_clear_history_failed">清空失败，请重试</string>
     <string name="settings_privacy_notice">截图会发送给所选模型服务商用于解答，不会上传到其他服务器。API Key 仅加密保存在本机。</string>
 </resources>

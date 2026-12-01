@@ -10,17 +10,24 @@ import com.jacob.answerassistant.ai.ChatMessage
 import com.jacob.answerassistant.ai.ChatStreamEvent
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
+import com.jacob.answerassistant.data.image.ImageStore
+import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
+import com.jacob.answerassistant.di.IoDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -35,6 +42,9 @@ sealed interface TestResult {
     data class Failed(@StringRes val messageRes: Int) : TestResult
 }
 
+/** Number of saved history records and the total size of their screenshots. */
+data class HistoryUsage(val sessionCount: Int, val bytes: Long)
+
 /**
  * Backs the settings screen: provider/key management, the custom provider (R52, R55), the
  * connection test, quick mode and theme. Keys are written through [ApiKeyStore] and only ever
@@ -45,6 +55,9 @@ class SettingsViewModel @Inject constructor(
     private val keyStore: ApiKeyStore,
     private val settingsStore: SettingsStore,
     private val aiClient: AiClient,
+    private val sessionStore: SessionStore,
+    private val imageStore: ImageStore,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
@@ -74,6 +87,22 @@ class SettingsViewModel @Inject constructor(
 
     private var testJob: Job? = null
 
+    private val _isClearingHistory = MutableStateFlow(false)
+
+    /** True while [clearAllHistory] is running, so the UI can suppress a second clear. */
+    val isClearingHistory: StateFlow<Boolean> = _isClearingHistory.asStateFlow()
+
+    private val _clearHistoryFailed = MutableStateFlow(false)
+
+    /** True when the last clear attempt failed; reset by the next attempt. */
+    val clearHistoryFailed: StateFlow<Boolean> = _clearHistoryFailed.asStateFlow()
+
+    /** Saved record count and screenshot bytes, refreshed whenever the sessions change. */
+    val historyUsage: StateFlow<HistoryUsage> = sessionStore.observeSessions()
+        .map { sessions -> HistoryUsage(sessions.size, imageStore.totalBytes()) }
+        .flowOn(ioDispatcher)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HistoryUsage(0, 0))
+
     init {
         refreshKeyHints()
     }
@@ -94,6 +123,27 @@ class SettingsViewModel @Inject constructor(
     fun clearAllKeys() {
         keyStore.clear()
         refreshKeyHints()
+    }
+
+    /**
+     * Deletes every history row and screenshot. Single-flight: while a clear is running a
+     * second call is ignored. A failure is reported through [clearHistoryFailed], never thrown.
+     */
+    fun clearAllHistory() {
+        if (_isClearingHistory.value) return
+        _isClearingHistory.value = true
+        _clearHistoryFailed.value = false
+        viewModelScope.launch {
+            try {
+                sessionStore.clearAll()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _clearHistoryFailed.value = true
+            } finally {
+                _isClearingHistory.value = false
+            }
+        }
     }
 
     /** Persists the custom provider endpoint and model, normalized the same way as [SettingsStore]. */

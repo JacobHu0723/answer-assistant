@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.ui.settings
 
+import android.text.format.Formatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
@@ -43,6 +46,10 @@ class SettingsScreenTest {
         onSetQuickMode: (Boolean) -> Unit = {},
         onSetTheme: (Boolean, Boolean) -> Unit = { _, _ -> },
         onClearAllKeys: () -> Unit = {},
+        historyUsage: HistoryUsage = HistoryUsage(0, 0),
+        isClearingHistory: Boolean = false,
+        clearHistoryFailed: Boolean = false,
+        onClearAllHistory: () -> Unit = {},
     ) {
         composeRule.setContent {
             AnswerTheme {
@@ -59,6 +66,10 @@ class SettingsScreenTest {
                     onSetQuickMode = onSetQuickMode,
                     onSetTheme = onSetTheme,
                     onClearAllKeys = onClearAllKeys,
+                    historyUsage = historyUsage,
+                    isClearingHistory = isClearingHistory,
+                    clearHistoryFailed = clearHistoryFailed,
+                    onClearAllHistory = onClearAllHistory,
                 )
             }
         }
@@ -209,5 +220,79 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_CONFIRM_TAG).performClick()
 
         assertEquals(true, cleared)
+    }
+
+    @Test
+    fun clear_history_row_shows_the_record_count_and_usage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent(historyUsage = HistoryUsage(3, 2_400_000L))
+        val usage = context.getString(
+            R.string.settings_clear_history_usage,
+            3,
+            Formatter.formatShortFileSize(context, 2_400_000L),
+        )
+
+        composeRule.onNodeWithText(usage).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun clear_history_dialog_shows_the_count_and_confirming_clears() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var cleared = 0
+        setSettingsContent(
+            historyUsage = HistoryUsage(3, 2_400_000L),
+            onClearAllHistory = { cleared++ },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message, 3))
+            .assertIsDisplayed()
+        assertEquals(0, cleared)
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).performClick()
+
+        assertEquals(1, cleared)
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun clear_history_cancel_does_not_clear() {
+        var cleared = 0
+        setSettingsContent(
+            historyUsage = HistoryUsage(1, 1024L),
+            onClearAllHistory = { cleared++ },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CANCEL_TAG).performClick()
+
+        assertEquals(0, cleared)
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun clear_history_with_no_records_does_not_open_the_dialog() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent(historyUsage = HistoryUsage(0, 0))
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_empty))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun clear_history_failure_is_shown_inline() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent(
+            historyUsage = HistoryUsage(2, 2048L),
+            clearHistoryFailed = true,
+        )
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_failed))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

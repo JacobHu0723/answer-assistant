@@ -15,4 +15,7 @@ interface ImageStore {
 
     /** Deletes all stored screenshots. */
     suspend fun deleteAll()
+
+    /** Total size in bytes of all stored screenshots; 0 when none are stored. */
+    suspend fun totalBytes(): Long
 }

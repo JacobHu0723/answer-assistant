@@ -141,6 +141,9 @@ fun AppNavHost(
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val testResult by viewModel.testResult.collectAsStateWithLifecycle()
             val keyHints by viewModel.keyHints.collectAsStateWithLifecycle()
+            val historyUsage by viewModel.historyUsage.collectAsStateWithLifecycle()
+            val isClearingHistory by viewModel.isClearingHistory.collectAsStateWithLifecycle()
+            val clearHistoryFailed by viewModel.clearHistoryFailed.collectAsStateWithLifecycle()
             SettingsScreen(
                 providers = viewModel.providers,
                 settings = settings,
@@ -154,6 +157,10 @@ fun AppNavHost(
                 onSetQuickMode = viewModel::setQuickMode,
                 onSetTheme = viewModel::setTheme,
                 onClearAllKeys = viewModel::clearAllKeys,
+                historyUsage = historyUsage,
+                isClearingHistory = isClearingHistory,
+                clearHistoryFailed = clearHistoryFailed,
+                onClearAllHistory = viewModel::clearAllHistory,
             )
         }
 

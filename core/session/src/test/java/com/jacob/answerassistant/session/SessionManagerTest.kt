@@ -871,6 +871,8 @@ class SessionManagerTest {
         override suspend fun delete(path: String) = Unit
 
         override suspend fun deleteAll() = Unit
+
+        override suspend fun totalBytes(): Long = 0L
     }
 
     private class FakeApiKeyStore(var key: String?) : ApiKeyStore {

@@ -17,8 +17,12 @@ class FileImageStore(context: Context) : ImageStore {
 
     private val filesDir: File = context.filesDir
 
+    /** The history directory path; reading it never creates the directory. */
+    private val historyDirPath: File
+        get() = File(filesDir, HISTORY_DIR)
+
     private val historyDir: File
-        get() = File(filesDir, HISTORY_DIR).apply { mkdirs() }
+        get() = historyDirPath.apply { mkdirs() }
 
     override suspend fun saveScreenshot(bitmap: Bitmap, id: String): String =
         withContext(Dispatchers.IO) {
@@ -55,6 +59,17 @@ class FileImageStore(context: Context) : ImageStore {
     override suspend fun deleteAll() {
         withContext(Dispatchers.IO) {
             historyDir.deleteRecursively()
+        }
+    }
+
+    override suspend fun totalBytes(): Long = withContext(Dispatchers.IO) {
+        val dir = historyDirPath
+        if (!dir.isDirectory) {
+            0L
+        } else {
+            dir.walkTopDown()
+                .filter { it.isFile }
+                .sumOf { it.length() }
         }
     }
 
