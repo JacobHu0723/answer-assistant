@@ -88,7 +88,9 @@ fun AnswerApp(
             blurRadius = 20.dp
             noiseFactor = 0.03f
             tints = listOf(HazeTint(glassFill.copy(alpha = 0.45f)))
-            fallbackTint = HazeTint(glassFill)
+            // GlassSurface already draws the translucent fill used when blur is unavailable
+            // (API 29-30), so the fallback must not tint the surface a second time (R67).
+            fallbackTint = HazeTint(Color.Transparent)
         }
 
         // R68: scrolling collapses the bar immediately; this delayed expansion is cancelled by
