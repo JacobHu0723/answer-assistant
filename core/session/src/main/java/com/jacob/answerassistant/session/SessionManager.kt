@@ -219,7 +219,7 @@ class SessionManager @Inject constructor(
 
                     val imageBase64 = imageEncoder.toBase64Jpeg(bitmap)
                     val messages = promptBuilder.build(emptyList(), imageBase64, INITIAL_USER_TEXT)
-                    streamInto(session.id, stream, setup, messages, token)
+                    streamInto(session.id, stream, setup, messages, token, updateTitle = true)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -267,7 +267,7 @@ class SessionManager @Inject constructor(
                     publishStreaming(token, sessionId, answer = "", reasoning = "")
 
                     val messages = promptBuilder.build(history, imageBase64, text)
-                    streamInto(sessionId, stream, setup, messages, token)
+                    streamInto(sessionId, stream, setup, messages, token, updateTitle = false)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -306,7 +306,10 @@ class SessionManager @Inject constructor(
                     publishStreaming(token, sessionId, answer = "", reasoning = "")
 
                     val messages = promptBuilder.build(history, imageBase64, newUserText = null)
-                    streamInto(sessionId, stream, setup, messages, token)
+                    // Only the first answer describes the screenshot; regenerating a
+                    // follow-up must not rename the history card.
+                    val updateTitle = history.none { it.role == ROLE_ASSISTANT }
+                    streamInto(sessionId, stream, setup, messages, token, updateTitle)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -324,12 +327,14 @@ class SessionManager @Inject constructor(
         setup: ProviderSetup,
         messages: List<ChatMessage>,
         token: Any,
+        updateTitle: Boolean,
     ) {
         val dirty = Channel<Unit>(Channel.CONFLATED)
         var titleUpdated = false
+        var latestAnswer = ""
 
         suspend fun updateTitleIfPossible(answer: String) {
-            if (titleUpdated) return
+            if (!updateTitle || titleUpdated) return
             val title = titleFromAnswer(answer)
             if (title.isEmpty()) return
             titleUpdated = true
@@ -352,6 +357,9 @@ class SessionManager @Inject constructor(
                 withContext(NonCancellable) {
                     saver.cancelAndJoin()
                     finish(assistant, status)
+                    // A stream that ends before any newline still has a complete answer
+                    // for title purposes; an empty answer keeps the pending title.
+                    updateTitleIfPossible(latestAnswer)
                 }
             }
 
@@ -361,8 +369,14 @@ class SessionManager @Inject constructor(
                         when (event) {
                             is ChatStreamEvent.Content -> {
                                 val snapshot = assistant.appendContent(event.text)
+                                latestAnswer = snapshot.answer
                                 publishStreaming(token, sessionId, snapshot.answer, snapshot.reasoning)
-                                updateTitleIfPossible(snapshot.answer)
+                                // Only a complete first line may become the title; chunks
+                                // split mid-token, so waiting for the newline keeps
+                                // partial words out of history cards.
+                                if (snapshot.answer.contains('\n')) {
+                                    updateTitleIfPossible(snapshot.answer)
+                                }
                                 dirty.trySend(Unit)
                                 true
                             }

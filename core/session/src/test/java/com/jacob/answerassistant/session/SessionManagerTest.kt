@@ -346,11 +346,93 @@ class SessionManagerTest {
         manager.startCapture(bitmap(), "screen")
         advanceUntilIdle()
 
-        aiClient.send(ChatStreamEvent.Content("## " + "题".repeat(120)))
+        aiClient.send(ChatStreamEvent.Content("## " + "题".repeat(120) + "\n解析"))
         advanceUntilIdle()
 
         val title = store.sessions.values.single().title
         assertThat(title).hasLength(80)
+    }
+
+    @Test
+    fun title_stays_pending_until_the_first_line_is_complete() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("答案"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+
+        aiClient.send(ChatStreamEvent.Content("：A\n解析"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun done_without_newline_uses_the_full_answer_as_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("答案：A"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun follow_up_answer_does_not_change_the_session_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("答案：A\n解析内容"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.sendFollowUp("为什么？")).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("因为这两条边是直角边。\n后续解释"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun regenerate_of_a_follow_up_does_not_change_the_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("答案：A\n解析"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.sendFollowUp("为什么？")).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("因为勾股定理"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("换一种解释\n更多内容"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(sessionId)?.title).isEqualTo("答案：A")
     }
 
     @Test
