@@ -350,7 +350,7 @@ class SessionManagerTest {
         advanceUntilIdle()
 
         val title = store.sessions.values.single().title
-        assertThat(title).hasLength(80)
+        assertThat(title).isEqualTo("题".repeat(80))
     }
 
     @Test
@@ -458,6 +458,19 @@ class SessionManagerTest {
         advanceUntilIdle()
 
         assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+    }
+
+    @Test
+    fun bare_ordered_list_marker_is_skipped_for_the_real_complete_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("1.\n答案：A\n"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
     }
 
     @Test

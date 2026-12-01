@@ -507,7 +507,12 @@ class SessionManager @Inject constructor(
                     .replace(BACKTICK, "")
                     .trim()
             }
-            .firstOrNull { it.isNotEmpty() && it.any { char -> char.isLetterOrDigit() } }
+            .firstOrNull { candidate ->
+                candidate.isNotEmpty() &&
+                    candidate.any { char -> char.isLetterOrDigit() } &&
+                    // "1." is a list marker whose trailing space has not arrived yet, not a title.
+                    !BARE_LIST_MARKER.matches(candidate)
+            }
             ?: return ""
         return plain.take(MAX_TITLE_LENGTH)
     }
@@ -594,6 +599,8 @@ class SessionManager @Inject constructor(
         private const val BACKTICK = "`"
         private val HEADING_PREFIX = Regex("^#{1,6}\\s*")
         private val LIST_PREFIX = Regex("^(?:[-*+]|\\d+[.)])\\s+")
+        /** An ordered-list marker whose trailing whitespace has not streamed in yet. */
+        private val BARE_LIST_MARKER = Regex("^\\d+[.)]$")
         private val BLOCKQUOTE_PREFIX = Regex("^>\\s*")
         private val EMPHASIS_MARKERS = Regex("[*_]{1,3}")
     }
