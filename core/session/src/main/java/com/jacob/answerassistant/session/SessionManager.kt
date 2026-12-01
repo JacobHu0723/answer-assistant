@@ -600,7 +600,7 @@ class SessionManager @Inject constructor(
         private val HEADING_PREFIX = Regex("^#{1,6}\\s*")
         private val LIST_PREFIX = Regex("^(?:[-*+]|\\d+[.)])\\s+")
         /** An ordered-list marker whose trailing whitespace has not streamed in yet. */
-        private val BARE_LIST_MARKER = Regex("^\\d+[.)]$")
+        private val BARE_LIST_MARKER = Regex("^\\d+[.)、．）]$")
         private val BLOCKQUOTE_PREFIX = Regex("^>\\s*")
         private val EMPHASIS_MARKERS = Regex("[*_]{1,3}")
     }

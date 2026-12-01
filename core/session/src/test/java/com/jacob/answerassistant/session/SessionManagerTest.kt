@@ -474,6 +474,33 @@ class SessionManagerTest {
     }
 
     @Test
+    fun cjk_bare_ordered_marker_is_skipped_for_the_real_complete_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("1、\n答案：A\n"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun bare_ordered_marker_alone_keeps_the_pending_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("1."))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+    }
+
+    @Test
     fun leading_blank_lines_resolve_to_the_first_real_line() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
