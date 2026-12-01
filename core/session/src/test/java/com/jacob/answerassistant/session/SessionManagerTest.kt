@@ -390,6 +390,90 @@ class SessionManagerTest {
     }
 
     @Test
+    fun heading_only_first_line_gives_way_to_the_real_complete_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("##\n答案：A\n"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun list_marker_only_first_line_gives_way_to_the_real_complete_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("-\n第一步\n"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("第一步")
+    }
+
+    @Test
+    fun streaming_never_uses_an_incomplete_line_after_a_marker_only_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("##\n答案"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+    }
+
+    @Test
+    fun termination_uses_the_final_line_after_a_marker_only_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("##\n答案：A"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
+    fun marker_only_answer_at_termination_keeps_the_pending_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("##"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解答中")
+    }
+
+    @Test
+    fun leading_blank_lines_resolve_to_the_first_real_line() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Content("\n\n答案：A\n"))
+        advanceUntilIdle()
+
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+    }
+
+    @Test
     fun follow_up_answer_does_not_change_the_session_title() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")

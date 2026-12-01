@@ -333,9 +333,9 @@ class SessionManager @Inject constructor(
         var titleUpdated = false
         var latestAnswer = ""
 
-        suspend fun updateTitleIfPossible(answer: String) {
+        suspend fun updateTitleIfPossible(answer: String, atEnd: Boolean) {
             if (!updateTitle || titleUpdated) return
-            val title = titleFromAnswer(answer)
+            val title = titleFromAnswer(answer, atEnd)
             if (title.isEmpty()) return
             titleUpdated = true
             withContext(NonCancellable) { sessionStore.updateSessionTitle(sessionId, title) }
@@ -359,7 +359,7 @@ class SessionManager @Inject constructor(
                     finish(assistant, status)
                     // A stream that ends before any newline still has a complete answer
                     // for title purposes; an empty answer keeps the pending title.
-                    updateTitleIfPossible(latestAnswer)
+                    updateTitleIfPossible(latestAnswer, atEnd = true)
                 }
             }
 
@@ -375,7 +375,7 @@ class SessionManager @Inject constructor(
                                 // split mid-token, so waiting for the newline keeps
                                 // partial words out of history cards.
                                 if (snapshot.answer.contains('\n')) {
-                                    updateTitleIfPossible(snapshot.answer)
+                                    updateTitleIfPossible(snapshot.answer, atEnd = false)
                                 }
                                 dirty.trySend(Unit)
                                 true
@@ -485,18 +485,30 @@ class SessionManager @Inject constructor(
 
     private fun isActiveToken(token: Any): Boolean = synchronized(lock) { activeToken === token }
 
-    private fun titleFromAnswer(answer: String): String {
-        val firstLine = answer.lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() }
+    /**
+     * Derives the title from the first complete line whose stripped text holds a letter or digit.
+     * Marker-only lines (`##`, `-`, `**`, a backtick) are skipped so a partial marker never freezes
+     * as the title while streaming. While [atEnd] is false the final line is an in-progress token
+     * and is excluded; at termination it is complete and may be used. Returns "" when no line
+     * qualifies, leaving the pending title in place for a later line.
+     */
+    private fun titleFromAnswer(answer: String, atEnd: Boolean): String {
+        val lines = answer.lineSequence().toList()
+        // Without a trailing newline the last line may still be growing; only `atEnd` ends it.
+        val completeLines = if (atEnd) lines else lines.dropLast(1)
+        val plain = completeLines
+            .asSequence()
+            .map { line ->
+                line.trim()
+                    .replace(HEADING_PREFIX, "")
+                    .replace(LIST_PREFIX, "")
+                    .replace(BLOCKQUOTE_PREFIX, "")
+                    .replace(EMPHASIS_MARKERS, "")
+                    .replace(BACKTICK, "")
+                    .trim()
+            }
+            .firstOrNull { it.isNotEmpty() && it.any { char -> char.isLetterOrDigit() } }
             ?: return ""
-        val plain = firstLine
-            .replace(HEADING_PREFIX, "")
-            .replace(LIST_PREFIX, "")
-            .replace(BLOCKQUOTE_PREFIX, "")
-            .replace(EMPHASIS_MARKERS, "")
-            .replace(BACKTICK, "")
-            .trim()
         return plain.take(MAX_TITLE_LENGTH)
     }
 
