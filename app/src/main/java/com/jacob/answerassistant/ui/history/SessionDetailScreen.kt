@@ -1,0 +1,440 @@
+package com.jacob.answerassistant.ui.history
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.isSystemInDarkTheme
+import coil.compose.AsyncImage
+import com.jacob.answerassistant.R
+import com.jacob.answerassistant.data.db.MessageEntity
+import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.render.AnswerRenderState
+import com.jacob.answerassistant.render.AnswerWebView
+import com.jacob.answerassistant.session.SessionState
+import java.io.File
+
+/** Test tags used by the detail screen. */
+const val DETAIL_COPY_TAG = "detail_copy"
+const val DETAIL_INPUT_TAG = "detail_input"
+const val DETAIL_SEND_TAG = "detail_send"
+const val DETAIL_STOP_TAG = "detail_stop"
+const val DETAIL_REGENERATE_TAG = "detail_regenerate"
+
+/**
+ * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
+ * message list (user bubbles, rendered answers, collapsed thinking), and a bottom input with
+ * send, stop and regenerate. Stateless so instrumented tests can render it with sample data.
+ */
+@Composable
+fun SessionDetailScreen(
+    session: SessionEntity?,
+    messages: List<MessageEntity>,
+    state: SessionState,
+    onBack: () -> Unit,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onRegenerate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sessionId = session?.id
+    val streamingState = state as? SessionState.Streaming
+    val streaming = streamingState != null && streamingState.sessionId == sessionId
+    val streamError = (state as? SessionState.Error)
+        ?.takeIf { it.sessionId.isEmpty() || it.sessionId == sessionId }
+    val lastMessageIsAssistant = messages.lastOrNull()?.role == ROLE_ASSISTANT
+    val questionPrefix = stringResource(R.string.detail_copy_question_prefix)
+
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailHeader(
+            title = session?.title.orEmpty().ifBlank { stringResource(R.string.detail_title_placeholder) },
+            copyText = remember(messages, questionPrefix) {
+                buildCopyText(messages, questionPrefix)
+            },
+            onBack = onBack,
+        )
+
+        if (session == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.detail_not_found),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Column
+        }
+
+        CollapsibleImage(session = session)
+
+        if (streaming) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+            )
+        }
+
+        if (messages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.detail_empty_messages),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
+                    if (message.role == ROLE_USER) {
+                        UserBubble(text = message.content)
+                    } else {
+                        val isLast = index == messages.lastIndex
+                        val streamed = isLast && streaming
+                        AssistantAnswer(
+                            content = if (streamed) streamingState?.answer.orEmpty() else message.content,
+                            reasoning = if (streamed) {
+                                streamingState?.reasoning.orEmpty()
+                            } else {
+                                message.reasoning.orEmpty()
+                            },
+                            streaming = streamed,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (streamError != null) {
+            Text(
+                text = streamError.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        DetailInputBar(
+            streaming = streaming,
+            canRegenerate = !streaming && lastMessageIsAssistant,
+            onSend = onSend,
+            onStop = onStop,
+            onRegenerate = onRegenerate,
+        )
+    }
+}
+
+@Composable
+private fun DetailHeader(title: String, copyText: String, onBack: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.detail_back),
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = { clipboard.setText(AnnotatedString(copyText)) },
+            enabled = copyText.isNotBlank(),
+            modifier = Modifier.testTag(DETAIL_COPY_TAG),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ContentCopy,
+                contentDescription = stringResource(R.string.detail_copy),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleImage(session: SessionEntity) {
+    var expanded by rememberSaveable(session.id) { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier.padding(start = 8.dp),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(
+                    if (expanded) R.string.detail_hide_image else R.string.detail_show_image,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (expanded) {
+            AsyncImage(
+                model = remember(session.imagePath) { File(session.imagePath) },
+                contentDescription = stringResource(R.string.detail_original_image),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.85f),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantAnswer(content: String, reasoning: String, streaming: Boolean) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (reasoning.isNotBlank()) {
+            ThinkingSection(reasoning)
+        }
+        when {
+            content.isNotBlank() -> {
+                val dark = isSystemInDarkTheme()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(estimatedAnswerHeight(content)),
+                ) {
+                    AnswerWebView(
+                        state = AnswerRenderState(markdown = content, dark = dark),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            streaming -> Text(
+                text = stringResource(R.string.detail_streaming),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ThinkingSection(reasoning: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = stringResource(R.string.detail_thinking),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (expanded) {
+            Text(
+                text = reasoning,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailInputBar(
+    streaming: Boolean,
+    canRegenerate: Boolean,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onRegenerate: () -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+
+    fun submit() {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || streaming) return
+        onSend(trimmed)
+        text = ""
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(
+            onClick = onRegenerate,
+            enabled = canRegenerate,
+            modifier = Modifier.testTag(DETAIL_REGENERATE_TAG),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.detail_regenerate),
+            )
+        }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier
+                .weight(1f)
+                .testTag(DETAIL_INPUT_TAG),
+            enabled = !streaming,
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.detail_input_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            maxLines = 3,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { submit() }),
+        )
+        if (streaming) {
+            FilledIconButton(
+                onClick = onStop,
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag(DETAIL_STOP_TAG),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Stop,
+                    contentDescription = stringResource(R.string.detail_stop),
+                )
+            }
+        } else {
+            FilledIconButton(
+                onClick = { submit() },
+                enabled = text.isNotBlank(),
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag(DETAIL_SEND_TAG),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = stringResource(R.string.detail_send),
+                )
+            }
+        }
+    }
+}
+
+/** Rough height for one rendered answer; the WebView scrolls internally beyond this. */
+private fun estimatedAnswerHeight(markdown: String): Dp {
+    val lines = markdown.length / 18 + markdown.count { it == '\n' } + 3
+    return (lines * 24).coerceIn(160, 560).dp
+}
+
+/** Copy-all text: user questions labelled, assistant answers kept as Markdown. */
+private fun buildCopyText(messages: List<MessageEntity>, questionPrefix: String): String = messages
+    .filter { it.content.isNotBlank() }
+    .joinToString("\n\n") { message ->
+        if (message.role == ROLE_USER) "$questionPrefix${message.content}" else message.content
+    }
+    .trim()
+
+private const val ROLE_USER = "user"
+private const val ROLE_ASSISTANT = "assistant"

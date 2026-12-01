@@ -15,34 +15,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.designsystem.component.FloatingTabBar
 import com.jacob.answerassistant.designsystem.component.TabItem
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
-import com.jacob.answerassistant.ui.history.HistoryScreen
-import com.jacob.answerassistant.ui.launch.LaunchImportScreen
+import com.jacob.answerassistant.nav.AppNavHost
+import com.jacob.answerassistant.nav.AppRoutes
+import com.jacob.answerassistant.nav.navigateToTab
 import com.jacob.answerassistant.ui.launch.LaunchImportViewModel
-import com.jacob.answerassistant.ui.settings.SettingsScreen
 
 private enum class TopLevelDestination(
     val route: String,
     val labelRes: Int,
     val icon: ImageVector,
 ) {
-    Launch("launch", R.string.tab_launch, Icons.Filled.Search),
-    History("history", R.string.tab_history, Icons.Filled.DateRange),
-    Settings("settings", R.string.tab_settings, Icons.Filled.Settings),
+    Launch(AppRoutes.LAUNCH, R.string.tab_launch, Icons.Filled.Search),
+    History(AppRoutes.HISTORY, R.string.tab_history, Icons.Filled.DateRange),
+    Settings(AppRoutes.SETTINGS, R.string.tab_settings, Icons.Filled.Settings),
 }
 
 /**
- * App shell: bottom tabs, the launch screen wired to [LaunchImportViewModel], and routing for a
- * `route` intent extra sent when the overlay settings shortcut asks for the settings tab.
+ * App shell: bottom tabs, the launch screen wired to [LaunchImportViewModel], the history and
+ * session detail routes, and routing for a `route` intent extra sent when the overlay settings
+ * shortcut asks for the settings tab.
  */
 @Composable
 fun AnswerApp(
@@ -53,11 +50,11 @@ fun AnswerApp(
     AnswerTheme {
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = backStackEntry?.destination?.route ?: TopLevelDestination.Launch.route
+        val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.LAUNCH
 
         LaunchedEffect(pendingRoute) {
             if (pendingRoute != null) {
-                navController.navigate(pendingRoute) { launchSingleTop = true }
+                navController.navigateToTab(pendingRoute)
                 onRouteConsumed()
             }
         }
@@ -79,47 +76,28 @@ fun AnswerApp(
                 icon = TopLevelDestination.Settings.icon,
             ),
         )
-
-        val onSelect: (String) -> Unit = { route ->
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
+        // The detail screen is not a tab; hiding the bar keeps it out of the answer content.
+        val showTabBar = tabs.any { it.route == currentRoute }
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold { innerPadding ->
-                NavHost(
+                AppNavHost(
                     navController = navController,
-                    startDestination = TopLevelDestination.Launch.route,
+                    launchViewModel = viewModel,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                ) {
-                    composable(TopLevelDestination.Launch.route) {
-                        val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
-                        val error by viewModel.error.collectAsStateWithLifecycle()
-                        LaunchImportScreen(
-                            isCapturing = isCapturing,
-                            error = error,
-                            onStartCapture = viewModel::onCapturePressed,
-                            onRetry = viewModel::onCapturePressed,
-                        )
-                    }
-                    composable(TopLevelDestination.History.route) { HistoryScreen() }
-                    composable(TopLevelDestination.Settings.route) { SettingsScreen() }
-                }
+                )
             }
 
-            FloatingTabBar(
-                items = tabs,
-                selectedRoute = currentRoute,
-                onSelect = onSelect,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            if (showTabBar) {
+                FloatingTabBar(
+                    items = tabs,
+                    selectedRoute = currentRoute,
+                    onSelect = navController::navigateToTab,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
 }

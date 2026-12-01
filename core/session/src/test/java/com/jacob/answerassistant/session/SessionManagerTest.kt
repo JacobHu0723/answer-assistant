@@ -460,6 +460,143 @@ class SessionManagerTest {
         assertThat(aiClient.activeStreams).isEqualTo(0)
     }
 
+    @Test
+    fun open_session_sets_current_and_resets_state() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        manager.exitAll()
+
+        assertThat(manager.openSession(sessionId)).isTrue()
+        assertThat(manager.currentSessionId.value).isEqualTo(sessionId)
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+        assertThat(manager.openSession("missing-session")).isFalse()
+        assertThat(manager.currentSessionId.value).isEqualTo(sessionId)
+    }
+
+    @Test
+    fun follow_up_by_session_id_streams_for_that_history_session() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("首答"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        manager.exitAll()
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.sendFollowUp(sessionId, "从历史追问")).isTrue()
+        advanceUntilIdle()
+
+        assertThat(manager.currentSessionId.value).isEqualTo(sessionId)
+        val messages = store.getMessages(sessionId)
+        assertThat(messages.map { it.role })
+            .containsExactly("user", "assistant", "user", "assistant").inOrder()
+        assertThat(messages[2].content).isEqualTo("从历史追问")
+        assertThat(messages.last().status).isEqualTo("streaming")
+        assertThat(aiClient.streamCalls).isEqualTo(2)
+        assertThat(aiClient.lastMessages.last().content).isEqualTo("从历史追问")
+    }
+
+    @Test
+    fun regenerate_replaces_last_assistant_message_in_place() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+
+        val started = store.getMessages(sessionId)
+        assertThat(started.map { it.role }).containsExactly("user", "assistant").inOrder()
+        assertThat(started.last().status).isEqualTo("streaming")
+        assertThat(started.last().content).isEmpty()
+        assertThat(aiClient.lastMessages.none { it.content == "旧答案" }).isTrue()
+
+        aiClient.send(ChatStreamEvent.Content("新答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val finished = store.getMessages(sessionId)
+        assertThat(finished).hasSize(2)
+        assertThat(finished.last().content).isEqualTo("新答案")
+        assertThat(finished.last().status).isEqualTo("done")
+        assertThat(aiClient.streamCalls).isEqualTo(2)
+    }
+
+    @Test
+    fun regenerate_updates_title_from_the_new_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("## 旧标题"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("## 新标题"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(store.getSession(sessionId)?.title).isEqualTo("新标题")
+    }
+
+    @Test
+    fun follow_up_by_id_and_regenerate_are_rejected_while_streaming() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+
+        assertThat(manager.sendFollowUp(sessionId, "现在能问吗")).isFalse()
+        assertThat(manager.regenerate(sessionId)).isFalse()
+        assertThat(aiClient.streamCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun regenerate_returns_false_without_a_trailing_assistant_message() = runTest {
+        val manager = newManager()
+        val session = store.createSession("history/x.webp", "screen", "model", "标题")
+        store.addMessage(session.id, "user", "问题", null, null, "done")
+
+        assertThat(manager.regenerate(session.id)).isFalse()
+        assertThat(manager.regenerate("missing-session")).isFalse()
+        assertThat(store.getMessages(session.id).map { it.role }).containsExactly("user")
+    }
+
+    @Test
+    fun regenerate_without_key_surfaces_error_and_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+        keyStore.key = null
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.sessionId).isEqualTo(sessionId)
+        assertThat(state.kind).isEqualTo(AiErrorKind.AUTH)
+        assertThat(lastMessage(sessionId).content).isEqualTo("旧答案")
+    }
+
     private fun expectedAnswer(chunks: Int, suffix: String = ""): String = buildString {
         repeat(chunks) { append("答案$it;") }
         append(suffix)

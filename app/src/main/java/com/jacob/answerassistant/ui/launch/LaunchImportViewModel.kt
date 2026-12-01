@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.capture.CaptureSessionHolder
+import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
@@ -15,9 +17,12 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** One-shot requests the launch screen needs the Activity to perform (R42). */
@@ -60,10 +65,16 @@ class LaunchImportViewModel @Inject constructor(
     private val serviceStarter: CaptureServiceStarter,
     private val overlayController: OverlayController,
     captureSessionHolder: CaptureSessionHolder,
+    sessionStore: SessionStore,
 ) : ViewModel() {
 
     private val _isCapturing = MutableStateFlow(captureSessionHolder.running.value)
     val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
+
+    /** The most recently updated session, shown as the launch screen's recent card (R48). */
+    val recentSession: StateFlow<SessionEntity?> = sessionStore.observeSessions()
+        .map { sessions -> sessions.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _events = MutableSharedFlow<LaunchEvent>(extraBufferCapacity = EVENTS_BUFFER)
     val events: SharedFlow<LaunchEvent> = _events.asSharedFlow()

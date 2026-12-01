@@ -78,13 +78,56 @@ class SessionManager @Inject constructor(
         launchStream(resetSession = true) { token -> runCapture(bitmap, source, token) }
     }
 
+    /**
+     * Makes [sessionId] the current session and returns true, or false when it does not exist.
+     *
+     * While a stream is running the current session is left untouched: the stream keeps
+     * publishing its own id, so opening history cannot hijack an in-flight answer.
+     */
+    suspend fun openSession(sessionId: String): Boolean {
+        if (sessionStore.getSession(sessionId) == null) return false
+        synchronized(lock) {
+            if (!streaming) {
+                _currentSessionId.value = sessionId
+                _state.value = SessionState.Idle
+            }
+        }
+        return true
+    }
+
     /** Sends [text] to the current session; returns false while a stream is running. */
     fun sendFollowUp(text: String): Boolean {
+        val sessionId = _currentSessionId.value ?: return false
+        return sendFollowUp(sessionId, text)
+    }
+
+    /**
+     * Sends [text] to [sessionId] (for example, a history session that is not current).
+     * Rejected while another stream is running. The session's own image and history are
+     * loaded by the stream, which then becomes the current session.
+     */
+    fun sendFollowUp(sessionId: String, text: String): Boolean {
         if (text.isBlank()) return false
         synchronized(lock) {
             if (streaming) return false
-            val sessionId = _currentSessionId.value ?: return false
             launchStream { token -> runFollowUp(sessionId, text, token) }
+            return true
+        }
+    }
+
+    /**
+     * Replaces the last assistant message of [sessionId] with a fresh stream over the same
+     * history, without appending a duplicate answer (Spec §4.1). Returns false while a stream
+     * is running, when the session is missing, or when its last message is not an answer.
+     */
+    suspend fun regenerate(sessionId: String): Boolean {
+        synchronized(lock) { if (streaming) return false }
+        val history = sessionStore.getMessages(sessionId)
+        val last = history.lastOrNull() ?: return false
+        if (last.role != ROLE_ASSISTANT) return false
+        synchronized(lock) {
+            if (streaming) return false
+            launchStream { token -> runRegenerate(sessionId, last.id, token) }
             return true
         }
     }
@@ -223,6 +266,45 @@ class SessionManager @Inject constructor(
                     publishStreaming(token, sessionId, answer = "", reasoning = "")
 
                     val messages = promptBuilder.build(history, imageBase64, text)
+                    streamInto(sessionId, stream, setup, messages, token)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            assistant?.let { persistStopped(it) }
+            throw cancelled
+        } catch (error: Exception) {
+            assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
+            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+        }
+    }
+
+    private suspend fun runRegenerate(sessionId: String, assistantId: String, token: Any) {
+        var assistant: AssistantMessage? = null
+        try {
+            when (val lookup = lookupProvider()) {
+                is ProviderLookup.Missing -> {
+                    // Leave the stored answer intact; the error is surfaced inline.
+                    publishError(token, sessionId, lookup.message, lookup.kind)
+                }
+                is ProviderLookup.Ready -> {
+                    val setup = lookup.setup
+                    val session = sessionStore.getSession(sessionId)
+                    if (session == null) {
+                        publishError(token, sessionId, SESSION_MISSING_MESSAGE, AiErrorKind.UNKNOWN)
+                        return
+                    }
+                    val history = sessionStore.getMessages(sessionId)
+                        .filterNot { it.id == assistantId }
+                    val imageBase64 = imageStore.load(session.imagePath)
+                        ?.let { imageEncoder.toBase64Jpeg(it) }
+                        .orEmpty()
+
+                    val stream = AssistantMessage(assistantId, STATUS_STREAMING)
+                    assistant = stream
+                    sessionStore.updateMessage(assistantId, "", null, STATUS_STREAMING)
+                    publishStreaming(token, sessionId, answer = "", reasoning = "")
+
+                    val messages = promptBuilder.build(history, imageBase64, newUserText = null)
                     streamInto(sessionId, stream, setup, messages, token)
                 }
             }
