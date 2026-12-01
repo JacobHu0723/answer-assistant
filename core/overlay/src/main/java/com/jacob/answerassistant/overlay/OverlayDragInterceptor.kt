@@ -31,6 +31,10 @@ internal class OverlayDragInterceptor(
     private var lastScreenX = 0f
     private var lastScreenY = 0f
 
+    /** True while the window is being dragged; the host consumes the stream meanwhile. */
+    val isDragging: Boolean
+        get() = dragging
+
     fun onTouchEvent(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

@@ -13,12 +13,19 @@ import androidx.compose.ui.platform.ComposeView
  * `requestDisallowInterceptTouchEvent(true)` once a child consumes movement, so a parent
  * ViewGroup cannot intercept, and Compose's own pointer events only carry window-local
  * coordinates that drift while the window is dragged.
+ *
+ * When the drag threshold is crossed the host sends `ACTION_CANCEL` to the child that owns the
+ * press and consumes the rest of the stream. Without the cancel the button under the finger
+ * still sees a press that barely moves in window-local coordinates, and a drag starting on a
+ * pill or header button would also fire that button on release.
  */
 internal class OverlayComposeView(context: Context) : FrameLayout(context) {
 
     val composeView = ComposeView(context)
 
-    var onTouchEvent: ((MotionEvent) -> Unit)? = null
+    var dragInterceptor: OverlayDragInterceptor? = null
+
+    private var cancelChildUntilUp = false
 
     init {
         addView(
@@ -28,7 +35,35 @@ internal class OverlayComposeView(context: Context) : FrameLayout(context) {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        onTouchEvent?.invoke(ev)
+        val interceptor = dragInterceptor ?: return super.dispatchTouchEvent(ev)
+
+        val wasDragging = interceptor.isDragging
+        interceptor.onTouchEvent(ev)
+        val dragging = interceptor.isDragging
+
+        if (dragging && !wasDragging) {
+            cancelChildUntilUp = true
+            sendCancelToChild(ev)
+        }
+
+        if (cancelChildUntilUp) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP ||
+                ev.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                cancelChildUntilUp = false
+            }
+            return true
+        }
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** Ends the child's gesture (button press, text selection) before the window drag starts. */
+    private fun sendCancelToChild(ev: MotionEvent) {
+        val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+        try {
+            super.dispatchTouchEvent(cancel)
+        } finally {
+            cancel.recycle()
+        }
     }
 }

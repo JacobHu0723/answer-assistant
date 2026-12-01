@@ -101,7 +101,7 @@ class ControlPillWindow(
                 }
             }
         }
-        windowView.onTouchEvent = dragInterceptor::onTouchEvent
+        windowView.dragInterceptor = dragInterceptor
 
         val added = runCatching { windowManager.addView(windowView, layoutParams) }.isSuccess
         if (!added) {

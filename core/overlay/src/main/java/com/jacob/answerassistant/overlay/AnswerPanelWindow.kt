@@ -113,6 +113,8 @@ class AnswerPanelWindow(
                     y >= rootHeight() - context.dp(INPUT_TOUCH_ZONE_DP)
                 ) {
                     activateInputFocus()
+                } else {
+                    deactivateInputFocus()
                 }
             },
             onDrag = { dx, dy -> moveBy(dx, dy) },
@@ -146,13 +148,16 @@ class AnswerPanelWindow(
                                 onClose = callbacks.onClose,
                                 lastAnswer = panelState.value.lastAnswer,
                                 onOpenSettings = callbacks.onOpenSettings,
+                                onInputFocusChanged = { focused ->
+                                    if (focused) activateInputFocus() else deactivateInputFocus()
+                                },
                             )
                         }
                     }
                 }
             }
         }
-        windowView.onTouchEvent = dragInterceptor::onTouchEvent
+        windowView.dragInterceptor = dragInterceptor
 
         val added = runCatching { windowManager.addView(windowView, layoutParams) }.isSuccess
         if (!added) {
@@ -182,7 +187,7 @@ class AnswerPanelWindow(
         lastPanelY = layoutParams.y
         val handleSize = context.dp(HANDLE_SIZE_DP)
         val onLeftHalf = layoutParams.x + layoutParams.width / 2 < screen.x / 2
-        setNotFocusable()
+        deactivateInputFocus()
         layoutParams.width = handleSize
         layoutParams.height = handleSize
         layoutParams.x = if (onLeftHalf) 0 else screen.x - handleSize
@@ -210,6 +215,7 @@ class AnswerPanelWindow(
 
     /** Removes the window and disposes its composition. */
     fun remove() {
+        deactivateInputFocus()
         hideIme()
         val view = root
         if (view != null) {
@@ -242,25 +248,40 @@ class AnswerPanelWindow(
         }
     }
 
-    /** Makes the window focusable so the IME can attach to the input field. */
+    /**
+     * Makes the window focusable so the IME can attach to the input field, and lets touches
+     * outside the panel reach the app underneath (R34, important 2).
+     */
     @Suppress("DEPRECATION")
     fun activateInputFocus() {
         if (inputFocusable) return
         inputFocusable = true
         val layoutParams = params ?: return
         if (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) return
-        layoutParams.flags = layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        layoutParams.flags =
+            (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         layoutParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (attached) {
             root?.let { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
         }
     }
 
-    private fun setNotFocusable() {
+    /**
+     * Restores the non-focusable, self-contained window after the input loses focus, the panel is
+     * minimized or the panel is closed. Idempotent and never throws.
+     */
+    fun deactivateInputFocus() {
+        if (!inputFocusable) return
         inputFocusable = false
-        val layoutParams = params ?: return
-        layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         hideIme()
+        val layoutParams = params ?: return
+        layoutParams.flags =
+            (layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
+        if (attached) {
+            root?.let { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
+        }
     }
 
     private fun hideIme() {
@@ -358,6 +379,13 @@ class AnswerPanelWindow(
     internal val isFocusableWindow: Boolean
         get() = params?.let {
             it.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0
+        } ?: false
+
+    /** True when touches outside the panel are passed to the window underneath. */
+    @VisibleForTesting
+    internal val passesOutsideTouches: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0
         } ?: false
 
     @VisibleForTesting

@@ -105,6 +105,56 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun swiping_from_pill_capture_button_moves_window_without_clicking() {
+        var captures = 0
+        var exits = 0
+        val window = ControlPillWindow(context, onCapture = { captures++ }, onExit = { exits++ })
+        pill = window
+        onMain { window.show() }
+        awaitLaidOut(window)
+        settle()
+
+        val startX = (window.contentX + context.dp(28f)).toFloat()
+        val startY = (window.contentY + context.dp(28f)).toFloat()
+        val accepted = swipe(startX, startY, context.dp(56f).toFloat(), startY, steps = 1000)
+        settle()
+
+        assertTrue(accepted)
+        assertEquals(
+            "drag from the capture button must move the pill; started at $startX,$startY",
+            context.dp(12f),
+            window.windowX,
+        )
+        assertEquals("capture must not fire on release", 0, captures)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun swiping_from_pill_exit_button_moves_window_without_clicking() {
+        var captures = 0
+        var exits = 0
+        val window = ControlPillWindow(context, onCapture = { captures++ }, onExit = { exits++ })
+        pill = window
+        onMain { window.show() }
+        awaitLaidOut(window)
+        settle()
+
+        val startX = (window.contentX + context.dp(84f)).toFloat()
+        val startY = (window.contentY + context.dp(28f)).toFloat()
+        val accepted = swipe(startX, startY, context.dp(56f).toFloat(), startY, steps = 1000)
+        settle()
+
+        assertTrue(accepted)
+        assertEquals(
+            "drag from the exit button must move the pill; started at $startX,$startY",
+            context.dp(12f),
+            window.windowX,
+        )
+        assertEquals("exit must not fire on release", 0, exits)
+        assertEquals(0, captures)
+    }
+
+    @Test
     fun panel_matches_window_params_and_survives_hide_restore() {
         val screen = screenSize(context)
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
@@ -157,6 +207,65 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun tapping_copy_button_fires_copy() {
+        var copies = 0
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks(onCopy = { copies++ }))
+        panel = window
+        onMain { window.show(PanelUiState(lastAnswer = "答案", modelName = "DeepSeek")) }
+        awaitLaidOut(window)
+        settle()
+
+        val x = (window.contentX + window.windowWidth - context.dp(124f)).toFloat()
+        val y = (window.contentY + context.dp(36f)).toFloat()
+        tap(x, y)
+        settle()
+
+        assertEquals(1, copies)
+    }
+
+    @Test
+    fun swiping_from_panel_header_button_moves_window_without_clicking_it() {
+        var copies = 0
+        var closes = 0
+        val window = AnswerPanelWindow(
+            context,
+            AnswerPanelWindow.Callbacks(onCopy = { copies++ }, onClose = { closes++ }),
+        )
+        panel = window
+        onMain {
+            window.show(
+                PanelUiState(
+                    session = SessionState.Idle,
+                    lastAnswer = "答案",
+                    modelName = "DeepSeek",
+                ),
+            )
+        }
+        awaitLaidOut(window)
+        settle()
+
+        // Copy icon center: 124dp from the window's right edge (row start 12dp, end 4dp,
+        // three 48dp icon buttons) and 36dp from its top (12dp drag bar + half a 48dp row).
+        // Drag upward: the panel is nearly screen-wide, so only a vertical drag gives the
+        // window enough room to follow the finger and keep the button press alive without the
+        // explicit ACTION_CANCEL.
+        val startX = (window.contentX + window.windowWidth - context.dp(124f)).toFloat()
+        val startY = (window.contentY + context.dp(36f)).toFloat()
+        val initialY = window.windowY
+        val accepted = swipe(startX, startY, startX, startY - context.dp(200f), steps = 700)
+        settle()
+
+        assertTrue(accepted)
+        assertFalse("header drag must not minimize", window.isMinimized)
+        assertEquals("copy must not fire on release", 0, copies)
+        assertEquals(0, closes)
+        assertTrue(
+            "header drag must move the panel; started at $startX,$startY",
+            window.windowY < initialY,
+        )
+    }
+
+    @Test
     fun tapping_input_row_makes_window_focusable_for_ime() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
@@ -178,8 +287,76 @@ class OverlayWindowDeviceTest {
         settle(1200)
 
         assertTrue(window.isFocusableWindow)
+        assertTrue(
+            "a focused panel must pass touches outside its bounds to the app underneath",
+            window.passesOutsideTouches,
+        )
         val imm = context.getSystemService(InputMethodManager::class.java)
         Log.i(TAG, "imeAcceptingText=${imm?.isAcceptingText}")
+    }
+
+    @Test
+    fun blurring_input_restores_not_focusable_flags() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain {
+            window.show(
+                PanelUiState(
+                    session = SessionState.Idle,
+                    lastAnswer = "答案",
+                    modelName = "DeepSeek",
+                ),
+            )
+        }
+        awaitLaidOut(window)
+        settle()
+
+        val inputX = window.contentX + window.windowWidth / 2f
+        val inputY = (window.contentY + window.windowHeight - context.dp(40f)).toFloat()
+        tap(inputX, inputY)
+        settle(1200)
+        assertTrue(window.isFocusableWindow)
+        assertTrue(window.passesOutsideTouches)
+
+        // Tapping the answer body leaves the input, so the panel must become non-focusable and
+        // stop swallowing touches outside its bounds again.
+        val bodyX = window.contentX + window.windowWidth / 2f
+        val bodyY = (window.contentY + window.windowHeight / 2f).toFloat()
+        tap(bodyX, bodyY)
+        settle(800)
+
+        assertFalse("input blur must restore FLAG_NOT_FOCUSABLE", window.isFocusableWindow)
+        assertFalse("input blur must clear FLAG_NOT_TOUCH_MODAL", window.passesOutsideTouches)
+    }
+
+    @Test
+    fun minimizing_while_input_focused_restores_not_focusable_flags() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain {
+            window.show(
+                PanelUiState(
+                    session = SessionState.Idle,
+                    lastAnswer = "答案",
+                    modelName = "DeepSeek",
+                ),
+            )
+        }
+        awaitLaidOut(window)
+        settle()
+
+        val inputX = window.contentX + window.windowWidth / 2f
+        val inputY = (window.contentY + window.windowHeight - context.dp(40f)).toFloat()
+        tap(inputX, inputY)
+        settle(1200)
+        assertTrue(window.isFocusableWindow)
+
+        onMain { window.minimize() }
+        settle()
+
+        assertTrue(window.isMinimized)
+        assertFalse(window.isFocusableWindow)
+        assertFalse(window.passesOutsideTouches)
     }
 
     private fun onMain(block: () -> Unit) {

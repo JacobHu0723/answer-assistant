@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -85,6 +86,7 @@ fun AnswerPanelContent(
     onClose: () -> Unit,
     lastAnswer: String? = null,
     onOpenSettings: () -> Unit = {},
+    onInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val streaming = state is SessionState.Streaming
@@ -152,6 +154,7 @@ fun AnswerPanelContent(
                 enabled = !configurationError,
                 onSend = onSend,
                 onStop = onStop,
+                onFocusChanged = onInputFocusChanged,
             )
         }
     }
@@ -299,6 +302,7 @@ private fun InputBar(
     enabled: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
 
@@ -321,6 +325,7 @@ private fun InputBar(
             onValueChange = { text = it },
             modifier = Modifier
                 .weight(1f)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .testTag("panel_input"),
             enabled = enabled && !streaming,
             placeholder = {
