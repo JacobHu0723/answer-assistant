@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +63,11 @@ const val SETTINGS_CUSTOM_BASE_URL_TAG = "settings_custom_base_url"
 const val SETTINGS_CUSTOM_MODEL_TAG = "settings_custom_model"
 const val SETTINGS_CUSTOM_SAVE_TAG = "settings_custom_save"
 const val SETTINGS_CLEAR_ALL_KEYS_TAG = "settings_clear_all_keys"
+const val SETTINGS_CLEAR_ALL_CONFIRM_TAG = "settings_clear_all_confirm"
+const val SETTINGS_CLEAR_ALL_CANCEL_TAG = "settings_clear_all_cancel"
+
+private const val KEY_HINT_MASK = "••••"
+private const val KEY_HINT_SUFFIX_LENGTH = 4
 
 fun settingsProviderTag(providerId: String): String = "settings_provider_$providerId"
 
@@ -74,6 +80,19 @@ fun settingsClearKeyTag(providerId: String): String = "settings_clear_key_$provi
 fun settingsTestTag(providerId: String): String = "settings_test_$providerId"
 
 fun settingsKeyHintTag(providerId: String): String = "settings_key_hint_$providerId"
+
+/**
+ * Defense in depth: re-masks any hint the screen is handed, so a caller bug that passes a full
+ * key can never render it. A well-formed hint is the mask plus at most four characters.
+ */
+internal fun maskedKeyHint(hint: String): String =
+    if (hint.startsWith(KEY_HINT_MASK) &&
+        hint.length <= KEY_HINT_MASK.length + KEY_HINT_SUFFIX_LENGTH
+    ) {
+        hint
+    } else {
+        KEY_HINT_MASK + hint.takeLast(KEY_HINT_SUFFIX_LENGTH)
+    }
 
 private const val CUSTOM_PROVIDER_ID = "custom"
 
@@ -367,7 +386,7 @@ private fun KeyEditor(
 
     if (keyHint != null) {
         Text(
-            text = stringResource(R.string.settings_key_saved_hint, keyHint),
+            text = stringResource(R.string.settings_key_saved_hint, maskedKeyHint(keyHint)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag(settingsKeyHintTag(providerId)),
@@ -447,7 +466,7 @@ private fun TestStatus(result: TestResult) {
         }
 
         is TestResult.Failed -> Text(
-            text = result.message,
+            text = stringResource(result.messageRes),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -523,11 +542,13 @@ private fun ThemeOption(label: String, selected: Boolean, tag: String, onClick: 
 
 @Composable
 private fun ClearAllKeysRow(onClearAllKeys: () -> Unit) {
+    var showConfirm by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(SETTINGS_CLEAR_ALL_KEYS_TAG)
-            .clickable(role = Role.Button, onClick = onClearAllKeys)
+            .clickable(role = Role.Button, onClick = { showConfirm = true })
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -550,6 +571,36 @@ private fun ClearAllKeysRow(onClearAllKeys: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text(stringResource(R.string.settings_clear_all_keys_title)) },
+            text = { Text(stringResource(R.string.settings_clear_all_keys_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirm = false
+                        onClearAllKeys()
+                    },
+                    modifier = Modifier.testTag(SETTINGS_CLEAR_ALL_CONFIRM_TAG),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_clear_all_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirm = false },
+                    modifier = Modifier.testTag(SETTINGS_CLEAR_ALL_CANCEL_TAG),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+            },
+        )
     }
 }
 

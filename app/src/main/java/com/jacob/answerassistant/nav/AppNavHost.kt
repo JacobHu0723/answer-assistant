@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.nav
 
 import android.net.Uri
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -50,7 +51,7 @@ fun NavHostController.navigateToTab(route: String) {
 fun AppNavHost(
     navController: NavHostController,
     launchViewModel: LaunchImportViewModel,
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier,
 ) {
     NavHost(

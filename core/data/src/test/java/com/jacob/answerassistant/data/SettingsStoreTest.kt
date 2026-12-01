@@ -106,14 +106,14 @@ class SettingsStoreTest {
     @Test
     fun setCustomProvider_persists_trimmed_values_and_strips_the_trailing_slash() = runTest {
         store.setCustomProvider(
-            baseUrl = "  https://ws-a4806346gn6yhysr.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/  ",
+            baseUrl = "  https://example.com/compatible-mode/v1/  ",
             model = "  qwen4-max  ",
         )
 
         val settings = store.settings.first()
 
         assertThat(settings.customBaseUrl)
-            .isEqualTo("https://ws-a4806346gn6yhysr.cn-beijing.maas.aliyuncs.com/compatible-mode/v1")
+            .isEqualTo("https://example.com/compatible-mode/v1")
         assertThat(settings.customModel).isEqualTo("qwen4-max")
     }
 

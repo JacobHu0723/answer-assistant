@@ -1,7 +1,9 @@
 package com.jacob.answerassistant.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.AiClient
 import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.ai.ChatMessage
@@ -28,7 +30,9 @@ sealed interface TestResult {
     data object Idle : TestResult
     data object Testing : TestResult
     data object Ok : TestResult
-    data class Failed(val message: String) : TestResult
+
+    /** [messageRes] is rendered by the screen through `stringResource`; no UI text lives here. */
+    data class Failed(@StringRes val messageRes: Int) : TestResult
 }
 
 /**
@@ -109,19 +113,22 @@ class SettingsViewModel @Inject constructor(
     fun testConnection(providerId: String, key: String) {
         val config = configFor(providerId)
         if (config == null) {
-            _testResult.value = TestResult.Failed(MISSING_CONFIG_MESSAGE)
+            _testResult.value = TestResult.Failed(R.string.settings_test_missing_config)
             return
         }
         val apiKey = key.trim().ifBlank { keyStore.getKey(providerId).orEmpty() }
         if (apiKey.isBlank()) {
-            _testResult.value = TestResult.Failed(MISSING_KEY_MESSAGE)
+            _testResult.value = TestResult.Failed(R.string.settings_test_missing_key)
             return
         }
         _testResult.value = TestResult.Testing
         testJob?.cancel()
         testJob = viewModelScope.launch {
+            // Distinguish a timeout (block cancelled) from a stream that ended without a
+            // terminal event (block returned null).
+            var stoppedByTimeout = true
             val terminal = withTimeoutOrNull(TEST_TIMEOUT_MS) {
-                aiClient.stream(
+                val event = aiClient.stream(
                     config = config,
                     apiKey = apiKey,
                     messages = listOf(ChatMessage(ROLE_USER, TEST_PROMPT)),
@@ -131,10 +138,14 @@ class SettingsViewModel @Inject constructor(
                         event == ChatStreamEvent.Done ||
                         event is ChatStreamEvent.Failure
                 }
+                stoppedByTimeout = false
+                event
             }
-            _testResult.value = when (terminal) {
-                null -> TestResult.Failed(TIMEOUT_MESSAGE)
-                is ChatStreamEvent.Failure -> TestResult.Failed(messageFor(terminal.kind))
+            _testResult.value = when {
+                stoppedByTimeout -> TestResult.Failed(R.string.settings_test_timeout)
+                terminal == null -> TestResult.Failed(R.string.settings_test_no_response)
+                terminal is ChatStreamEvent.Failure ->
+                    TestResult.Failed(messageResFor(terminal.kind))
                 else -> TestResult.Ok
             }
         }
@@ -166,17 +177,29 @@ class SettingsViewModel @Inject constructor(
         _keyHints.value = PROVIDER_IDS.associateWith { providerId ->
             keyStore.getKey(providerId)
                 ?.takeIf { it.isNotBlank() }
-                ?.let { HINT_PREFIX + it.takeLast(HINT_SUFFIX_LENGTH) }
+                ?.let(::maskKeyHint)
         }
     }
 
-    private fun messageFor(kind: AiErrorKind): String = when (kind) {
-        AiErrorKind.AUTH -> AUTH_MESSAGE
-        AiErrorKind.RATE_LIMIT -> RATE_LIMIT_MESSAGE
-        AiErrorKind.NETWORK -> NETWORK_MESSAGE
-        AiErrorKind.SERVER -> SERVER_MESSAGE
-        AiErrorKind.CANCELLED -> CANCELLED_MESSAGE
-        AiErrorKind.UNKNOWN -> UNKNOWN_MESSAGE
+    /**
+     * Masks a stored key: `••••` plus its last four characters. A key of four characters or
+     * fewer gets the fixed mask only, so no character of it is ever shown.
+     */
+    private fun maskKeyHint(key: String): String =
+        if (key.length <= HINT_SUFFIX_LENGTH) {
+            HINT_PREFIX
+        } else {
+            HINT_PREFIX + key.takeLast(HINT_SUFFIX_LENGTH)
+        }
+
+    @StringRes
+    private fun messageResFor(kind: AiErrorKind): Int = when (kind) {
+        AiErrorKind.AUTH -> R.string.settings_test_auth_failed
+        AiErrorKind.RATE_LIMIT -> R.string.settings_test_rate_limited
+        AiErrorKind.NETWORK -> R.string.settings_test_network_failed
+        AiErrorKind.SERVER -> R.string.settings_test_server_error
+        AiErrorKind.CANCELLED -> R.string.settings_test_cancelled
+        AiErrorKind.UNKNOWN -> R.string.settings_test_unknown_error
     }
 
     private companion object {
@@ -190,16 +213,6 @@ class SettingsViewModel @Inject constructor(
         const val HINT_SUFFIX_LENGTH = 4
 
         const val TEST_TIMEOUT_MS = 30_000L
-
-        const val MISSING_CONFIG_MESSAGE = "请先填写 Base URL 和模型名"
-        const val MISSING_KEY_MESSAGE = "请先填写 API Key"
-        const val TIMEOUT_MESSAGE = "连接超时，请检查网络后重试"
-        const val AUTH_MESSAGE = "认证失败，请检查 API Key"
-        const val RATE_LIMIT_MESSAGE = "请求过于频繁，请稍后再试"
-        const val NETWORK_MESSAGE = "网络连接失败，请检查网络"
-        const val SERVER_MESSAGE = "服务暂时不可用，请稍后再试"
-        const val CANCELLED_MESSAGE = "测试已取消"
-        const val UNKNOWN_MESSAGE = "连接失败，请检查配置后重试"
 
         val PROVIDER_IDS: List<String> = ProviderPresets.all.map { it.id } + CUSTOM_PROVIDER_ID
     }

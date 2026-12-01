@@ -2,6 +2,7 @@ package com.jacob.answerassistant.overlay
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Handler
@@ -75,6 +76,31 @@ class OverlayController @Inject constructor(
     /** App-wide dark flag shared with the app theme and the renderer (R57). */
     @Volatile
     private var darkTheme: Boolean = isSystemDark(context)
+
+    /** Whether settings currently say to follow the system theme (R57). */
+    @Volatile
+    private var followSystemTheme: Boolean = false
+
+    /**
+     * App-scoped configuration observer: a system light/dark switch must re-theme an open panel
+     * even though no settings write happens. Registered on the application context for the
+     * lifetime of this singleton, so it cannot leak an activity.
+     */
+    private val configurationCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            if (!followSystemTheme) return
+            val systemDark = isSystemDark(newConfig)
+            if (systemDark == darkTheme) return
+            darkTheme = systemDark
+            mainHandler.post { renderPanel() }
+        }
+
+        override fun onLowMemory() = Unit
+    }
+
+    init {
+        context.registerComponentCallbacks(configurationCallbacks)
+    }
 
     private var hiddenForCapture = false
 
@@ -220,7 +246,8 @@ class OverlayController @Inject constructor(
                         .firstOrNull { it.id == settings.defaultProviderId }
                         ?.name
                         ?: FALLBACK_MODEL_NAME
-                    darkTheme = resolveDarkTheme(settings)
+                    followSystemTheme = settings.followSystemTheme
+                    darkTheme = resolvePanelDarkTheme(settings, isSystemDark(context))
                     mainHandler.post { renderPanel() }
                 }
             }
@@ -258,13 +285,11 @@ class OverlayController @Inject constructor(
         panel?.render(PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme))
     }
 
-    /** Resolves the app-wide dark flag exactly like `AnswerApp` (R57). */
-    private fun resolveDarkTheme(settings: AppSettings): Boolean =
-        if (settings.followSystemTheme) isSystemDark(context) else settings.darkTheme
-
     private fun isSystemDark(context: Context): Boolean =
-        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
+        isSystemDark(context.resources.configuration)
+
+    private fun isSystemDark(config: Configuration): Boolean =
+        config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     private fun closePanel() {
         sessionManager.closePanel()
@@ -320,6 +345,13 @@ class OverlayController @Inject constructor(
         const val CLIP_LABEL = "answer"
     }
 }
+
+/**
+ * Resolves the panel's dark flag exactly like the app theme (R57): follow the system when
+ * selected, otherwise the explicit light/dark choice. Kept pure so the matrix is unit-tested.
+ */
+internal fun resolvePanelDarkTheme(settings: AppSettings, systemDark: Boolean): Boolean =
+    if (settings.followSystemTheme) systemDark else settings.darkTheme
 
 /**
  * Session a panel follow-up must target: the session whose answer the panel is showing. The

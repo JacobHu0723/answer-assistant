@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
@@ -65,11 +66,12 @@ class SettingsScreenTest {
 
     @Test
     fun a_saved_key_is_shown_only_as_a_masked_hint() {
-        setSettingsContent(keyHints = mapOf("deepseek" to "••••1234"))
+        // A full key handed to the screen simulates a caller bug; it must never reach the UI.
+        setSettingsContent(keyHints = mapOf("deepseek" to "sk-secret-value"))
 
         composeRule.onNodeWithTag(settingsKeyHintTag("deepseek"))
             .assertIsDisplayed()
-        composeRule.onNodeWithText("••••1234", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("••••alue", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("sk-secret-value").assertDoesNotExist()
     }
 
@@ -93,7 +95,7 @@ class SettingsScreenTest {
         composeRule.runOnIdle { result = TestResult.Ok }
         composeRule.onNodeWithText("连接成功").assertIsDisplayed()
 
-        composeRule.runOnIdle { result = TestResult.Failed("认证失败，请检查 API Key") }
+        composeRule.runOnIdle { result = TestResult.Failed(R.string.settings_test_auth_failed) }
         composeRule.onNodeWithText("认证失败，请检查 API Key").assertIsDisplayed()
     }
 
@@ -192,11 +194,19 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun clearing_all_keys_reports_the_action() {
+    fun clearing_all_keys_requires_confirmation() {
         var cleared = false
         setSettingsContent(onClearAllKeys = { cleared = true })
 
         composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_KEYS_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_CONFIRM_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_CANCEL_TAG).performClick()
+
+        assertEquals(false, cleared)
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_CONFIRM_TAG).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_KEYS_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_CONFIRM_TAG).performClick()
 
         assertEquals(true, cleared)
     }

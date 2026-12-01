@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.ui.settings
 
 import com.google.common.truth.Truth.assertThat
+import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.AiClient
 import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.ai.ChatMessage
@@ -14,9 +15,12 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -44,7 +48,7 @@ class SettingsViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     class MainDispatcherRule(
-        private val dispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+        val dispatcher: TestDispatcher = UnconfinedTestDispatcher(),
     ) : TestWatcher() {
         override fun starting(description: Description) {
             Dispatchers.setMain(dispatcher)
@@ -110,6 +114,17 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun a_short_key_is_masked_without_revealing_any_character() = runTest {
+        val vm = newViewModel()
+
+        vm.saveKey("deepseek", "abc")
+        assertThat(vm.keyHints.value["deepseek"]).isEqualTo("••••")
+
+        vm.saveKey("deepseek", "abcde")
+        assertThat(vm.keyHints.value["deepseek"]).isEqualTo("••••bcde")
+    }
+
+    @Test
     fun clearing_a_key_removes_it_and_its_hint() = runTest {
         val vm = newViewModel()
         vm.saveKey("deepseek", "sk-secret-1234")
@@ -136,34 +151,59 @@ class SettingsViewModelTest {
     @Test
     fun test_connection_maps_401_to_an_auth_error() = runTest {
         val vm = newViewModel(
-            FakeAiClient { listOf(ChatStreamEvent.Failure(AiErrorKind.AUTH, "401 Unauthorized")) },
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.AUTH, "401 Unauthorized")) },
         )
 
         vm.testConnection("deepseek", "sk-x")
 
-        val result = vm.testResult.value
-        assertThat(result).isInstanceOf(TestResult.Failed::class.java)
-        assertThat((result as TestResult.Failed).message).contains("API Key")
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_auth_failed))
     }
 
     @Test
     fun test_connection_maps_network_and_rate_limit_failures() = runTest {
         val network = newViewModel(
-            FakeAiClient { listOf(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "boom")) },
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "boom")) },
         )
         network.testConnection("deepseek", "sk-x")
-        assertThat((network.testResult.value as TestResult.Failed).message).contains("网络")
+        assertThat(network.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_network_failed))
 
         val rateLimited = newViewModel(
-            FakeAiClient { listOf(ChatStreamEvent.Failure(AiErrorKind.RATE_LIMIT, "429")) },
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.RATE_LIMIT, "429")) },
         )
         rateLimited.testConnection("deepseek", "sk-x")
-        assertThat((rateLimited.testResult.value as TestResult.Failed).message).contains("频繁")
+        assertThat(rateLimited.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_rate_limited))
+    }
+
+    @Test
+    fun test_connection_maps_server_cancelled_and_unknown_failures() = runTest {
+        val server = newViewModel(
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.SERVER, "500")) },
+        )
+        server.testConnection("deepseek", "sk-x")
+        assertThat(server.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_server_error))
+
+        val cancelled = newViewModel(
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.CANCELLED, "stop")) },
+        )
+        cancelled.testConnection("deepseek", "sk-x")
+        assertThat(cancelled.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_cancelled))
+
+        val unknown = newViewModel(
+            FakeAiClient { flowOf(ChatStreamEvent.Failure(AiErrorKind.UNKNOWN, "???")) },
+        )
+        unknown.testConnection("deepseek", "sk-x")
+        assertThat(unknown.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_unknown_error))
     }
 
     @Test
     fun test_connection_success_sets_ok() = runTest {
-        val client = FakeAiClient { listOf(ChatStreamEvent.Content("OK")) }
+        val client = FakeAiClient { flowOf(ChatStreamEvent.Content("OK")) }
         val vm = newViewModel(client)
 
         vm.testConnection("deepseek", "sk-x")
@@ -174,6 +214,29 @@ class SettingsViewModelTest {
         assertThat(client.lastApiKey).isEqualTo("sk-x")
         assertThat(client.lastQuickMode).isTrue()
         assertThat(client.lastMessages).containsExactly(ChatMessage("user", "reply OK"))
+    }
+
+    @Test
+    fun test_connection_times_out_without_a_terminal_event() = runTest {
+        val vm = newViewModel(FakeAiClient { flow { awaitCancellation() } })
+
+        vm.testConnection("deepseek", "sk-x")
+        assertThat(vm.testResult.value).isEqualTo(TestResult.Testing)
+
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(30_001)
+
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_timeout))
+    }
+
+    @Test
+    fun test_connection_without_a_terminal_event_reports_no_response() = runTest {
+        val vm = newViewModel(FakeAiClient { emptyFlow() })
+
+        vm.testConnection("deepseek", "sk-x")
+
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_no_response))
     }
 
     @Test
@@ -195,7 +258,8 @@ class SettingsViewModelTest {
 
         vm.testConnection("bailian", "")
 
-        assertThat(vm.testResult.value).isInstanceOf(TestResult.Failed::class.java)
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_missing_key))
         assertThat(client.calls).isEqualTo(0)
     }
 
@@ -205,14 +269,15 @@ class SettingsViewModelTest {
         val client = FakeAiClient {
             call++
             if (call == 1) {
-                listOf(ChatStreamEvent.Failure(AiErrorKind.SERVER, "500"))
+                flowOf(ChatStreamEvent.Failure(AiErrorKind.SERVER, "500"))
             } else {
-                listOf(ChatStreamEvent.Done)
+                flowOf(ChatStreamEvent.Done)
             }
         }
         val vm = newViewModel(client)
         vm.testConnection("deepseek", "sk-x")
-        assertThat(vm.testResult.value).isInstanceOf(TestResult.Failed::class.java)
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_server_error))
 
         vm.testConnection("deepseek", "sk-x")
 
@@ -246,7 +311,8 @@ class SettingsViewModelTest {
 
         vm.testConnection("custom", "sk-custom")
 
-        assertThat(vm.testResult.value).isInstanceOf(TestResult.Failed::class.java)
+        assertThat(vm.testResult.value)
+            .isEqualTo(TestResult.Failed(R.string.settings_test_missing_config))
         assertThat(client.calls).isEqualTo(0)
     }
 
@@ -323,7 +389,7 @@ class SettingsViewModelTest {
     }
 
     private class FakeAiClient(
-        private val events: (ProviderConfig) -> List<ChatStreamEvent> = { listOf(ChatStreamEvent.Done) },
+        private val events: (ProviderConfig) -> Flow<ChatStreamEvent> = { flowOf(ChatStreamEvent.Done) },
     ) : AiClient {
         var calls = 0
             private set
@@ -347,7 +413,7 @@ class SettingsViewModelTest {
             lastApiKey = apiKey
             lastMessages = messages
             lastQuickMode = quickMode
-            return flowOf(*events(config).toTypedArray())
+            return events(config)
         }
     }
 }
