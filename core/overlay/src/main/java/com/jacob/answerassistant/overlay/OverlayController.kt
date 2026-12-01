@@ -59,6 +59,10 @@ class OverlayController @Inject constructor(
     @Volatile
     private var lastAnswer: String? = null
 
+    /** Capture failure rendered instead of the session state until the next capture (R36). */
+    @Volatile
+    private var localError: String? = null
+
     /** Session whose answer is currently held in [lastAnswer]. */
     @Volatile
     private var answerSessionId: String? = null
@@ -84,18 +88,32 @@ class OverlayController @Inject constructor(
 
     /** Opens the answer panel, or restores it when it is minimized. */
     fun showAnswerPanel() = onMain {
+        localError = null
+        openPanel()
+    }
+
+    /**
+     * Shows the panel with [message] as a capture error: retry runs the capture action again and
+     * the settings shortcut opens the model settings (R36).
+     */
+    fun showError(message: String) = onMain {
+        localError = message
+        openPanel()
+    }
+
+    private fun openPanel() {
         val existing = panel
         if (existing != null) {
             existing.restore()
             renderPanel()
-            return@onMain
+            return
         }
         sessionState = sessionManager.state.value
         answerSessionId = (sessionState as? SessionState.Streaming)?.sessionId
         lastAnswer = (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
         val window = AnswerPanelWindow(context = context, callbacks = panelCallbacks())
         panel = window
-        window.show(PanelUiState(sessionState, lastAnswer, modelName))
+        window.show(PanelUiState(sessionState, lastAnswer, modelName, localError))
         if (hiddenForCapture) window.setHidden(true)
         bringPillAbovePanel()
         startObservers()
@@ -118,6 +136,7 @@ class OverlayController @Inject constructor(
         panel = null
         hiddenForCapture = false
         lastAnswer = null
+        localError = null
         sessionState = SessionState.Idle
     }
 
@@ -180,6 +199,8 @@ class OverlayController @Inject constructor(
         if (stateJob == null) {
             stateJob = scope.launch {
                 sessionManager.state.collect { state ->
+                    // A new stream supersedes any capture failure shown in the panel.
+                    if (state is SessionState.Streaming) localError = null
                     retainAnswerFor(state)
                     sessionState = state
                     mainHandler.post { renderPanel() }
@@ -227,7 +248,7 @@ class OverlayController @Inject constructor(
     }
 
     private fun renderPanel() {
-        panel?.render(PanelUiState(sessionState, lastAnswer, modelName))
+        panel?.render(PanelUiState(sessionState, lastAnswer, modelName, localError))
     }
 
     private fun closePanel() {
@@ -243,6 +264,7 @@ class OverlayController @Inject constructor(
         panel?.remove()
         panel = null
         lastAnswer = null
+        localError = null
         sessionState = SessionState.Idle
     }
 

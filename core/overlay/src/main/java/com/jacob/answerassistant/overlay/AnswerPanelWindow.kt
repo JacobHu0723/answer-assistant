@@ -26,6 +26,8 @@ data class PanelUiState(
     val session: SessionState = SessionState.Idle,
     val lastAnswer: String? = null,
     val modelName: String = "自定义",
+    /** Capture failure shown instead of the session state until the next capture (R36). */
+    val localError: String? = null,
 )
 
 /**
@@ -147,6 +149,7 @@ class AnswerPanelWindow(
                                 onMinimize = { minimize() },
                                 onClose = callbacks.onClose,
                                 lastAnswer = panelState.value.lastAnswer,
+                                localError = panelState.value.localError,
                                 onOpenSettings = callbacks.onOpenSettings,
                                 onInputFocusChanged = { focused ->
                                     if (focused) activateInputFocus() else deactivateInputFocus()

@@ -85,6 +85,7 @@ fun AnswerPanelContent(
     onMinimize: () -> Unit,
     onClose: () -> Unit,
     lastAnswer: String? = null,
+    localError: String? = null,
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -98,6 +99,13 @@ fun AnswerPanelContent(
     }
     val error = state as? SessionState.Error
     val configurationError = error != null && error.sessionId.isEmpty()
+    // A capture failure is a local override: it beats stale answers but not a running stream.
+    val showCaptureError = localError != null && !streaming
+    val errorMessage = when {
+        localError != null && !streaming -> localError
+        error != null && !configurationError -> error.message
+        else -> null
+    }
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
 
     PanelSurface(modifier = modifier.fillMaxSize()) {
@@ -130,6 +138,8 @@ fun AnswerPanelContent(
                         onOpenSettings = onOpenSettings,
                     )
 
+                    showCaptureError -> ErrorBody(message = localError.orEmpty())
+
                     answer.isNotEmpty() -> AnswerWebView(
                         state = AnswerRenderState(markdown = answer, dark = dark),
                         modifier = Modifier.fillMaxSize(),
@@ -141,9 +151,9 @@ fun AnswerPanelContent(
                 }
             }
 
-            if (error != null && !configurationError) {
+            if (errorMessage != null) {
                 ErrorActions(
-                    message = error.message,
+                    message = errorMessage,
                     onRetry = onRetry,
                     onOpenSettings = onOpenSettings,
                 )
