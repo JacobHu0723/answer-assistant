@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -144,77 +147,91 @@ class SessionManager @Inject constructor(
     }
 
     private suspend fun runCapture(bitmap: Bitmap, source: String, token: Any) {
-        when (val lookup = lookupProvider()) {
-            is ProviderLookup.Missing -> publishError(token, sessionId = "", message = lookup.message, kind = lookup.kind)
-            is ProviderLookup.Ready -> {
-                val setup = lookup.setup
-                val imagePath = imageStore.saveScreenshot(bitmap, UUID.randomUUID().toString())
-                val session = sessionStore.createSession(imagePath, source, setup.provider.model, TITLE_PENDING)
-                sessionStore.addMessage(session.id, ROLE_USER, INITIAL_USER_TEXT, null, null, STATUS_DONE)
-                val placeholder = sessionStore.addMessage(
-                    session.id,
-                    ROLE_ASSISTANT,
-                    "",
-                    null,
-                    setup.provider.model,
-                    STATUS_STREAMING,
-                )
-                publishStreaming(token, session.id, answer = "", reasoning = "")
+        var sessionId = ""
+        var assistant: AssistantMessage? = null
+        try {
+            when (val lookup = lookupProvider()) {
+                is ProviderLookup.Missing -> {
+                    publishError(token, sessionId = "", message = lookup.message, kind = lookup.kind)
+                    return
+                }
+                is ProviderLookup.Ready -> {
+                    val setup = lookup.setup
+                    val imagePath = imageStore.saveScreenshot(bitmap, UUID.randomUUID().toString())
+                    val session = sessionStore.createSession(imagePath, source, setup.provider.model, TITLE_PENDING)
+                    sessionId = session.id
+                    sessionStore.addMessage(session.id, ROLE_USER, INITIAL_USER_TEXT, null, null, STATUS_DONE)
+                    val placeholder = sessionStore.addMessage(
+                        session.id,
+                        ROLE_ASSISTANT,
+                        "",
+                        null,
+                        setup.provider.model,
+                        STATUS_STREAMING,
+                    )
+                    val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
+                    assistant = stream
+                    publishStreaming(token, session.id, answer = "", reasoning = "")
 
-                val assistant = AssistantMessage(placeholder.id, STATUS_STREAMING)
-                try {
                     val imageBase64 = imageEncoder.toBase64Jpeg(bitmap)
                     val messages = promptBuilder.build(emptyList(), imageBase64, INITIAL_USER_TEXT)
-                    streamInto(session.id, assistant, setup, messages, token)
-                } catch (cancelled: CancellationException) {
-                    finishIfStreaming(assistant, STATUS_STOPPED)
-                    throw cancelled
-                } catch (error: Exception) {
-                    finishIfStreaming(assistant, STATUS_ERROR)
-                    publishError(token, session.id, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+                    streamInto(session.id, stream, setup, messages, token)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            assistant?.let { persistStopped(it) }
+            throw cancelled
+        } catch (error: Exception) {
+            // Setup failures (image save, session/message insert, prompt build) must not
+            // escape the application scope; report them like stream failures.
+            assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
+            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
         }
     }
 
     private suspend fun runFollowUp(sessionId: String, text: String, token: Any) {
-        when (val lookup = lookupProvider()) {
-            is ProviderLookup.Missing -> publishError(token, sessionId, lookup.message, lookup.kind)
-            is ProviderLookup.Ready -> {
-                val setup = lookup.setup
-                val session = sessionStore.getSession(sessionId)
-                if (session == null) {
-                    publishError(token, sessionId, SESSION_MISSING_MESSAGE, AiErrorKind.UNKNOWN)
+        var assistant: AssistantMessage? = null
+        try {
+            when (val lookup = lookupProvider()) {
+                is ProviderLookup.Missing -> {
+                    publishError(token, sessionId, lookup.message, lookup.kind)
                     return
                 }
-                val history = sessionStore.getMessages(sessionId)
-                val imageBase64 = imageStore.load(session.imagePath)
-                    ?.let { imageEncoder.toBase64Jpeg(it) }
-                    .orEmpty()
+                is ProviderLookup.Ready -> {
+                    val setup = lookup.setup
+                    val session = sessionStore.getSession(sessionId)
+                    if (session == null) {
+                        publishError(token, sessionId, SESSION_MISSING_MESSAGE, AiErrorKind.UNKNOWN)
+                        return
+                    }
+                    val history = sessionStore.getMessages(sessionId)
+                    val imageBase64 = imageStore.load(session.imagePath)
+                        ?.let { imageEncoder.toBase64Jpeg(it) }
+                        .orEmpty()
 
-                sessionStore.addMessage(sessionId, ROLE_USER, text, null, null, STATUS_DONE)
-                val placeholder = sessionStore.addMessage(
-                    sessionId,
-                    ROLE_ASSISTANT,
-                    "",
-                    null,
-                    setup.provider.model,
-                    STATUS_STREAMING,
-                )
-                publishStreaming(token, sessionId, answer = "", reasoning = "")
+                    sessionStore.addMessage(sessionId, ROLE_USER, text, null, null, STATUS_DONE)
+                    val placeholder = sessionStore.addMessage(
+                        sessionId,
+                        ROLE_ASSISTANT,
+                        "",
+                        null,
+                        setup.provider.model,
+                        STATUS_STREAMING,
+                    )
+                    val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
+                    assistant = stream
+                    publishStreaming(token, sessionId, answer = "", reasoning = "")
 
-                val assistant = AssistantMessage(placeholder.id, STATUS_STREAMING)
-                try {
                     val messages = promptBuilder.build(history, imageBase64, text)
-                    streamInto(sessionId, assistant, setup, messages, token)
-                } catch (cancelled: CancellationException) {
-                    finishIfStreaming(assistant, STATUS_STOPPED)
-                    throw cancelled
-                } catch (error: Exception) {
-                    finishIfStreaming(assistant, STATUS_ERROR)
-                    publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+                    streamInto(sessionId, stream, setup, messages, token)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            assistant?.let { persistStopped(it) }
+            throw cancelled
+        } catch (error: Exception) {
+            assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
+            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
         }
     }
 
@@ -228,9 +245,9 @@ class SessionManager @Inject constructor(
         val dirty = Channel<Unit>(Channel.CONFLATED)
         var titleUpdated = false
 
-        suspend fun updateTitleIfPossible() {
+        suspend fun updateTitleIfPossible(answer: String) {
             if (titleUpdated) return
-            val title = titleFromAnswer(assistant.answer.toString())
+            val title = titleFromAnswer(answer)
             if (title.isEmpty()) return
             titleUpdated = true
             withContext(NonCancellable) { sessionStore.updateSessionTitle(sessionId, title) }
@@ -242,44 +259,43 @@ class SessionManager @Inject constructor(
             val saver = launch {
                 for (ignored in dirty) {
                     delay(PERSIST_INTERVAL_MS)
-                    if (assistant.status == STATUS_STREAMING) writeMessage(assistant)
+                    assistant.snapshotIfStreaming()?.let { writeMessage(it) }
                 }
             }
+
+            // Cancel and join the saver before the terminal write, so a late streaming
+            // write can never land after `done`/`error`/`stopped`.
+            suspend fun terminate(status: String) {
+                withContext(NonCancellable) {
+                    saver.cancelAndJoin()
+                    finish(assistant, status)
+                }
+            }
+
             try {
                 aiClient.stream(setup.provider, setup.apiKey, messages, setup.quickMode)
                     .takeWhile { event ->
                         when (event) {
                             is ChatStreamEvent.Content -> {
-                                assistant.answer.append(event.text)
-                                publishStreaming(
-                                    token,
-                                    sessionId,
-                                    assistant.answer.toString(),
-                                    assistant.reasoning.toString(),
-                                )
-                                updateTitleIfPossible()
+                                val snapshot = assistant.appendContent(event.text)
+                                publishStreaming(token, sessionId, snapshot.answer, snapshot.reasoning)
+                                updateTitleIfPossible(snapshot.answer)
                                 dirty.trySend(Unit)
                                 true
                             }
                             is ChatStreamEvent.Reasoning -> {
-                                assistant.reasoning.append(event.text)
-                                publishStreaming(
-                                    token,
-                                    sessionId,
-                                    assistant.answer.toString(),
-                                    assistant.reasoning.toString(),
-                                )
+                                val snapshot = assistant.appendReasoning(event.text)
+                                publishStreaming(token, sessionId, snapshot.answer, snapshot.reasoning)
                                 dirty.trySend(Unit)
                                 true
                             }
                             ChatStreamEvent.Done -> {
-                                updateTitleIfPossible()
-                                finish(assistant, STATUS_DONE)
+                                terminate(STATUS_DONE)
                                 publishIdle(token)
                                 false
                             }
                             is ChatStreamEvent.Failure -> {
-                                finish(assistant, STATUS_ERROR)
+                                terminate(STATUS_ERROR)
                                 publishError(token, sessionId, event.message, event.kind)
                                 false
                             }
@@ -289,12 +305,11 @@ class SessionManager @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                finishIfStreaming(assistant, STATUS_ERROR)
+                terminate(STATUS_ERROR)
                 publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
             } finally {
-                saver.cancel()
-                dirty.close()
-                finishIfStreaming(assistant, STATUS_STOPPED)
+                // Same ordering for cancellation/stop and for a flow that ends silently.
+                terminate(STATUS_STOPPED)
             }
         }
     }
@@ -310,24 +325,26 @@ class SessionManager @Inject constructor(
         }
     }
 
-    private suspend fun writeMessage(assistant: AssistantMessage) {
+    private suspend fun writeMessage(snapshot: AssistantMessage.Snapshot) {
         withContext(NonCancellable) {
             sessionStore.updateMessage(
-                assistant.id,
-                assistant.answer.toString(),
-                assistant.reasoning.toString().ifEmpty { null },
-                assistant.status,
+                snapshot.id,
+                snapshot.answer,
+                snapshot.reasoning.ifEmpty { null },
+                snapshot.status,
             )
         }
     }
 
-    private suspend fun finish(assistant: AssistantMessage, status: String) {
-        assistant.status = status
-        writeMessage(assistant)
+    /** Writes [status] exactly once; later calls are no-ops. Returns true when this call wrote it. */
+    private suspend fun finish(assistant: AssistantMessage, status: String): Boolean {
+        val snapshot = assistant.finish(status) ?: return false
+        writeMessage(snapshot)
+        return true
     }
 
-    private suspend fun finishIfStreaming(assistant: AssistantMessage, status: String) {
-        if (assistant.status == STATUS_STREAMING) finish(assistant, status)
+    private suspend fun persistStopped(assistant: AssistantMessage) {
+        withContext(NonCancellable) { finish(assistant, STATUS_STOPPED) }
     }
 
     private fun publishStreaming(token: Any, sessionId: String, answer: String, reasoning: String) {
@@ -372,9 +389,48 @@ class SessionManager @Inject constructor(
         return plain.take(MAX_TITLE_LENGTH)
     }
 
-    private class AssistantMessage(val id: String, var status: String) {
-        val answer = StringBuilder()
-        val reasoning = StringBuilder()
+    /**
+     * Mutable answer being streamed. The collector appends chunks while the debounced
+     * saver reads snapshots, so all access is serialized by [mutex].
+     */
+    private class AssistantMessage(val id: String, private val streamingStatus: String) {
+        private val mutex = Mutex()
+        private val answer = StringBuilder()
+        private val reasoning = StringBuilder()
+        private var status = streamingStatus
+
+        data class Snapshot(
+            val id: String,
+            val answer: String,
+            val reasoning: String,
+            val status: String,
+        )
+
+        suspend fun appendContent(text: String): Snapshot = mutex.withLock {
+            answer.append(text)
+            snapshot()
+        }
+
+        suspend fun appendReasoning(text: String): Snapshot = mutex.withLock {
+            reasoning.append(text)
+            snapshot()
+        }
+
+        suspend fun snapshotIfStreaming(): Snapshot? = mutex.withLock {
+            if (status == streamingStatus) snapshot() else null
+        }
+
+        /** Records a terminal status once; returns null when one was already recorded. */
+        suspend fun finish(newStatus: String): Snapshot? = mutex.withLock {
+            if (status != streamingStatus) {
+                null
+            } else {
+                status = newStatus
+                snapshot()
+            }
+        }
+
+        private fun snapshot(): Snapshot = Snapshot(id, answer.toString(), reasoning.toString(), status)
     }
 
     private class ProviderSetup(

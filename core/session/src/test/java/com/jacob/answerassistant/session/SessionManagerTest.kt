@@ -353,10 +353,128 @@ class SessionManagerTest {
         assertThat(title).hasLength(80)
     }
 
+    @Test
+    fun rapid_chunks_then_done_persist_full_content_as_done() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        repeat(40) { index ->
+            aiClient.send(ChatStreamEvent.Reasoning("思考$index;"))
+            aiClient.send(ChatStreamEvent.Content("答案$index;"))
+        }
+        aiClient.send(ChatStreamEvent.Content("结尾。"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val messages = store.getMessages(session.id)
+        val assistant = messages.last()
+        assertThat(assistant.status).isEqualTo("done")
+        assertThat(assistant.content).isEqualTo(expectedAnswer(40, "结尾。"))
+        assertThat(assistant.reasoning).isEqualTo(expectedReasoning(40))
+        assertThat(messages.count { it.status == "streaming" }).isEqualTo(0)
+        assertThat(manager.state.value).isEqualTo(SessionState.Idle)
+    }
+
+    @Test
+    fun rapid_chunks_then_stop_persist_full_content_as_stopped() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        repeat(40) { index ->
+            aiClient.send(ChatStreamEvent.Reasoning("思考$index;"))
+            aiClient.send(ChatStreamEvent.Content("答案$index;"))
+        }
+        runCurrent()
+
+        manager.stop()
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val messages = store.getMessages(session.id)
+        val assistant = messages.last()
+        assertThat(assistant.status).isEqualTo("stopped")
+        assertThat(assistant.content).isEqualTo(expectedAnswer(40))
+        assertThat(assistant.reasoning).isEqualTo(expectedReasoning(40))
+        assertThat(messages.count { it.status == "streaming" }).isEqualTo(0)
+    }
+
+    @Test
+    fun screenshot_save_failure_publishes_error_without_creating_a_session() = runTest {
+        imageStore.saveFailure = IllegalStateException("disk full")
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.sessionId).isEmpty()
+        assertThat(state.message).isEqualTo("disk full")
+        assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        assertThat(store.sessions).isEmpty()
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+        assertThat(manager.currentSessionId.value).isNull()
+    }
+
+    @Test
+    fun message_insert_failure_after_session_creation_publishes_error_without_streaming() = runTest {
+        store.failOnMessageCall = 2
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.sessionId).isEqualTo(session.id)
+        assertThat(state.message).isEqualTo("message insert failed")
+        assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+        assertThat(store.getMessages(session.id).map { it.role }).containsExactly("user")
+        assertThat(store.getMessages(session.id).none { it.status == "streaming" }).isTrue()
+    }
+
+    @Test
+    fun follow_up_setup_failure_publishes_error_without_crashing() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("首答"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+        imageStore.loadFailure = IllegalStateException("decode failed")
+
+        assertThat(manager.sendFollowUp("为什么？")).isTrue()
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.sessionId).isEqualTo(session.id)
+        assertThat(state.message).isEqualTo("decode failed")
+        assertThat(manager.currentSessionId.value).isEqualTo(session.id)
+        assertThat(manager.sendFollowUp("再问一次")).isTrue()
+        advanceUntilIdle()
+        assertThat(store.getMessages(session.id).none { it.status == "streaming" }).isTrue()
+        assertThat(aiClient.activeStreams).isEqualTo(0)
+    }
+
+    private fun expectedAnswer(chunks: Int, suffix: String = ""): String = buildString {
+        repeat(chunks) { append("答案$it;") }
+        append(suffix)
+    }
+
+    private fun expectedReasoning(chunks: Int): String = buildString {
+        repeat(chunks) { append("思考$it;") }
+    }
+
     private class FakeSessionStore : SessionStore {
         val sessions = LinkedHashMap<String, SessionEntity>()
         private val messages = mutableListOf<MessageEntity>()
         private var counter = 0
+        private var messageCalls = 0
+        var failOnMessageCall: Int? = null
 
         override fun observeSessions(): Flow<List<SessionEntity>> = flowOf(sessions.values.toList())
 
@@ -398,6 +516,8 @@ class SessionManagerTest {
             modelId: String?,
             status: String,
         ): MessageEntity {
+            messageCalls++
+            if (messageCalls == failOnMessageCall) throw IllegalStateException("message insert failed")
             val entity = MessageEntity(
                 id = "message-${++counter}",
                 sessionId = sessionId,
@@ -437,13 +557,19 @@ class SessionManagerTest {
     private class FakeImageStore : ImageStore {
         val savedIds = mutableListOf<String>()
         var loadResult: Bitmap? = null
+        var saveFailure: Exception? = null
+        var loadFailure: Exception? = null
 
         override suspend fun saveScreenshot(bitmap: Bitmap, id: String): String {
+            saveFailure?.let { throw it }
             savedIds += id
             return "history/$id.webp"
         }
 
-        override suspend fun load(path: String): Bitmap? = loadResult
+        override suspend fun load(path: String): Bitmap? {
+            loadFailure?.let { throw it }
+            return loadResult
+        }
 
         override suspend fun delete(path: String) = Unit
 
@@ -468,7 +594,7 @@ class SessionManagerTest {
     }
 
     private class FakeAiClient : AiClient {
-        private val events = MutableSharedFlow<ChatStreamEvent>(extraBufferCapacity = 64)
+        private val events = MutableSharedFlow<ChatStreamEvent>(extraBufferCapacity = 1024)
         var activeStreams = 0
             private set
         var streamCalls = 0
