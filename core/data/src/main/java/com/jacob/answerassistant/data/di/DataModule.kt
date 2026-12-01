@@ -9,6 +9,8 @@ import com.jacob.answerassistant.data.image.FileImageStore
 import com.jacob.answerassistant.data.image.ImageStore
 import com.jacob.answerassistant.data.repository.SessionRepository
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.data.secure.SecureKeyStore
+import com.jacob.answerassistant.data.settings.SettingsStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -42,6 +44,16 @@ object DataModule {
         messageDao: MessageDao,
         imageStore: ImageStore,
     ): SessionStore = SessionRepository(sessionDao, messageDao, imageStore)
+
+    @Provides
+    @Singleton
+    fun provideSecureKeyStore(@ApplicationContext context: Context): SecureKeyStore =
+        SecureKeyStore(context)
+
+    @Provides
+    @Singleton
+    fun provideSettingsStore(@ApplicationContext context: Context): SettingsStore =
+        SettingsStore(context)
 
     private const val DATABASE_NAME = "answer_assistant.db"
 }
