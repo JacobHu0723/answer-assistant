@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_channel_name">识屏</string>
+    <string name="capture_channel_description">识屏进行时的常驻通知</string>
+    <string name="capture_notification_title">识屏中</string>
+    <string name="capture_notification_text">点按停止识屏</string>
+    <string name="capture_notification_stop">停止</string>
+</resources>

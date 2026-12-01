@@ -15,6 +15,12 @@ android {
         minSdk = 29
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -28,6 +34,17 @@ kotlin {
 }
 
 dependencies {
+    // CaptureResult/CaptureController expose suspending APIs and StateFlow.
+    api(libs.kotlinx.coroutines.core)
+
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
+    // MockK mocks MediaProjection, which cannot be constructed in unit tests (R6).
+    testImplementation(libs.mockk)
 }
