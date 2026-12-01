@@ -47,6 +47,7 @@
     <string name="detail_streaming">作答中…</string>
     <string name="detail_empty_messages">暂无消息</string>
     <string name="detail_not_found">会话不存在或已被删除</string>
+    <string name="detail_other_stream_busy">另一道题正在作答，请稍后再试</string>
     <string name="detail_title_placeholder">解答详情</string>
     <string name="settings_title">设置</string>
     <string name="settings_section_models">模型与 Key</string>

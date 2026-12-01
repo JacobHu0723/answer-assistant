@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,8 +19,14 @@ import org.json.JSONObject
  * JavaScript calls issued before [index.html] finished loading are queued and
  * flushed from [WebViewClient.onPageFinished]. [appendChunk] batches incoming
  * streaming chunks into at most one JavaScript call per [APPEND_THROTTLE_MS].
+ *
+ * When [onContentHeight] is provided, the page reports the rendered height of
+ * `#content` (CSS px) through the `AnswerAndroid` JavaScript interface.
  */
-class RenderBridge(private val webView: WebView) {
+class RenderBridge(
+    private val webView: WebView,
+    onContentHeight: ((Int) -> Unit)? = null,
+) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingCalls = ArrayDeque<String>()
@@ -27,6 +34,9 @@ class RenderBridge(private val webView: WebView) {
 
     @Volatile
     private var pageReady = false
+
+    @Volatile
+    private var released = false
 
     private var lastAppendEmitAt = 0L
     private var appendFlushScheduled = false
@@ -40,6 +50,9 @@ class RenderBridge(private val webView: WebView) {
         }
         configureSettings()
         webView.webViewClient = RenderWebViewClient()
+        if (onContentHeight != null) {
+            webView.addJavascriptInterface(HeightBridge(onContentHeight), INTERFACE_NAME)
+        }
         webView.loadUrl(PAGE_URL)
     }
 
@@ -83,11 +96,13 @@ class RenderBridge(private val webView: WebView) {
 
     /** Drops queued work; the caller destroys the [WebView] afterwards. */
     internal fun release() {
+        released = true
         mainHandler.removeCallbacks(flushAppendRunnable)
         appendFlushScheduled = false
         pendingCalls.clear()
         appendBuffer.setLength(0)
         pageReady = false
+        webView.removeJavascriptInterface(INTERFACE_NAME)
         webView.webViewClient = WebViewClient()
     }
 
@@ -136,6 +151,25 @@ class RenderBridge(private val webView: WebView) {
         }
     }
 
+    /**
+     * Receives the rendered `#content` height from the page. Called on the JavaScript bridge
+     * thread, so the clamped value is handed to the main thread and dropped after [release].
+     * `internal` rather than private: WebView invokes the annotated method reflectively, which
+     * requires a public JVM class.
+     */
+    internal inner class HeightBridge(private val callback: (Int) -> Unit) {
+
+        @JavascriptInterface
+        fun onContentHeight(px: Int) {
+            val clamped = clampContentHeight(px)
+            mainHandler.post {
+                if (!released) {
+                    callback(clamped)
+                }
+            }
+        }
+    }
+
     private inner class RenderWebViewClient : WebViewClient() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -155,5 +189,6 @@ class RenderBridge(private val webView: WebView) {
         const val ASSET_PREFIX = "file:///android_asset/render/"
         const val APPEND_THROTTLE_MS = 100L
         const val CLIP_LABEL = "answer"
+        const val INTERFACE_NAME = "AnswerAndroid"
     }
 }

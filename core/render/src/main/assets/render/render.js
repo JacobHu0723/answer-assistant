@@ -22,6 +22,8 @@
     var content = document.getElementById('content');
     var markdown = '';
     var stickToBottom = true;
+    var lastReportedHeight = -1;
+    var heightReportScheduled = false;
     var stats = {
         appendCalls: 0
     };
@@ -131,11 +133,61 @@
         }
     }
 
+    /**
+     * Posts the rendered content height (CSS px) to the host, only when it changed.
+     * The `AnswerAndroid` interface is absent in the overlay and in browser previews.
+     */
+    function reportContentHeight() {
+        var height = Math.ceil(content.getBoundingClientRect().height);
+        if (height === lastReportedHeight) {
+            return;
+        }
+        lastReportedHeight = height;
+        try {
+            if (window.AnswerAndroid &&
+                typeof window.AnswerAndroid.onContentHeight === 'function') {
+                window.AnswerAndroid.onContentHeight(height);
+            }
+        } catch (error) {
+            // Reporting is best-effort; never break rendering.
+        }
+    }
+
+    /**
+     * Waits two animation frames after a render so layout and KaTeX DOM work are done
+     * before measuring. Coalesces overlapping requests into a single report.
+     */
+    function scheduleContentHeightReport() {
+        if (heightReportScheduled) {
+            return;
+        }
+        heightReportScheduled = true;
+        window.requestAnimationFrame(function () {
+            window.requestAnimationFrame(function () {
+                heightReportScheduled = false;
+                reportContentHeight();
+            });
+        });
+    }
+
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(function () {
+            scheduleContentHeightReport();
+        });
+    }
+
+    if (typeof window.ResizeObserver === 'function') {
+        new window.ResizeObserver(function () {
+            scheduleContentHeightReport();
+        }).observe(content);
+    }
+
     function render() {
         var extracted = extractDisplayMath(markdown);
         content.innerHTML = renderer.render(extracted.text);
         renderDisplayMath(extracted.blocks);
         renderMath();
+        scheduleContentHeightReport();
     }
 
     function appendChunk(chunk) {

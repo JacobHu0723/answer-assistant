@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +71,7 @@ const val DETAIL_INPUT_TAG = "detail_input"
 const val DETAIL_SEND_TAG = "detail_send"
 const val DETAIL_STOP_TAG = "detail_stop"
 const val DETAIL_REGENERATE_TAG = "detail_regenerate"
+const val DETAIL_BUSY_TAG = "detail_busy"
 
 /**
  * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
@@ -88,6 +90,7 @@ fun SessionDetailScreen(
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    actionRejected: Boolean = false,
 ) {
     val sessionId = session?.id
     val streamingState = state as? SessionState.Streaming
@@ -196,8 +199,21 @@ fun SessionDetailScreen(
         }
 
         // Always present so the first store emission does not flash the input away.
+        if (actionRejected) {
+            Text(
+                text = stringResource(R.string.detail_other_stream_busy),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(DETAIL_BUSY_TAG),
+            )
+        }
+
         DetailInputBar(
             streaming = streaming,
+            enabled = isLoaded,
             canRegenerate = !streaming && lastMessageIsAssistant,
             onSend = onSend,
             onStop = onStop,
@@ -306,16 +322,24 @@ private fun AssistantAnswer(content: String, reasoning: String, streaming: Boole
         }
         when {
             content.isNotBlank() -> {
-                Box(
+                // Single source of truth for the rendered size. Deliberately not keyed on
+                // content: streaming grows the answer and every report replaces the value.
+                var measuredPx by remember { mutableIntStateOf(0) }
+                // Android WebView maps CSS px to density-independent pixels for this page
+                // (devicePixelRatio == Compose density with width=device-width/initial-scale=1),
+                // so the reported height is already dp; dividing by density would shrink it.
+                val answerHeight = if (measuredPx > 0) {
+                    measuredPx.dp
+                } else {
+                    estimatedAnswerHeight(content)
+                }
+                AnswerWebView(
+                    state = AnswerRenderState(markdown = content, dark = dark),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(estimatedAnswerHeight(content)),
-                ) {
-                    AnswerWebView(
-                        state = AnswerRenderState(markdown = content, dark = dark),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                        .height(answerHeight),
+                    onContentHeight = { measuredPx = it },
+                )
             }
 
             streaming -> Text(
@@ -363,6 +387,7 @@ private fun ThinkingSection(reasoning: String) {
 @Composable
 private fun DetailInputBar(
     streaming: Boolean,
+    enabled: Boolean,
     canRegenerate: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
@@ -371,6 +396,7 @@ private fun DetailInputBar(
     var text by rememberSaveable { mutableStateOf("") }
 
     fun submit() {
+        if (!enabled) return
         val trimmed = text.trim()
         if (trimmed.isEmpty() || streaming) return
         onSend(trimmed)
@@ -386,7 +412,7 @@ private fun DetailInputBar(
     ) {
         IconButton(
             onClick = onRegenerate,
-            enabled = canRegenerate,
+            enabled = enabled && canRegenerate,
             modifier = Modifier.testTag(DETAIL_REGENERATE_TAG),
         ) {
             Icon(
@@ -400,7 +426,7 @@ private fun DetailInputBar(
             modifier = Modifier
                 .weight(1f)
                 .testTag(DETAIL_INPUT_TAG),
-            enabled = !streaming,
+            enabled = enabled && !streaming,
             placeholder = {
                 Text(
                     text = stringResource(R.string.detail_input_hint),
@@ -427,7 +453,7 @@ private fun DetailInputBar(
         } else {
             FilledIconButton(
                 onClick = { submit() },
-                enabled = text.isNotBlank(),
+                enabled = enabled && text.isNotBlank(),
                 modifier = Modifier
                     .size(52.dp)
                     .testTag(DETAIL_SEND_TAG),
@@ -441,7 +467,10 @@ private fun DetailInputBar(
     }
 }
 
-/** Rough height for one rendered answer; the WebView scrolls internally beyond this. */
+/**
+ * Pre-measure fallback for one answer, used only until the renderer reports its first measured
+ * height; after that the item is sized to the rendered content.
+ */
 private fun estimatedAnswerHeight(markdown: String): Dp {
     val lines = markdown.length / 18 + markdown.count { it == '\n' } + 3
     return (lines * 24).coerceIn(160, 560).dp

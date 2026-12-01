@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -104,6 +105,28 @@ class AnswerWebViewTest {
         assertTrue("final text was: $text", (0..7).all { text.contains("<$it>") })
         val finalCalls = evalJs(webView, APPEND_CALLS_SCRIPT).toIntOrNull() ?: 0
         assertTrue("appendChunk should throttle, saw $finalCalls calls", finalCalls <= 4)
+    }
+
+    @Test
+    fun reports_content_height_when_a_callback_is_registered() {
+        val reported = AtomicInteger()
+        val latch = CountDownLatch(1)
+        var bridge: RenderBridge? = null
+        instrumentation.runOnMainSync {
+            val view = WebView(compose.activity)
+            compose.activity.setContentView(view)
+            bridge = RenderBridge(view) { px ->
+                reported.set(px)
+                if (px > 0) latch.countDown()
+            }
+        }
+        bridge!!.setDocument("## 第 1 题\n\n答案：\$x=1\$\n\n正文内容")
+
+        assertTrue(
+            "expected a positive content height report",
+            latch.await(10, TimeUnit.SECONDS),
+        )
+        assertTrue("reported height should be positive, was ${reported.get()}", reported.get() > 0)
     }
 
     private fun createBridge(): Pair<WebView, RenderBridge> {

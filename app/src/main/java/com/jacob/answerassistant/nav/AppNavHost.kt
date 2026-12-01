@@ -175,12 +175,14 @@ fun AppNavHost(
             val messages by viewModel.messages.collectAsStateWithLifecycle()
             val state by viewModel.state.collectAsStateWithLifecycle()
             val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
+            val actionRejected by viewModel.actionRejected.collectAsStateWithLifecycle()
             SessionDetailScreen(
                 session = session,
                 messages = messages,
                 state = state,
                 isLoaded = isLoaded,
                 darkTheme = darkTheme,
+                actionRejected = actionRejected,
                 onBack = { navController.popBackStack() },
                 onSend = viewModel::sendFollowUp,
                 onStop = viewModel::stop,

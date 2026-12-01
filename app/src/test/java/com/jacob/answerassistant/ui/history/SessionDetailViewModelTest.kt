@@ -158,6 +158,58 @@ class SessionDetailViewModelTest {
     }
 
     @Test
+    fun rejected_follow_up_sets_the_busy_flag() = runTest(mainDispatcherRule.testDispatcher) {
+        coEvery { manager.sendFollowUp(any(), any()) } returns false
+        val vm = newViewModel()
+
+        vm.sendFollowUp("继续")
+        runCurrent()
+
+        assertThat(vm.actionRejected.value).isTrue()
+    }
+
+    @Test
+    fun accepted_follow_up_clears_the_busy_flag() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel()
+        coEvery { manager.sendFollowUp(any(), any()) } returns false
+        vm.sendFollowUp("继续")
+        runCurrent()
+        assertThat(vm.actionRejected.value).isTrue()
+
+        coEvery { manager.sendFollowUp(any(), any()) } returns true
+        vm.sendFollowUp("再试一次")
+        runCurrent()
+
+        assertThat(vm.actionRejected.value).isFalse()
+    }
+
+    @Test
+    fun failed_regenerate_sets_the_busy_flag() = runTest(mainDispatcherRule.testDispatcher) {
+        coEvery { manager.regenerate(any()) } returns false
+        val vm = newViewModel()
+
+        vm.regenerate()
+        runCurrent()
+
+        assertThat(vm.actionRejected.value).isTrue()
+    }
+
+    @Test
+    fun successful_regenerate_clears_the_busy_flag() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel()
+        coEvery { manager.regenerate(any()) } returns false
+        vm.regenerate()
+        runCurrent()
+        assertThat(vm.actionRejected.value).isTrue()
+
+        coEvery { manager.regenerate(any()) } returns true
+        vm.regenerate()
+        runCurrent()
+
+        assertThat(vm.actionRejected.value).isFalse()
+    }
+
+    @Test
     fun stop_delegates_to_the_manager() = runTest(mainDispatcherRule.testDispatcher) {
         val vm = newViewModel()
 

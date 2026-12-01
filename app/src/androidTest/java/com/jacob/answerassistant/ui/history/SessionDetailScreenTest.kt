@@ -2,6 +2,7 @@ package com.jacob.answerassistant.ui.history
 
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -64,6 +65,7 @@ class SessionDetailScreenTest {
         session: SessionEntity? = session(),
         messages: List<MessageEntity> = conversation,
         state: SessionState = SessionState.Idle,
+        actionRejected: Boolean = false,
     ) {
         composeRule.setContent {
             SessionDetailScreen(
@@ -71,6 +73,7 @@ class SessionDetailScreenTest {
                 messages = messages,
                 state = state,
                 isLoaded = true,
+                actionRejected = actionRejected,
                 onBack = {},
                 onSend = {},
                 onStop = {},
@@ -184,5 +187,41 @@ class SessionDetailScreenTest {
         setDetail(state = SessionState.Error("s1", "模型调用失败", AiErrorKind.SERVER))
 
         composeRule.onNodeWithText("模型调用失败").assertIsDisplayed()
+    }
+
+    @Test
+    fun not_loaded_screen_disables_the_input() {
+        composeRule.setContent {
+            SessionDetailScreen(
+                session = null,
+                messages = emptyList(),
+                state = SessionState.Idle,
+                isLoaded = false,
+                onBack = {},
+                onSend = {},
+                onStop = {},
+                onRegenerate = {},
+            )
+        }
+
+        composeRule.onNodeWithTag(DETAIL_INPUT_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithTag(DETAIL_SEND_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).assertIsNotEnabled()
+    }
+
+    @Test
+    fun busy_message_is_shown_when_an_action_was_rejected() {
+        setDetail(actionRejected = true)
+
+        composeRule.onNodeWithTag(DETAIL_BUSY_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("另一道题正在作答，请稍后再试").assertIsDisplayed()
+    }
+
+    @Test
+    fun send_and_regenerate_controls_keep_their_tags() {
+        setDetail()
+
+        composeRule.onNodeWithTag(DETAIL_SEND_TAG).assertExists()
+        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).assertExists()
     }
 }
