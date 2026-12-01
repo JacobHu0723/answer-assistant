@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.jacob.answerassistant.capture.CaptureController
 import com.jacob.answerassistant.capture.CaptureResult
 import com.jacob.answerassistant.capture.CaptureSessionHolder
+import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.PermissionChecker
 import com.jacob.answerassistant.session.SessionManager
@@ -55,6 +56,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var permissionChecker: PermissionChecker
+
+    @Inject
+    lateinit var settingsSource: SettingsSource
 
     private val viewModel: LaunchImportViewModel by viewModels()
 
@@ -110,6 +114,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AnswerApp(
                 viewModel = viewModel,
+                settingsSource = settingsSource,
                 pendingRoute = pendingRoute,
                 onRouteConsumed = { pendingRoute = null },
             )

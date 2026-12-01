@@ -1,0 +1,203 @@
+package com.jacob.answerassistant.ui.settings
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.jacob.answerassistant.ai.ProviderPresets
+import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Compose behavior of the stateless settings screen (R58). */
+@RunWith(AndroidJUnit4::class)
+class SettingsScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun setSettingsContent(
+        settings: AppSettings = AppSettings(),
+        testResult: TestResult = TestResult.Idle,
+        keyHints: Map<String, String?> = emptyMap(),
+        onSaveKey: (String, String) -> Unit = { _, _ -> },
+        onClearKey: (String) -> Unit = {},
+        onSaveCustom: (String, String) -> Unit = { _, _ -> },
+        onTestConnection: (String, String) -> Unit = { _, _ -> },
+        onSelectProvider: (String, String) -> Unit = { _, _ -> },
+        onSetQuickMode: (Boolean) -> Unit = {},
+        onSetTheme: (Boolean, Boolean) -> Unit = { _, _ -> },
+        onClearAllKeys: () -> Unit = {},
+    ) {
+        composeRule.setContent {
+            AnswerTheme {
+                SettingsScreen(
+                    providers = ProviderPresets.all,
+                    settings = settings,
+                    testResult = testResult,
+                    keyHints = keyHints,
+                    onSaveKey = onSaveKey,
+                    onClearKey = onClearKey,
+                    onSaveCustom = onSaveCustom,
+                    onTestConnection = onTestConnection,
+                    onSelectProvider = onSelectProvider,
+                    onSetQuickMode = onSetQuickMode,
+                    onSetTheme = onSetTheme,
+                    onClearAllKeys = onClearAllKeys,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun a_saved_key_is_shown_only_as_a_masked_hint() {
+        setSettingsContent(keyHints = mapOf("deepseek" to "••••1234"))
+
+        composeRule.onNodeWithTag(settingsKeyHintTag("deepseek"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("••••1234", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("sk-secret-value").assertDoesNotExist()
+    }
+
+    @Test
+    fun test_connection_shows_progress_success_and_failure() {
+        var result by mutableStateOf<TestResult>(TestResult.Idle)
+        composeRule.setContent {
+            AnswerTheme {
+                SettingsScreen(
+                    providers = ProviderPresets.all,
+                    settings = AppSettings(),
+                    testResult = result,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(settingsTestTag("deepseek")).performScrollTo().performClick()
+        composeRule.runOnIdle { result = TestResult.Testing }
+        composeRule.onNodeWithText("测试中…").assertIsDisplayed()
+
+        composeRule.runOnIdle { result = TestResult.Ok }
+        composeRule.onNodeWithText("连接成功").assertIsDisplayed()
+
+        composeRule.runOnIdle { result = TestResult.Failed("认证失败，请检查 API Key") }
+        composeRule.onNodeWithText("认证失败，请检查 API Key").assertIsDisplayed()
+    }
+
+    @Test
+    fun testing_a_provider_reports_the_provider_and_the_typed_key() {
+        var tested: Pair<String, String>? = null
+        setSettingsContent(onTestConnection = { providerId, key -> tested = providerId to key })
+
+        composeRule.onNodeWithTag(settingsKeyFieldTag("zhipu"))
+            .performScrollTo()
+            .performTextInput("sk-typed")
+        composeRule.onNodeWithTag(settingsTestTag("zhipu")).performScrollTo().performClick()
+
+        assertEquals("zhipu" to "sk-typed", tested)
+    }
+
+    @Test
+    fun saving_a_key_reports_the_provider_and_clears_the_field() {
+        var saved: Pair<String, String>? = null
+        setSettingsContent(onSaveKey = { providerId, key -> saved = providerId to key })
+
+        composeRule.onNodeWithTag(settingsKeyFieldTag("bailian"))
+            .performScrollTo()
+            .performTextInput("sk-bailian")
+        composeRule.onNodeWithTag(settingsSaveKeyTag("bailian")).performScrollTo().performClick()
+
+        assertEquals("bailian" to "sk-bailian", saved)
+        composeRule.onNodeWithTag(settingsKeyFieldTag("bailian"))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.EditableText,
+                    AnnotatedString(""),
+                ),
+            )
+    }
+
+    @Test
+    fun clearing_a_key_reports_the_provider() {
+        var cleared: String? = null
+        setSettingsContent(
+            keyHints = mapOf("deepseek" to "••••1234"),
+            onClearKey = { cleared = it },
+        )
+
+        composeRule.onNodeWithTag(settingsClearKeyTag("deepseek")).performScrollTo().performClick()
+
+        assertEquals("deepseek", cleared)
+    }
+
+    @Test
+    fun quick_mode_switch_reports_the_new_value() {
+        var quickMode = false
+        setSettingsContent(onSetQuickMode = { quickMode = it })
+
+        composeRule.onNodeWithTag(SETTINGS_QUICK_MODE_TAG).performScrollTo().performClick()
+
+        assertEquals(true, quickMode)
+    }
+
+    @Test
+    fun theme_selection_reports_dark_light_and_system() {
+        val selections = mutableListOf<Pair<Boolean, Boolean>>()
+        setSettingsContent(onSetTheme = { follow, dark -> selections += follow to dark })
+
+        composeRule.onNodeWithTag(SETTINGS_THEME_DARK_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_THEME_LIGHT_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_THEME_SYSTEM_TAG).performScrollTo().performClick()
+
+        assertEquals(listOf(false to true, false to false, true to false), selections)
+    }
+
+    @Test
+    fun custom_fields_report_the_base_url_and_model_on_save() {
+        var custom: Pair<String, String>? = null
+        setSettingsContent(onSaveCustom = { baseUrl, model -> custom = baseUrl to model })
+
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
+            .performScrollTo()
+            .performTextInput("https://ws.example.com/v1")
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG)
+            .performScrollTo()
+            .performTextInput("qwen4-max")
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_SAVE_TAG).performScrollTo().performClick()
+
+        assertEquals("https://ws.example.com/v1" to "qwen4-max", custom)
+    }
+
+    @Test
+    fun provider_cards_report_the_selected_model() {
+        var selected: Pair<String, String>? = null
+        setSettingsContent(onSelectProvider = { providerId, modelId -> selected = providerId to modelId })
+
+        composeRule.onNodeWithTag(settingsProviderTag("bailian")).performScrollTo().performClick()
+
+        assertEquals("bailian" to ProviderPresets.bailian.model, selected)
+    }
+
+    @Test
+    fun clearing_all_keys_reports_the_action() {
+        var cleared = false
+        setSettingsContent(onClearAllKeys = { cleared = true })
+
+        composeRule.onNodeWithTag(SETTINGS_CLEAR_ALL_KEYS_TAG).performScrollTo().performClick()
+
+        assertEquals(true, cleared)
+    }
+}

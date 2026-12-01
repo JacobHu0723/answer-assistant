@@ -11,4 +11,13 @@ interface ApiKeyStore {
 
     /** Returns the decrypted key for [providerId], or null when none is configured. */
     fun getKey(providerId: String): String?
+
+    /** Encrypts and stores [key] for [providerId], replacing any existing value. */
+    fun putKey(providerId: String, key: String)
+
+    /** Removes the stored key for [providerId], if any. */
+    fun removeKey(providerId: String)
+
+    /** Removes every stored key. */
+    fun clear()
 }

@@ -96,6 +96,43 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun defaults_leave_the_custom_provider_blank() = runTest {
+        val settings = store.settings.first()
+
+        assertThat(settings.customBaseUrl).isEmpty()
+        assertThat(settings.customModel).isEmpty()
+    }
+
+    @Test
+    fun setCustomProvider_persists_trimmed_values_and_strips_the_trailing_slash() = runTest {
+        store.setCustomProvider(
+            baseUrl = "  https://ws-a4806346gn6yhysr.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/  ",
+            model = "  qwen4-max  ",
+        )
+
+        val settings = store.settings.first()
+
+        assertThat(settings.customBaseUrl)
+            .isEqualTo("https://ws-a4806346gn6yhysr.cn-beijing.maas.aliyuncs.com/compatible-mode/v1")
+        assertThat(settings.customModel).isEqualTo("qwen4-max")
+    }
+
+    @Test
+    fun setCustomProvider_keeps_the_other_settings() = runTest {
+        store.setDefaultModel("bailian", "qwen-plus")
+        store.setQuickMode(true)
+
+        store.setCustomProvider("https://example.com/v1", "custom-model")
+
+        val settings = store.settings.first()
+        assertThat(settings.defaultProviderId).isEqualTo("bailian")
+        assertThat(settings.defaultModelId).isEqualTo("qwen-plus")
+        assertThat(settings.quickMode).isTrue()
+        assertThat(settings.customBaseUrl).isEqualTo("https://example.com/v1")
+        assertThat(settings.customModel).isEqualTo("custom-model")
+    }
+
+    @Test
     fun settings_reflectsEachUpdate() = runTest {
         store.setDefaultModel("bailian", "qwen-plus")
         store.setQuickMode(true)

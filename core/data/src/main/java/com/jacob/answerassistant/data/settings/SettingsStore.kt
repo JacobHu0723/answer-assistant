@@ -33,6 +33,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSou
                 quickMode = prefs[KEY_QUICK_MODE] ?: defaults.quickMode,
                 followSystemTheme = prefs[KEY_FOLLOW_SYSTEM_THEME] ?: defaults.followSystemTheme,
                 darkTheme = prefs[KEY_DARK_THEME] ?: defaults.darkTheme,
+                customBaseUrl = normalizeBaseUrl(prefs[KEY_CUSTOM_BASE_URL] ?: defaults.customBaseUrl),
+                customModel = normalizeModel(prefs[KEY_CUSTOM_MODEL] ?: defaults.customModel),
             )
         }
 
@@ -54,11 +56,25 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSou
         }
     }
 
+    /** Persists the user-defined provider; blank values are stored as-is and rejected by consumers. */
+    suspend fun setCustomProvider(baseUrl: String, model: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_BASE_URL] = normalizeBaseUrl(baseUrl)
+            prefs[KEY_CUSTOM_MODEL] = normalizeModel(model)
+        }
+    }
+
     private companion object {
         val KEY_DEFAULT_PROVIDER = stringPreferencesKey("default_provider_id")
         val KEY_DEFAULT_MODEL = stringPreferencesKey("default_model_id")
         val KEY_QUICK_MODE = booleanPreferencesKey("quick_mode")
         val KEY_FOLLOW_SYSTEM_THEME = booleanPreferencesKey("follow_system_theme")
         val KEY_DARK_THEME = booleanPreferencesKey("dark_theme")
+        val KEY_CUSTOM_BASE_URL = stringPreferencesKey("custom_base_url")
+        val KEY_CUSTOM_MODEL = stringPreferencesKey("custom_model")
+
+        fun normalizeBaseUrl(value: String): String = value.trim().trimEnd('/')
+
+        fun normalizeModel(value: String): String = value.trim()
     }
 }

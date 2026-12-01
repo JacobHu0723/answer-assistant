@@ -10,6 +10,7 @@ import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.image.ImageStore
 import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
+import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.session.di.ApplicationScope
 import java.util.UUID
@@ -398,13 +399,27 @@ class SessionManager @Inject constructor(
 
     private suspend fun lookupProvider(): ProviderLookup {
         val settings = settingsSource.settings.first()
-        val provider = ProviderPresets.all.firstOrNull { it.id == settings.defaultProviderId }
+        val provider = resolveProvider(settings)
         val apiKey = apiKeyStore.getKey(settings.defaultProviderId)
         return when {
             provider == null -> ProviderLookup.Missing(MISSING_PROVIDER_MESSAGE, AiErrorKind.UNKNOWN)
             apiKey.isNullOrBlank() -> ProviderLookup.Missing(MISSING_API_KEY_MESSAGE, AiErrorKind.AUTH)
             else -> ProviderLookup.Ready(ProviderSetup(provider, apiKey, settings.quickMode))
         }
+    }
+
+    /**
+     * Resolves the selected provider: a built-in preset, or the user-defined `custom` provider
+     * from its saved endpoint and model (R52). A blank custom configuration is unavailable rather
+     * than an exception, so the UI can point the user at settings.
+     */
+    private fun resolveProvider(settings: AppSettings): ProviderConfig? {
+        ProviderPresets.all.firstOrNull { it.id == settings.defaultProviderId }?.let { return it }
+        if (settings.defaultProviderId != CUSTOM_PROVIDER_ID) return null
+        val baseUrl = settings.customBaseUrl.trim().trimEnd('/')
+        val model = settings.customModel.trim()
+        if (baseUrl.isEmpty() || model.isEmpty()) return null
+        return ProviderPresets.custom(CUSTOM_PROVIDER_NAME, baseUrl, model)
     }
 
     private suspend fun writeMessage(snapshot: AssistantMessage.Snapshot) {
@@ -546,6 +561,9 @@ class SessionManager @Inject constructor(
         private const val MISSING_PROVIDER_MESSAGE = "模型配置不可用，请在设置中选择模型"
         private const val SESSION_MISSING_MESSAGE = "会话不存在或已被删除"
         private const val STREAM_FAILED_MESSAGE = "请求失败，请检查网络后重试"
+
+        private const val CUSTOM_PROVIDER_ID = "custom"
+        private const val CUSTOM_PROVIDER_NAME = "自定义"
 
         private const val BACKTICK = "`"
         private val HEADING_PREFIX = Regex("^#{1,6}\\s*")

@@ -87,6 +87,7 @@ fun SessionDetailScreen(
     onStop: () -> Unit,
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
+    darkTheme: Boolean = isSystemInDarkTheme(),
 ) {
     val sessionId = session?.id
     val streamingState = state as? SessionState.Streaming
@@ -175,6 +176,7 @@ fun SessionDetailScreen(
                                     message.reasoning.orEmpty()
                                 },
                                 streaming = streamed,
+                                dark = darkTheme,
                             )
                         }
                     }
@@ -297,14 +299,13 @@ private fun UserBubble(text: String) {
 }
 
 @Composable
-private fun AssistantAnswer(content: String, reasoning: String, streaming: Boolean) {
+private fun AssistantAnswer(content: String, reasoning: String, streaming: Boolean, dark: Boolean) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (reasoning.isNotBlank()) {
             ThinkingSection(reasoning)
         }
         when {
             content.isNotBlank() -> {
-                val dark = isSystemInDarkTheme()
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -461,6 +461,84 @@ class SessionManagerTest {
     }
 
     @Test
+    fun custom_provider_resolves_from_settings_and_uses_its_own_key() = runTest {
+        settingsSource.settings.value = AppSettings(
+            defaultProviderId = "custom",
+            defaultModelId = "qwen4-max",
+            customBaseUrl = "https://ws.example.com/compatible-mode/v1",
+            customModel = "qwen4-max",
+        )
+        keyStore.key = "custom-key"
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(session.modelId).isEqualTo("qwen4-max")
+        val config = aiClient.lastConfig!!
+        assertThat(config.id).isEqualTo("custom")
+        assertThat(config.baseUrl).isEqualTo("https://ws.example.com/compatible-mode/v1")
+        assertThat(config.model).isEqualTo("qwen4-max")
+        assertThat(aiClient.lastApiKey).isEqualTo("custom-key")
+    }
+
+    @Test
+    fun custom_provider_normalizes_trailing_slash_in_the_base_url() = runTest {
+        settingsSource.settings.value = AppSettings(
+            defaultProviderId = "custom",
+            customBaseUrl = "  https://ws.example.com/compatible-mode/v1/  ",
+            customModel = "  qwen4-max  ",
+        )
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val config = aiClient.lastConfig!!
+        assertThat(config.baseUrl).isEqualTo("https://ws.example.com/compatible-mode/v1")
+        assertThat(config.model).isEqualTo("qwen4-max")
+    }
+
+    @Test
+    fun custom_provider_with_blank_base_url_sets_unknown_error_without_crashing() = runTest {
+        settingsSource.settings.value = AppSettings(
+            defaultProviderId = "custom",
+            customBaseUrl = "",
+            customModel = "qwen4-max",
+        )
+        keyStore.key = "custom-key"
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+        assertThat(store.sessions).isEmpty()
+    }
+
+    @Test
+    fun custom_provider_with_blank_model_sets_unknown_error_without_crashing() = runTest {
+        settingsSource.settings.value = AppSettings(
+            defaultProviderId = "custom",
+            customBaseUrl = "https://ws.example.com/compatible-mode/v1",
+            customModel = "   ",
+        )
+        keyStore.key = "custom-key"
+        val manager = newManager()
+
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+        assertThat(store.sessions).isEmpty()
+    }
+
+    @Test
     fun open_session_sets_current_and_resets_state() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
@@ -715,6 +793,18 @@ class SessionManagerTest {
 
     private class FakeApiKeyStore(var key: String?) : ApiKeyStore {
         override fun getKey(providerId: String): String? = key
+
+        override fun putKey(providerId: String, key: String) {
+            this.key = key
+        }
+
+        override fun removeKey(providerId: String) {
+            key = null
+        }
+
+        override fun clear() {
+            key = null
+        }
     }
 
     private class FakeSettingsSource : SettingsSource {

@@ -3,10 +3,12 @@ package com.jacob.answerassistant.overlay
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.capture.CaptureBlocker
+import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
@@ -70,6 +72,10 @@ class OverlayController @Inject constructor(
     @Volatile
     private var modelName: String = FALLBACK_MODEL_NAME
 
+    /** App-wide dark flag shared with the app theme and the renderer (R57). */
+    @Volatile
+    private var darkTheme: Boolean = isSystemDark(context)
+
     private var hiddenForCapture = false
 
     /** Wires the overlay actions; called once by Task 10 after permission is granted. */
@@ -113,7 +119,7 @@ class OverlayController @Inject constructor(
         lastAnswer = (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
         val window = AnswerPanelWindow(context = context, callbacks = panelCallbacks())
         panel = window
-        window.show(PanelUiState(sessionState, lastAnswer, modelName, localError))
+        window.show(PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme))
         if (hiddenForCapture) window.setHidden(true)
         bringPillAbovePanel()
         startObservers()
@@ -214,6 +220,7 @@ class OverlayController @Inject constructor(
                         .firstOrNull { it.id == settings.defaultProviderId }
                         ?.name
                         ?: FALLBACK_MODEL_NAME
+                    darkTheme = resolveDarkTheme(settings)
                     mainHandler.post { renderPanel() }
                 }
             }
@@ -248,8 +255,16 @@ class OverlayController @Inject constructor(
     }
 
     private fun renderPanel() {
-        panel?.render(PanelUiState(sessionState, lastAnswer, modelName, localError))
+        panel?.render(PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme))
     }
+
+    /** Resolves the app-wide dark flag exactly like `AnswerApp` (R57). */
+    private fun resolveDarkTheme(settings: AppSettings): Boolean =
+        if (settings.followSystemTheme) isSystemDark(context) else settings.darkTheme
+
+    private fun isSystemDark(context: Context): Boolean =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
 
     private fun closePanel() {
         sessionManager.closePanel()

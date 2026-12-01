@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +20,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.jacob.answerassistant.R
+import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.designsystem.component.FloatingTabBar
 import com.jacob.answerassistant.designsystem.component.TabItem
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
@@ -37,6 +41,13 @@ private enum class TopLevelDestination(
 }
 
 /**
+ * Resolves the app-wide dark flag: follow the system when selected, otherwise the explicit
+ * light/dark choice (R57).
+ */
+internal fun resolveDarkTheme(settings: AppSettings, systemInDarkTheme: Boolean): Boolean =
+    if (settings.followSystemTheme) systemInDarkTheme else settings.darkTheme
+
+/**
  * App shell: bottom tabs, the launch screen wired to [LaunchImportViewModel], the history and
  * session detail routes, and routing for a `route` intent extra sent when the overlay settings
  * shortcut asks for the settings tab.
@@ -44,10 +55,15 @@ private enum class TopLevelDestination(
 @Composable
 fun AnswerApp(
     viewModel: LaunchImportViewModel,
+    settingsSource: SettingsSource,
     pendingRoute: String? = null,
     onRouteConsumed: () -> Unit = {},
 ) {
-    AnswerTheme {
+    // R57: theme is app-wide and reacts to settings without a restart.
+    val settings by settingsSource.settings.collectAsState(initial = AppSettings())
+    val darkTheme = resolveDarkTheme(settings, isSystemInDarkTheme())
+
+    AnswerTheme(darkTheme = darkTheme) {
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.LAUNCH
@@ -84,6 +100,7 @@ fun AnswerApp(
                 AppNavHost(
                     navController = navController,
                     launchViewModel = viewModel,
+                    darkTheme = darkTheme,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),

@@ -22,7 +22,7 @@ class SecureKeyStore(context: Context) : ApiKeyStore {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun putKey(providerId: String, key: String) {
+    override fun putKey(providerId: String, key: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
         val ciphertext = cipher.doFinal(key.toByteArray(Charsets.UTF_8))
@@ -54,11 +54,11 @@ class SecureKeyStore(context: Context) : ApiKeyStore {
         }
     }
 
-    fun removeKey(providerId: String) {
+    override fun removeKey(providerId: String) {
         prefs.edit().remove(providerId).commit()
     }
 
-    fun clear() {
+    override fun clear() {
         prefs.edit().clear().commit()
     }
 

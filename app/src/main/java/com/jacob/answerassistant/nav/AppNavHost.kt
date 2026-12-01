@@ -19,6 +19,7 @@ import com.jacob.answerassistant.ui.history.SessionDetailViewModel
 import com.jacob.answerassistant.ui.launch.LaunchImportScreen
 import com.jacob.answerassistant.ui.launch.LaunchImportViewModel
 import com.jacob.answerassistant.ui.settings.SettingsScreen
+import com.jacob.answerassistant.ui.settings.SettingsViewModel
 
 /** NavHost routes (R48). Detail is pushed on top of the current tab's back stack. */
 object AppRoutes {
@@ -49,6 +50,7 @@ fun NavHostController.navigateToTab(route: String) {
 fun AppNavHost(
     navController: NavHostController,
     launchViewModel: LaunchImportViewModel,
+    darkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     NavHost(
@@ -89,7 +91,24 @@ fun AppNavHost(
         }
 
         composable(AppRoutes.SETTINGS) {
-            SettingsScreen()
+            val viewModel: SettingsViewModel = hiltViewModel()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val testResult by viewModel.testResult.collectAsStateWithLifecycle()
+            val keyHints by viewModel.keyHints.collectAsStateWithLifecycle()
+            SettingsScreen(
+                providers = viewModel.providers,
+                settings = settings,
+                testResult = testResult,
+                keyHints = keyHints,
+                onSaveKey = viewModel::saveKey,
+                onClearKey = viewModel::clearKey,
+                onSaveCustom = viewModel::saveCustom,
+                onTestConnection = viewModel::testConnection,
+                onSelectProvider = viewModel::selectProvider,
+                onSetQuickMode = viewModel::setQuickMode,
+                onSetTheme = viewModel::setTheme,
+                onClearAllKeys = viewModel::clearAllKeys,
+            )
         }
 
         composable(
@@ -108,6 +127,7 @@ fun AppNavHost(
                 messages = messages,
                 state = state,
                 isLoaded = isLoaded,
+                darkTheme = darkTheme,
                 onBack = { navController.popBackStack() },
                 onSend = viewModel::sendFollowUp,
                 onStop = viewModel::stop,

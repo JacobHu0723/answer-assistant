@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +89,7 @@ fun AnswerPanelContent(
     localError: String? = null,
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
+    dark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier,
 ) {
     val streaming = state is SessionState.Streaming
@@ -106,7 +108,6 @@ fun AnswerPanelContent(
         captureError == null
     val genericError = captureError
         ?: stateError?.takeIf { it.sessionId.isNotEmpty() }?.message
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
 
     PanelSurface(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {

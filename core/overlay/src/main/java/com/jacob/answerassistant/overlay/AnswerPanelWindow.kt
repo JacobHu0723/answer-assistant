@@ -28,6 +28,8 @@ data class PanelUiState(
     val modelName: String = "自定义",
     /** Capture failure shown instead of the session state until the next capture (R36). */
     val localError: String? = null,
+    /** App-wide dark flag resolved from settings, shared with the app's theme (R57). */
+    val darkTheme: Boolean = false,
 )
 
 /**
@@ -134,7 +136,7 @@ class AnswerPanelWindow(
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
-                AnswerTheme {
+                AnswerTheme(darkTheme = panelState.value.darkTheme) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (minimizedState.value) {
                             MinimizedPanelHandle(onOpen = { restore() })
@@ -154,6 +156,7 @@ class AnswerPanelWindow(
                                 onInputFocusChanged = { focused ->
                                     if (focused) activateInputFocus() else deactivateInputFocus()
                                 },
+                                dark = panelState.value.darkTheme,
                             )
                         }
                     }

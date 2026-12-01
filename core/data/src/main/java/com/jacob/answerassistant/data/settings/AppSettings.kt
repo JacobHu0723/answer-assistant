@@ -7,4 +7,8 @@ data class AppSettings(
     val quickMode: Boolean = false,
     val followSystemTheme: Boolean = true,
     val darkTheme: Boolean = false,
+    /** OpenAI-compatible endpoint for the user-defined provider (`custom`). */
+    val customBaseUrl: String = "",
+    /** Model id for the user-defined provider (`custom`). */
+    val customModel: String = "",
 )
