@@ -1,5 +1,7 @@
 package com.jacob.answerassistant.di
 
+import com.jacob.answerassistant.image.AlbumImageDecoder
+import com.jacob.answerassistant.image.AndroidAlbumImageDecoder
 import com.jacob.answerassistant.permission.AndroidCaptureServiceStarter
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
@@ -24,4 +26,8 @@ abstract class AppModule {
     abstract fun bindCaptureServiceStarter(
         starter: AndroidCaptureServiceStarter,
     ): CaptureServiceStarter
+
+    @Binds
+    @Singleton
+    abstract fun bindAlbumImageDecoder(decoder: AndroidAlbumImageDecoder): AlbumImageDecoder
 }

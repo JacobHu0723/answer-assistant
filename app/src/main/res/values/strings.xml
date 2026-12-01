@@ -7,6 +7,16 @@
     <string name="launch_start_screen">开始识屏</string>
     <string name="launch_import_album">从相册导入</string>
     <string name="launch_retry">重试</string>
+    <string name="album_title">从相册导入</string>
+    <string name="album_pick">选择图片</string>
+    <string name="album_change">重新选择</string>
+    <string name="album_submit">开始解答</string>
+    <string name="album_empty_hint">选择一张包含题目的截图</string>
+    <string name="album_preview_description">已选择的题目图片</string>
+    <string name="album_error_decode">图片读取失败，请重新选择</string>
+    <string name="album_error_oom">图片过大，请选择较小的图片</string>
+    <string name="album_error_config">未配置 API Key，请先在设置中添加</string>
+    <string name="album_error_submit">提交失败，请重试</string>
     <string name="launch_error_capture_denied">未获得录屏权限，无法开始识屏</string>
     <string name="launch_error_overlay_required">需要悬浮窗权限才能开始识屏</string>
     <string name="launch_error_capture_start_failed">启动录屏服务失败，请重试</string>

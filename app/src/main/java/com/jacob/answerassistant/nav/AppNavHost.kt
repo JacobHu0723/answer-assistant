@@ -1,8 +1,12 @@
 package com.jacob.answerassistant.nav
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -17,6 +21,9 @@ import com.jacob.answerassistant.ui.history.HistoryScreen
 import com.jacob.answerassistant.ui.history.HistoryViewModel
 import com.jacob.answerassistant.ui.history.SessionDetailScreen
 import com.jacob.answerassistant.ui.history.SessionDetailViewModel
+import com.jacob.answerassistant.ui.launch.AlbumEvent
+import com.jacob.answerassistant.ui.launch.AlbumImportScreen
+import com.jacob.answerassistant.ui.launch.AlbumImportViewModel
 import com.jacob.answerassistant.ui.launch.LaunchImportScreen
 import com.jacob.answerassistant.ui.launch.LaunchImportViewModel
 import com.jacob.answerassistant.ui.settings.SettingsScreen
@@ -27,6 +34,7 @@ object AppRoutes {
     const val LAUNCH = "launch"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val ALBUM = "album"
 
     const val SESSION_ARG = "sessionId"
     const val SESSION = "session/{$SESSION_ARG}"
@@ -69,9 +77,46 @@ fun AppNavHost(
                 recentSession = recentSession,
                 onStartCapture = launchViewModel::onCapturePressed,
                 onRetry = launchViewModel::onCapturePressed,
+                onImportAlbum = { navController.navigate(AppRoutes.ALBUM) },
                 onOpenRecent = { sessionId ->
                     navController.navigate(AppRoutes.session(sessionId))
                 },
+            )
+        }
+
+        composable(AppRoutes.ALBUM) {
+            val viewModel: AlbumImportViewModel = hiltViewModel()
+            val previewUri by viewModel.previewUri.collectAsStateWithLifecycle()
+            val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
+            val error by viewModel.error.collectAsStateWithLifecycle()
+            // R61: single-image picker, no crop. A cancelled pick leaves the screen unchanged.
+            val picker = rememberLauncherForActivityResult(
+                ActivityResultContracts.PickVisualMedia(),
+            ) { uri -> uri?.let(viewModel::onImagePicked) }
+            LaunchedEffect(viewModel) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        AlbumEvent.OpenPicker -> picker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+
+                        is AlbumEvent.NavigateToSession ->
+                            navController.navigate(AppRoutes.session(event.sessionId)) {
+                                // The album entry is finished once its session exists: Back from
+                                // the answer returns to the launch tab, not the stale preview.
+                                popUpTo(AppRoutes.ALBUM) { inclusive = true }
+                            }
+                    }
+                }
+            }
+            AlbumImportScreen(
+                previewUri = previewUri,
+                isSubmitting = isSubmitting,
+                error = error,
+                onPick = viewModel::onPickPressed,
+                onSubmit = viewModel::submit,
+                onRetry = viewModel::submit,
+                onBack = { navController.popBackStack() },
             )
         }
 
