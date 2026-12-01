@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">识题助手</string>
+    <string name="tab_launch">识屏</string>
+    <string name="tab_history">历史</string>
+    <string name="tab_settings">设置</string>
+    <string name="launch_start_screen">开始识屏</string>
+    <string name="launch_import_album">从相册导入</string>
+    <string name="history_placeholder">历史记录将显示在这里</string>
+    <string name="settings_placeholder">设置将显示在这里</string>
+</resources>
