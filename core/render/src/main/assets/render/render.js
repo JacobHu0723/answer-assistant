@@ -1,0 +1,175 @@
+/**
+ * Offline Markdown + KaTeX renderer page.
+ *
+ * Exposes window.AnswerRender.setMarkdown / appendChunk / setTheme /
+ * scrollToBottom. Complete display math ($$...$$) is extracted before the
+ * Markdown pass so multi-line formulas survive markdown-it's line breaks.
+ * Unclosed display math is deliberately left as plain text until the closing
+ * delimiter arrives.
+ */
+(function () {
+    'use strict';
+
+    var DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/g;
+    var TOKEN_PREFIX = '@@KATEXBLOCK';
+    var TOKEN_SUFFIX = '@@';
+
+    var renderer = window.markdownit({
+        html: false,
+        linkify: true,
+        breaks: true
+    });
+    var content = document.getElementById('content');
+    var markdown = '';
+    var stickToBottom = true;
+    var stats = {
+        appendCalls: 0
+    };
+
+    function isNearBottom() {
+        var scrollBottom = window.scrollY + window.innerHeight;
+        return scrollBottom >= document.documentElement.scrollHeight - 64;
+    }
+
+    function scrollToBottom() {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+    }
+
+    function renderMath() {
+        if (typeof window.renderMathInElement !== 'function') {
+            return;
+        }
+        try {
+            window.renderMathInElement(content, {
+                delimiters: [
+                    { left: '$$', right: '$$', display: true },
+                    { left: '$', right: '$', display: false }
+                ],
+                throwOnError: false,
+                strict: false
+            });
+        } catch (error) {
+            // Malformed math must never break the surrounding answer text.
+        }
+    }
+
+    /**
+     * Replaces complete display-math blocks with plain-text tokens that
+     * survive markdown-it, keeping the formula source for later rendering.
+     * Fenced and inline code spans are stashed first so literal "$$" inside
+     * code samples is never treated as math.
+     */
+    function extractDisplayMath(text) {
+        var blocks = [];
+        var stashed = [];
+
+        function stash(segment) {
+            stashed.push(segment);
+            return '\u0001STASH' + (stashed.length - 1) + '\u0001';
+        }
+
+        var protectedText = text
+            .replace(/```[\s\S]*?```/g, stash)
+            .replace(/~~~[\s\S]*?~~~/g, stash)
+            .replace(/`[^`\n]+`/g, stash);
+
+        var stripped = protectedText.replace(DISPLAY_MATH, function (match, body) {
+            blocks.push(body);
+            return '\n\n' + TOKEN_PREFIX + (blocks.length - 1) + TOKEN_SUFFIX + '\n\n';
+        });
+
+        stripped = stripped.replace(/\u0001STASH(\d+)\u0001/g, function (match, index) {
+            return stashed[Number(index)];
+        });
+
+        return { text: stripped, blocks: blocks };
+    }
+
+    function renderDisplayMath(blocks) {
+        if (typeof window.katex === 'undefined') {
+            return;
+        }
+        blocks.forEach(function (body, index) {
+            var html;
+            try {
+                html = window.katex.renderToString(body.trim(), {
+                    displayMode: true,
+                    throwOnError: false,
+                    strict: false
+                });
+            } catch (error) {
+                html = null;
+            }
+            if (html === null) {
+                return;
+            }
+            var holder = document.createElement('span');
+            holder.innerHTML = html;
+            replaceTextToken(TOKEN_PREFIX + index + TOKEN_SUFFIX, holder.firstChild || holder);
+        });
+    }
+
+    function replaceTextToken(token, replacement) {
+        var walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            var node = walker.currentNode;
+            var index = node.nodeValue.indexOf(token);
+            if (index === -1) {
+                continue;
+            }
+            var parent = node.parentNode;
+            if (parent && parent.tagName === 'P' && parent.textContent.trim() === token) {
+                parent.parentNode.replaceChild(replacement, parent);
+                return;
+            }
+            var fragment = document.createDocumentFragment();
+            fragment.appendChild(document.createTextNode(node.nodeValue.slice(0, index)));
+            fragment.appendChild(replacement);
+            fragment.appendChild(document.createTextNode(node.nodeValue.slice(index + token.length)));
+            parent.replaceChild(fragment, node);
+            return;
+        }
+    }
+
+    function render() {
+        var extracted = extractDisplayMath(markdown);
+        content.innerHTML = renderer.render(extracted.text);
+        renderDisplayMath(extracted.blocks);
+        renderMath();
+    }
+
+    function appendChunk(chunk) {
+        stats.appendCalls += 1;
+        if (!chunk) {
+            return;
+        }
+        markdown += chunk;
+        var follow = stickToBottom || isNearBottom();
+        render();
+        if (follow) {
+            scrollToBottom();
+        }
+    }
+
+    function setMarkdown(text) {
+        markdown = typeof text === 'string' ? text : '';
+        render();
+    }
+
+    function setTheme(dark) {
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    }
+
+    window.addEventListener('scroll', function () {
+        stickToBottom = isNearBottom();
+    }, { passive: true });
+
+    window.AnswerRender = {
+        setMarkdown: setMarkdown,
+        appendChunk: appendChunk,
+        setTheme: setTheme,
+        scrollToBottom: scrollToBottom,
+        getMarkdown: function () { return markdown; },
+        stats: stats
+    };
+})();

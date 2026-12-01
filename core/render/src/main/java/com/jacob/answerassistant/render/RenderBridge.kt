@@ -1,0 +1,159 @@
+package com.jacob.answerassistant.render
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.annotation.VisibleForTesting
+import org.json.JSONObject
+
+/**
+ * Kotlin side of the offline renderer in `assets/render/`.
+ *
+ * JavaScript calls issued before [index.html] finished loading are queued and
+ * flushed from [WebViewClient.onPageFinished]. [appendChunk] batches incoming
+ * streaming chunks into at most one JavaScript call per [APPEND_THROTTLE_MS].
+ */
+class RenderBridge(private val webView: WebView) {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingCalls = ArrayDeque<String>()
+    private val appendBuffer = StringBuilder()
+
+    @Volatile
+    private var pageReady = false
+
+    private var lastAppendEmitAt = 0L
+    private var appendFlushScheduled = false
+    private var markdown = ""
+
+    private val flushAppendRunnable = Runnable { flushAppendBuffer() }
+
+    init {
+        require(Looper.myLooper() == Looper.getMainLooper()) {
+            "RenderBridge must be created on the main thread"
+        }
+        configureSettings()
+        webView.webViewClient = RenderWebViewClient()
+        webView.loadUrl(PAGE_URL)
+    }
+
+    /** Replaces the whole document. Re-renders Markdown and math from scratch. */
+    fun setDocument(markdown: String) = runOnMain {
+        this@RenderBridge.markdown = markdown
+        appendBuffer.setLength(0)
+        lastAppendEmitAt = SystemClock.uptimeMillis()
+        emit("window.AnswerRender.setMarkdown(${JSONObject.quote(markdown)})")
+    }
+
+    /** Appends a streaming chunk; calls are throttled to one per [APPEND_THROTTLE_MS]. */
+    fun appendChunk(chunk: String) = runOnMain {
+        if (chunk.isEmpty()) return@runOnMain
+        markdown += chunk
+        appendBuffer.append(chunk)
+        val waitMs = APPEND_THROTTLE_MS - (SystemClock.uptimeMillis() - lastAppendEmitAt)
+        if (waitMs <= 0L) {
+            flushAppendBuffer()
+        } else if (!appendFlushScheduled) {
+            appendFlushScheduled = true
+            mainHandler.postDelayed(flushAppendRunnable, waitMs)
+        }
+    }
+
+    /** Switches the CSS variable palette in the page. */
+    fun setDark(dark: Boolean) = runOnMain {
+        emit("window.AnswerRender.setTheme($dark)")
+    }
+
+    /** Scrolls the page to the end of the rendered document. */
+    fun scrollToBottom() = runOnMain {
+        emit("window.AnswerRender.scrollToBottom()")
+    }
+
+    /** Copies the latest Markdown source (not rendered HTML) to the clipboard. */
+    fun copyAll() = runOnMain {
+        val clipboard = webView.context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, markdown))
+    }
+
+    /** Drops queued work; the caller destroys the [WebView] afterwards. */
+    internal fun release() {
+        mainHandler.removeCallbacks(flushAppendRunnable)
+        appendFlushScheduled = false
+        pendingCalls.clear()
+        appendBuffer.setLength(0)
+        pageReady = false
+        webView.webViewClient = WebViewClient()
+    }
+
+    @VisibleForTesting
+    internal fun isPageReady(): Boolean = pageReady
+
+    private fun configureSettings() = with(webView.settings) {
+        javaScriptEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
+        blockNetworkLoads = true
+        textZoom = 100
+        setSupportZoom(false)
+        builtInZoomControls = false
+        mediaPlaybackRequiresUserGesture = true
+    }
+
+    private fun flushAppendBuffer() {
+        appendFlushScheduled = false
+        if (appendBuffer.isEmpty()) return
+        val chunk = appendBuffer.toString()
+        appendBuffer.setLength(0)
+        lastAppendEmitAt = SystemClock.uptimeMillis()
+        emit("window.AnswerRender.appendChunk(${JSONObject.quote(chunk)})")
+    }
+
+    private fun emit(script: String) {
+        if (!pageReady) {
+            pendingCalls.addLast(script)
+            return
+        }
+        webView.evaluateJavascript(script, null)
+    }
+
+    private fun flushPendingCalls() {
+        while (pendingCalls.isNotEmpty()) {
+            webView.evaluateJavascript(pendingCalls.removeFirst(), null)
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private inner class RenderWebViewClient : WebViewClient() {
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            return !request.url.toString().startsWith(ASSET_PREFIX)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (!url.startsWith(PAGE_URL)) return
+            pageReady = true
+            flushPendingCalls()
+            flushAppendBuffer()
+        }
+    }
+
+    private companion object {
+        const val PAGE_URL = "file:///android_asset/render/index.html"
+        const val ASSET_PREFIX = "file:///android_asset/render/"
+        const val APPEND_THROTTLE_MS = 100L
+        const val CLIP_LABEL = "answer"
+    }
+}
