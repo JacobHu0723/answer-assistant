@@ -16,6 +16,9 @@ object Tokens {
     val TabBarShapeRadius: Dp = 28.dp
     val TabBarBottomMargin: Dp = 16.dp
     val TabBarItemWidth: Dp = 80.dp
+
+    /** Icon-only width while the page scrolls (Spec §12.2 / R68). */
+    val TabBarCollapsedItemWidth: Dp = 56.dp
     val TabBarIconSize: Dp = 22.dp
     val TabBarHighlightRadius: Dp = 18.dp
 

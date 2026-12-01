@@ -64,6 +64,9 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.hilt.navigation.compose)
     implementation(libs.coil.compose)
+    // R67: backdrop blur lives in the app module only, so the Haze API never leaks into
+    // :core:designsystem.
+    implementation(libs.haze)
 
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))

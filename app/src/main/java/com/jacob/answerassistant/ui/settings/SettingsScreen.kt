@@ -55,6 +55,7 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.ui.ReportTabBarScrolling
 
 /** Test tags used by [SettingsScreen]; the settings screen is stateless so tests need no Hilt. */
 const val SETTINGS_QUICK_MODE_TAG = "settings_quick_mode"
@@ -132,10 +133,14 @@ fun SettingsScreen(
     // The connection result belongs to the provider whose test was started last.
     var lastTestedProvider by remember { mutableStateOf<String?>(null) }
 
+    // Hoisted so the tab bar can follow scrolling (R68).
+    val scrollState = rememberScrollState()
+    ReportTabBarScrolling { scrollState.isScrollInProgress }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

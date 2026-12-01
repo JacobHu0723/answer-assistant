@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.designsystem.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 
 /** Filled accent button with a sub-100ms press scale feedback. */
 @Composable
@@ -28,10 +30,12 @@ fun PrimaryButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
 
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) Tokens.PressedScale else 1f,
-        animationSpec = tween(durationMillis = Tokens.PressDurationMs),
+        // R69: with reduced motion the press feedback snaps to no transform.
+        targetValue = if (!reducedMotion && pressed) Tokens.PressedScale else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = Tokens.PressDurationMs),
         label = "primaryButtonPressScale",
     )
 

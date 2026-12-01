@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -45,6 +46,7 @@ import coil.compose.AsyncImage
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.designsystem.component.PrimaryButton
+import com.jacob.answerassistant.ui.ReportTabBarScrolling
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,6 +78,10 @@ fun HistoryScreen(
     onGoCapture: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // Hoisted so the tab bar can follow scrolling (R68).
+    val listState = rememberLazyListState()
+    ReportTabBarScrolling { listState.isScrollInProgress }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -114,6 +120,7 @@ fun HistoryScreen(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

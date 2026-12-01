@@ -13,13 +13,18 @@ import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 
 /**
- * Translucent material approximation for floating surfaces: tinted fill,
- * 1dp edge highlight and a soft drop shadow. Android cannot blur other apps'
- * pixels, so this stands in for real backdrop blur (Spec §12.3).
+ * Translucent material approximation for floating surfaces: tinted fill, 1dp edge highlight and
+ * a soft drop shadow. Android cannot blur other apps' pixels, so this stands in for real backdrop
+ * blur (Spec §12.3).
+ *
+ * [glassModifier] is a caller-supplied draw modifier (the app passes a real backdrop blur, R67).
+ * It is drawn above the fallback fill but below the edge highlight, so a supported device shows
+ * the blur while older devices keep the translucent material.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
+    glassModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glass = LocalGlassColors.current
@@ -36,6 +41,7 @@ fun GlassSurface(
             )
             .clip(shape)
             .background(glass.fill)
+            .then(glassModifier)
             .border(width = Tokens.GlassBorderWidth, color = glass.edgeHighlight, shape = shape),
         content = content,
     )

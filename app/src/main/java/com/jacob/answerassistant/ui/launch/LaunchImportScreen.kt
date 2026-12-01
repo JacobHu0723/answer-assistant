@@ -3,16 +3,20 @@ package com.jacob.answerassistant.ui.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.ui.ReportTabBarScrolling
 import java.io.File
 
 /** Test tag of the recent-session card (R48). */
@@ -54,50 +59,60 @@ fun LaunchImportScreen(
     onOpenRecent: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium,
-        )
-        Spacer(Modifier.height(32.dp))
-        Button(
-            onClick = onStartCapture,
-            enabled = !isCapturing,
-            modifier = Modifier.fillMaxWidth(),
+    val scrollState = rememberScrollState()
+    ReportTabBarScrolling { scrollState.isScrollInProgress }
+
+    // Scrolls when the content is taller than the screen but stays vertically centered when it
+    // fits, so small screens can reach the CTA without changing the normal layout (R68).
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val minContentHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .heightIn(min = minContentHeight)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.launch_start_screen))
-        }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = onImportAlbum,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.launch_import_album))
-        }
-        if (error != null) {
-            Spacer(Modifier.height(20.dp))
             Text(
-                text = stringResource(error.messageRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineMedium,
             )
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.launch_retry))
+            Spacer(Modifier.height(32.dp))
+            Button(
+                onClick = onStartCapture,
+                enabled = !isCapturing,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.launch_start_screen))
             }
-        }
-        if (recentSession != null) {
-            Spacer(Modifier.height(28.dp))
-            RecentSessionCard(
-                session = recentSession,
-                onClick = { onOpenRecent(recentSession.id) },
-            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onImportAlbum,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.launch_import_album))
+            }
+            if (error != null) {
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    text = stringResource(error.messageRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.launch_retry))
+                }
+            }
+            if (recentSession != null) {
+                Spacer(Modifier.height(28.dp))
+                RecentSessionCard(
+                    session = recentSession,
+                    onClick = { onOpenRecent(recentSession.id) },
+                )
+            }
         }
     }
 }

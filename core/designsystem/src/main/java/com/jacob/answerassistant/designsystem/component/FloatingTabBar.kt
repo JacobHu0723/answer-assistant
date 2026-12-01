@@ -1,8 +1,13 @@
 package com.jacob.answerassistant.designsystem.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +44,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 
 /** One destination shown in [FloatingTabBar]. */
 data class TabItem(
@@ -48,8 +54,12 @@ data class TabItem(
 )
 
 /**
- * Bottom floating capsule tab bar. Sits 16dp above the bottom edge, centered,
- * with a 56dp tall glass surface. Scroll-driven collapse is deferred to Task 15.
+ * Bottom floating capsule tab bar. Sits 16dp above the bottom edge, centered, with a 56dp tall
+ * glass surface.
+ *
+ * [collapsed] hides the labels and narrows each item to an icon while the page scrolls (R68).
+ * [glassModifier] is appended to the glass surface by the app so it can draw a real backdrop
+ * blur (R67) without :core:designsystem depending on the blur library.
  */
 @Composable
 fun FloatingTabBar(
@@ -57,7 +67,11 @@ fun FloatingTabBar(
     selectedRoute: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    collapsed: Boolean = false,
+    glassModifier: Modifier = Modifier,
 ) {
+    // Read once for the whole bar: each read registers a system-setting observer (R69).
+    val reducedMotion = rememberReducedMotion()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -65,7 +79,10 @@ fun FloatingTabBar(
             .padding(bottom = Tokens.TabBarBottomMargin),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        GlassSurface(modifier = Modifier.height(Tokens.TabBarHeight)) {
+        GlassSurface(
+            modifier = Modifier.height(Tokens.TabBarHeight),
+            glassModifier = glassModifier,
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -76,6 +93,8 @@ fun FloatingTabBar(
                     TabBarItem(
                         item = item,
                         selected = item.route == selectedRoute,
+                        collapsed = collapsed,
+                        reducedMotion = reducedMotion,
                         onClick = { onSelect(item.route) },
                     )
                 }
@@ -88,20 +107,38 @@ fun FloatingTabBar(
 private fun TabBarItem(
     item: TabItem,
     selected: Boolean,
+    collapsed: Boolean,
+    reducedMotion: Boolean,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
     val selectionScale by animateFloatAsState(
-        targetValue = if (selected) Tokens.SelectedScale else 1f,
-        animationSpec = tween(durationMillis = Tokens.SelectionDurationMs, easing = Tokens.EaseOut),
+        targetValue = if (!reducedMotion && selected) Tokens.SelectedScale else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = Tokens.SelectionDurationMs, easing = Tokens.EaseOut)
+        },
         label = "tabSelectionScale",
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) Tokens.PressedScale else 1f,
-        animationSpec = tween(durationMillis = Tokens.PressDurationMs),
+        targetValue = if (!reducedMotion && pressed) Tokens.PressedScale else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = Tokens.PressDurationMs),
         label = "tabPressScale",
+    )
+    // R68 / Spec §12.2: this is the single, documented exception to the transform/opacity-only
+    // motion rule. The item width may animate because the tab bar is one low-frequency element
+    // and the spec mandates a 180ms narrow/expand on scroll.
+    val itemWidth by animateDpAsState(
+        targetValue = if (collapsed) Tokens.TabBarCollapsedItemWidth else Tokens.TabBarItemWidth,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = Tokens.SelectionDurationMs, easing = Tokens.EaseOut)
+        },
+        label = "tabItemWidth",
     )
     val highlightColor by animateColorAsState(
         targetValue = if (selected) {
@@ -125,7 +162,7 @@ private fun TabBarItem(
     Column(
         modifier = Modifier
             .testTag("tab_${item.route}")
-            .width(Tokens.TabBarItemWidth)
+            .width(itemWidth)
             .fillMaxHeight()
             // Press feedback only shrinks, so it never overflows the 56dp pill.
             .graphicsLayer {
@@ -155,17 +192,36 @@ private fun TabBarItem(
         ) {
             Icon(
                 imageVector = item.icon,
-                contentDescription = null,
+                // Keep accessibility alive when the label is hidden (R68).
+                contentDescription = if (collapsed) item.label else null,
                 tint = contentColor,
                 modifier = Modifier.size(Tokens.TabBarIconSize),
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = item.label,
-                color = contentColor,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-            )
+            AnimatedVisibility(
+                visible = !collapsed,
+                enter = fadeIn(
+                    animationSpec = tween(
+                        durationMillis = Tokens.SelectionDurationMs,
+                        easing = Tokens.EaseOut,
+                    ),
+                ),
+                exit = fadeOut(
+                    animationSpec = tween(
+                        durationMillis = Tokens.SelectionDurationMs,
+                        easing = Tokens.EaseOut,
+                    ),
+                ),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = item.label,
+                        color = contentColor,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
