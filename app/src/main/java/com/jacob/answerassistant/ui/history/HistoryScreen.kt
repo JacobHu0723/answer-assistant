@@ -202,9 +202,9 @@ private fun SwipeableHistoryCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // Invisible at rest so the translucent card cannot reveal it; fully opaque
-                    // once the row is swiped. Draw-phase only, so layout is untouched.
-                    .graphicsLayer { alpha = swipeDeleteBackgroundAlpha(dismissState.progress) }
+                    // Hidden while settled so the translucent card cannot reveal it; shown as
+                    // soon as a horizontal drag starts. Draw-phase only, layout untouched.
+                    .graphicsLayer { alpha = swipeDeleteBackgroundAlpha(dismissState.dismissDirection) }
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.errorContainer)
                     .padding(end = 24.dp),
@@ -308,10 +308,13 @@ private fun EmptyHistory(
 }
 
 /**
- * Alpha of the swipe-delete background: invisible while the row rests, fading in with the drag
- * and fully opaque once the swipe completes. Keeps the card's translucent look intact (T18g).
+ * Alpha of the swipe-delete background: hidden while the row is settled, shown as soon as a
+ * horizontal drag begins. Keyed on the dismiss direction rather than `progress`, whose resting
+ * value is NaN/1 in Material3 1.3.1 (unset anchored offset) and would render the red background
+ * through the translucent card at rest. Keeps the card's glass look intact (T18g).
  */
-internal fun swipeDeleteBackgroundAlpha(progress: Float): Float = progress.coerceIn(0f, 1f)
+internal fun swipeDeleteBackgroundAlpha(direction: SwipeToDismissBoxValue): Float =
+    if (direction == SwipeToDismissBoxValue.Settled) 0f else 1f
 
 private fun formatTime(millis: Long): String {
     if (millis <= 0L) return ""
