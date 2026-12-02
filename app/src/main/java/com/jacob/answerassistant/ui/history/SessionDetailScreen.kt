@@ -22,12 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,6 +78,10 @@ const val DETAIL_REGENERATE_TAG = "detail_regenerate"
 const val DETAIL_BUSY_TAG = "detail_busy"
 const val DETAIL_ERROR_RETRY_TAG = "detail_error_retry"
 const val DETAIL_ERROR_SETTINGS_TAG = "detail_error_settings"
+const val DETAIL_DELETE_TAG = "detail_delete"
+const val DETAIL_DELETE_DIALOG_TAG = "detail_delete_dialog"
+const val DETAIL_DELETE_CONFIRM_TAG = "detail_delete_confirm"
+const val DETAIL_DELETE_CANCEL_TAG = "detail_delete_cancel"
 
 /**
  * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
@@ -92,6 +98,7 @@ fun SessionDetailScreen(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onRegenerate: () -> Unit,
+    onDelete: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -113,7 +120,9 @@ fun SessionDetailScreen(
             copyText = remember(messages, questionPrefix) {
                 buildCopyText(messages, questionPrefix)
             },
+            canDelete = session != null,
             onBack = onBack,
+            onDelete = onDelete,
         )
 
         if (!isLoaded) {
@@ -234,8 +243,15 @@ fun SessionDetailScreen(
 }
 
 @Composable
-private fun DetailHeader(title: String, copyText: String, onBack: () -> Unit) {
+private fun DetailHeader(
+    title: String,
+    copyText: String,
+    canDelete: Boolean,
+    onBack: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val clipboard = LocalClipboardManager.current
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -255,6 +271,16 @@ private fun DetailHeader(title: String, copyText: String, onBack: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         IconButton(
+            onClick = { showDeleteConfirm = true },
+            enabled = canDelete,
+            modifier = Modifier.testTag(DETAIL_DELETE_TAG),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = stringResource(R.string.detail_delete),
+            )
+        }
+        IconButton(
             onClick = { clipboard.setText(AnnotatedString(copyText)) },
             enabled = copyText.isNotBlank(),
             modifier = Modifier.testTag(DETAIL_COPY_TAG),
@@ -264,6 +290,37 @@ private fun DetailHeader(title: String, copyText: String, onBack: () -> Unit) {
                 contentDescription = stringResource(R.string.detail_copy),
             )
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            modifier = Modifier.testTag(DETAIL_DELETE_DIALOG_TAG),
+            title = { Text(stringResource(R.string.detail_delete_title)) },
+            text = { Text(stringResource(R.string.detail_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag(DETAIL_DELETE_CONFIRM_TAG),
+                ) {
+                    Text(
+                        text = stringResource(R.string.detail_delete_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirm = false },
+                    modifier = Modifier.testTag(DETAIL_DELETE_CANCEL_TAG),
+                ) {
+                    Text(stringResource(R.string.detail_delete_cancel))
+                }
+            },
+        )
     }
 }
 

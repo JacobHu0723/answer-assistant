@@ -84,6 +84,7 @@ fun AppNavHost(
                 onOpenRecent = { sessionId ->
                     navController.navigate(AppRoutes.session(sessionId))
                 },
+                onExit = launchViewModel::onExitPressed,
                 onConfirmFullScreenHint = launchViewModel::confirmFullScreenHint,
                 onDismissFullScreenHint = launchViewModel::dismissFullScreenHint,
             )
@@ -185,6 +186,11 @@ fun AppNavHost(
             val state by viewModel.state.collectAsStateWithLifecycle()
             val isLoaded by viewModel.isLoaded.collectAsStateWithLifecycle()
             val actionRejected by viewModel.actionRejected.collectAsStateWithLifecycle()
+            val deleted by viewModel.deleted.collectAsStateWithLifecycle()
+            // A confirmed delete removes the row; leaving the detail is the only correct state.
+            LaunchedEffect(deleted) {
+                if (deleted) navController.popBackStack()
+            }
             SessionDetailScreen(
                 session = session,
                 messages = messages,
@@ -196,6 +202,7 @@ fun AppNavHost(
                 onSend = viewModel::sendFollowUp,
                 onStop = viewModel::stop,
                 onRegenerate = viewModel::regenerate,
+                onDelete = viewModel::delete,
                 onOpenSettings = { navController.navigateToTab(AppRoutes.SETTINGS) },
             )
         }

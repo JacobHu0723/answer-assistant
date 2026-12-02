@@ -7,6 +7,9 @@
     <string name="launch_start_screen">开始识屏</string>
     <string name="launch_import_album">从相册导入</string>
     <string name="launch_retry">重试</string>
+    <string name="launch_status_title">识屏运行中</string>
+    <string name="launch_status_body">悬浮胶囊可在任意应用上识屏</string>
+    <string name="launch_exit">退出识屏</string>
     <string name="launch_fullscreen_hint_title">共享整个屏幕</string>
     <string name="launch_fullscreen_hint_body">Android 15 会询问要共享的范围。请选择「整个屏幕」；如果只共享单个应用，切换应用后将停止识屏。</string>
     <string name="launch_fullscreen_hint_confirm">知道了</string>
@@ -36,6 +39,8 @@
     <string name="history_delete">删除</string>
     <string name="history_open">查看详情</string>
     <string name="history_no_answer">未生成答案</string>
+    <string name="history_group_today">今天</string>
+    <string name="history_group_yesterday">昨天</string>
     <string name="recent_label">最近解答</string>
     <string name="launch_recent_open">查看最近解答</string>
     <string name="detail_back">返回</string>
@@ -56,6 +61,11 @@
     <string name="detail_empty_messages">暂无消息</string>
     <string name="detail_not_found">会话不存在或已被删除</string>
     <string name="detail_other_stream_busy">另一道题正在作答，请稍后再试</string>
+    <string name="detail_delete">删除记录</string>
+    <string name="detail_delete_title">删除这条记录？</string>
+    <string name="detail_delete_message">记录和截图将一并删除，此操作不可撤销。</string>
+    <string name="detail_delete_confirm">删除</string>
+    <string name="detail_delete_cancel">取消</string>
     <string name="detail_title_placeholder">解答详情</string>
     <string name="settings_title">设置</string>
     <string name="settings_section_models">模型与 Key</string>

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 class SessionDetailViewModel @Inject constructor(
     private val sessionStore: SessionStore,
     private val sessionManager: SessionManager,
+    private val overlayController: OverlayController,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -57,6 +59,13 @@ class SessionDetailViewModel @Inject constructor(
      */
     val actionRejected: StateFlow<Boolean> = _actionRejected.asStateFlow()
 
+    /**
+     * Turns true once the session row and its screenshot are gone. The navigation host watches it
+     * to leave the detail screen, which would otherwise show a deleted session.
+     */
+    private val _deleted = MutableStateFlow(false)
+    val deleted: StateFlow<Boolean> = _deleted.asStateFlow()
+
     init {
         // The busy message belongs to the competing stream: once it stops, clear it instead of
         // leaving stale text until the user tries another action (T16 Minor 16).
@@ -80,6 +89,24 @@ class SessionDetailViewModel @Inject constructor(
 
     fun stop() {
         sessionManager.stop()
+    }
+
+    /**
+     * Deletes this session from the detail screen (spec §7.4). The screenshot is removed with
+     * the row by [SessionStore.deleteSession]. When this session is the one streaming, its stream
+     * is stopped and the overlay panel dismissed first so it cannot keep writing to a deleted
+     * row; another session's stream is never touched.
+     */
+    fun delete() {
+        viewModelScope.launch {
+            val streamingId = (sessionManager.state.value as? SessionState.Streaming)?.sessionId
+            if (streamingId == sessionId) {
+                sessionManager.stop()
+                overlayController.dismissPanel()
+            }
+            sessionStore.deleteSession(sessionId)
+            _deleted.value = true
+        }
     }
 
     /** Re-streams the last answer, replacing it in place (Spec §4.1). */

@@ -37,6 +37,35 @@ class LaunchImportScreenTest {
     }
 
     @Test
+    fun capturing_shows_the_status_card_and_exits_from_it() {
+        var exits = 0
+        composeRule.setContent {
+            AnswerTheme {
+                LaunchImportScreen(isCapturing = true, onExit = { exits++ })
+            }
+        }
+
+        composeRule.onNodeWithTag(LAUNCH_STATUS_CARD_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.launch_status_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.launch_status_body)).assertIsDisplayed()
+        composeRule.onNodeWithTag(LAUNCH_EXIT_TAG).assertIsDisplayed().performClick()
+
+        assertEquals(1, exits)
+    }
+
+    @Test
+    fun the_status_card_is_gone_when_capture_stopped() {
+        composeRule.setContent {
+            AnswerTheme {
+                LaunchImportScreen(isCapturing = false)
+            }
+        }
+
+        composeRule.onNodeWithTag(LAUNCH_STATUS_CARD_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(LAUNCH_EXIT_TAG).assertDoesNotExist()
+    }
+
+    @Test
     fun the_hint_explains_the_whole_screen_choice() {
         composeRule.setContent {
             AnswerTheme {

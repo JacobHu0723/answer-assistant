@@ -67,6 +67,7 @@ class SessionDetailScreenTest {
         messages: List<MessageEntity> = conversation,
         state: SessionState = SessionState.Idle,
         actionRejected: Boolean = false,
+        onDelete: () -> Unit = {},
     ) {
         composeRule.setContent {
             SessionDetailScreen(
@@ -79,8 +80,41 @@ class SessionDetailScreenTest {
                 onSend = {},
                 onStop = {},
                 onRegenerate = {},
+                onDelete = onDelete,
             )
         }
+    }
+
+    @Test
+    fun delete_opens_a_confirmation_dialog() {
+        setDetail()
+
+        composeRule.onNodeWithTag(DETAIL_DELETE_TAG).assertIsDisplayed().performClick()
+
+        composeRule.onNodeWithText("删除这条记录？").assertIsDisplayed()
+        composeRule.onNodeWithTag(DETAIL_DELETE_CANCEL_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun confirming_delete_calls_the_callback_once() {
+        var deletes = 0
+        setDetail(onDelete = { deletes++ })
+
+        composeRule.onNodeWithTag(DETAIL_DELETE_TAG).performClick()
+        composeRule.onNodeWithTag(DETAIL_DELETE_CONFIRM_TAG).performClick()
+
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun cancelling_delete_keeps_the_session() {
+        var deletes = 0
+        setDetail(onDelete = { deletes++ })
+
+        composeRule.onNodeWithTag(DETAIL_DELETE_TAG).performClick()
+        composeRule.onNodeWithTag(DETAIL_DELETE_CANCEL_TAG).performClick()
+
+        assertEquals(0, deletes)
     }
 
     @Test

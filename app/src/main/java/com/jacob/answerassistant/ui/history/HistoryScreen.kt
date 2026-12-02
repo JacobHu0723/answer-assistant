@@ -49,6 +49,7 @@ import com.jacob.answerassistant.designsystem.component.PrimaryButton
 import com.jacob.answerassistant.ui.ReportTabBarScrolling
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -62,10 +63,12 @@ const val HISTORY_SEARCH_TAG = "history_search"
 fun historyCardTag(sessionId: String): String = "history_card_$sessionId"
 
 /**
- * History tab (R46): search field, newest-first cards with screenshot thumbnail, time and the
- * answer's first line, left-swipe delete, and an empty state that leads straight to capture.
+ * History tab (R46): search field, newest-first cards grouped by date with screenshot thumbnail,
+ * time and the answer's first line, left-swipe delete, and an empty state that leads straight to
+ * capture.
  *
- * Stateless so instrumented tests can render it with sample data.
+ * Stateless so instrumented tests can render it with sample data. [now] is injectable so the
+ * date sections stay deterministic in tests.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,10 +80,23 @@ fun HistoryScreen(
     onOpen: (String) -> Unit = {},
     onGoCapture: () -> Unit = {},
     modifier: Modifier = Modifier,
+    now: Long = System.currentTimeMillis(),
 ) {
     // Hoisted so the tab bar can follow scrolling (R68).
     val listState = rememberLazyListState()
     ReportTabBarScrolling { listState.isScrollInProgress }
+    val todayLabel = stringResource(R.string.history_group_today)
+    val yesterdayLabel = stringResource(R.string.history_group_yesterday)
+    // Search results arrive already filtered; grouping applies to whatever list is shown.
+    val groups = remember(sessions, now, todayLabel, yesterdayLabel) {
+        groupSessionsByDate(
+            sessions = sessions,
+            now = now,
+            zone = ZoneId.systemDefault(),
+            todayLabel = todayLabel,
+            yesterdayLabel = yesterdayLabel,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -130,16 +146,31 @@ fun HistoryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(sessions, key = { it.id }) { session ->
-                    SwipeableHistoryCard(
-                        session = session,
-                        onOpen = { onOpen(session.id) },
-                        onDelete = { onDelete(session.id) },
-                    )
+                groups.forEach { group ->
+                    item(key = "date_${group.label}") {
+                        DateHeader(group.label)
+                    }
+                    items(group.sessions, key = { it.id }) { session ->
+                        SwipeableHistoryCard(
+                            session = session,
+                            onOpen = { onOpen(session.id) },
+                            onDelete = { onDelete(session.id) },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DateHeader(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jacob.answerassistant.data.db.SessionEntity
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,6 +81,26 @@ class HistoryScreenTest {
         composeRule.onNodeWithTag(HISTORY_SEARCH_TAG).performTextInput("勾股")
 
         assertTrue(typed.any { it.contains("勾股") })
+    }
+
+    @Test
+    fun cards_are_grouped_under_date_headers() {
+        val zone = ZoneId.systemDefault()
+        val now = LocalDate.now().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        composeRule.setContent {
+            HistoryScreen(
+                sessions = listOf(
+                    session("s1", "今天的答案").copy(updatedAt = now),
+                    session("s2", "昨天的答案").copy(updatedAt = now - 86_400_000L),
+                ),
+                now = now,
+            )
+        }
+
+        composeRule.onNodeWithText("今天").assertIsDisplayed()
+        composeRule.onNodeWithText("昨天").assertIsDisplayed()
+        composeRule.onNodeWithText("今天的答案").assertIsDisplayed()
+        composeRule.onNodeWithText("昨天的答案").assertIsDisplayed()
     }
 
     @Test

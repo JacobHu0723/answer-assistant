@@ -6,6 +6,7 @@ import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
 import io.mockk.coEvery
@@ -59,6 +60,7 @@ class SessionDetailViewModelTest {
     }
 
     private val store = FakeSessionStore()
+    private val overlay = mockk<OverlayController>(relaxed = true)
     private val managerState = MutableStateFlow<SessionState>(SessionState.Idle)
     private val manager = mockk<SessionManager>(relaxed = true) {
         every { state } returns managerState
@@ -69,6 +71,7 @@ class SessionDetailViewModelTest {
     private fun newViewModel(): SessionDetailViewModel = SessionDetailViewModel(
         sessionStore = store,
         sessionManager = manager,
+        overlayController = overlay,
         savedStateHandle = SavedStateHandle(mapOf(SessionDetailViewModel.ARG_SESSION_ID to "s1")),
     )
 
@@ -248,6 +251,63 @@ class SessionDetailViewModelTest {
             assertThat(vm.state.value).isEqualTo(error)
         }
 
+    @Test
+    fun deleting_a_streaming_session_stops_dismisses_and_deletes() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            store.sessionsFlow.value = listOf(session("s1", "答案：A"))
+            managerState.value = SessionState.Streaming("s1", "部分答案", "")
+            val vm = newViewModel()
+
+            vm.delete()
+            runCurrent()
+
+            verify { manager.stop() }
+            verify { overlay.dismissPanel() }
+            assertThat(store.deleted).containsExactly("s1")
+            assertThat(vm.deleted.value).isTrue()
+        }
+
+    @Test
+    fun deleting_a_non_streaming_session_only_deletes() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            store.sessionsFlow.value = listOf(session("s1", "答案：A"))
+            val vm = newViewModel()
+
+            vm.delete()
+            runCurrent()
+
+            verify(exactly = 0) { manager.stop() }
+            verify(exactly = 0) { overlay.dismissPanel() }
+            assertThat(store.deleted).containsExactly("s1")
+            assertThat(vm.deleted.value).isTrue()
+        }
+
+    @Test
+    fun deleting_a_disappeared_session_still_emits_deleted() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            // Another screen (or a clear-all) already removed it; the detail must still pop back.
+            val vm = newViewModel()
+
+            vm.delete()
+            runCurrent()
+
+            assertThat(vm.deleted.value).isTrue()
+        }
+
+    @Test
+    fun deleting_this_session_leaves_another_sessions_stream_alone() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            managerState.value = SessionState.Streaming("s2", "另一题", "")
+            val vm = newViewModel()
+
+            vm.delete()
+            runCurrent()
+
+            verify(exactly = 0) { manager.stop() }
+            verify(exactly = 0) { overlay.dismissPanel() }
+            assertThat(store.deleted).containsExactly("s1")
+        }
+
     private fun session(id: String, title: String) = SessionEntity(
         id = id,
         createdAt = 0L,
@@ -271,6 +331,7 @@ class SessionDetailViewModelTest {
 
     private class FakeSessionStore : SessionStore {
         val sessionsFlow = MutableStateFlow<List<SessionEntity>>(emptyList())
+        val deleted = mutableListOf<String>()
         private val messagesFlow = MutableStateFlow<List<MessageEntity>>(emptyList())
 
         fun setMessages(messages: List<MessageEntity>) {
@@ -317,7 +378,9 @@ class SessionDetailViewModelTest {
 
         override suspend fun markStreamingMessagesStopped(): Int = 0
 
-        override suspend fun deleteSession(id: String) = Unit
+        override suspend fun deleteSession(id: String) {
+            deleted += id
+        }
 
         override suspend fun clearAll() = Unit
     }

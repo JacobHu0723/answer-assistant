@@ -44,6 +44,10 @@ import java.io.File
 /** Test tag of the recent-session card (R48). */
 const val LAUNCH_RECENT_CARD_TAG = "launch_recent_card"
 
+/** Test tags for the in-progress capture status card. */
+const val LAUNCH_STATUS_CARD_TAG = "launch_status_card"
+const val LAUNCH_EXIT_TAG = "launch_exit"
+
 /** Test tags for the Android 15 whole-screen guidance dialog. */
 const val LAUNCH_FULLSCREEN_HINT_TAG = "launch_fullscreen_hint"
 const val LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG = "launch_fullscreen_hint_confirm"
@@ -64,6 +68,7 @@ fun LaunchImportScreen(
     onRetry: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
     onOpenRecent: (String) -> Unit = {},
+    onExit: () -> Unit = {},
     onConfirmFullScreenHint: () -> Unit = {},
     onDismissFullScreenHint: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -95,6 +100,12 @@ fun LaunchImportScreen(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium,
             )
+            if (isCapturing) {
+                // The card replaces the disabled CTA's explanation: exit is reachable here too,
+                // not only from the floating pill (spec §12.1).
+                Spacer(Modifier.height(20.dp))
+                CaptureStatusCard(onExit = onExit)
+            }
             Spacer(Modifier.height(32.dp))
             Button(
                 onClick = onStartCapture,
@@ -128,6 +139,38 @@ fun LaunchImportScreen(
                     session = recentSession,
                     onClick = { onOpenRecent(recentSession.id) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaptureStatusCard(onExit: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(LAUNCH_STATUS_CARD_TAG),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                text = stringResource(R.string.launch_status_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.launch_status_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onExit,
+                modifier = Modifier.testTag(LAUNCH_EXIT_TAG),
+            ) {
+                Text(stringResource(R.string.launch_exit))
             }
         }
     }
