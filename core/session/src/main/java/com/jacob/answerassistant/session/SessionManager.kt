@@ -275,7 +275,13 @@ class SessionManager @Inject constructor(
             // Setup failures (image save, session/message insert, prompt build) must not
             // escape the application scope; report them like stream failures.
             assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
-            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+            publishError(
+                token,
+                sessionId,
+                error.message ?: STREAM_FAILED_MESSAGE,
+                AiErrorKind.UNKNOWN,
+                actions = setupFailureActions(assistant),
+            )
         }
     }
 
@@ -341,7 +347,13 @@ class SessionManager @Inject constructor(
             throw cancelled
         } catch (error: Exception) {
             assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
-            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+            publishError(
+                token,
+                sessionId,
+                error.message ?: STREAM_FAILED_MESSAGE,
+                AiErrorKind.UNKNOWN,
+                actions = setupFailureActions(assistant),
+            )
         }
     }
 
@@ -405,7 +417,13 @@ class SessionManager @Inject constructor(
             throw cancelled
         } catch (error: Exception) {
             assistant?.let { runCatching { finish(it, STATUS_ERROR, preserveExistingOnEmpty = true) } }
-            publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
+            publishError(
+                token,
+                sessionId,
+                error.message ?: STREAM_FAILED_MESSAGE,
+                AiErrorKind.UNKNOWN,
+                actions = setupFailureActions(assistant),
+            )
         }
     }
 
@@ -639,6 +657,16 @@ class SessionManager @Inject constructor(
             }
         }
     }
+
+    /**
+     * Recovery actions for a setup failure. When [assistant] is null the placeholder was never
+     * created, so `regenerate()` would refuse and RETRY would be a dead button (T18 final review
+     * G3); a failure after the placeholder keeps the normal actions.
+     */
+    private fun setupFailureActions(assistant: AssistantMessage?): Set<RecoveryAction> =
+        AiErrorKind.UNKNOWN.defaultRecoveryActions().let { actions ->
+            if (assistant == null) actions - RecoveryAction.RETRY else actions
+        }
 
     private fun isActiveToken(token: Any): Boolean = synchronized(lock) { activeToken === token }
 

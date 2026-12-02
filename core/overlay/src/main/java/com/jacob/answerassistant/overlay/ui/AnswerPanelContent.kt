@@ -192,7 +192,10 @@ fun AnswerPanelContent(
                     ThinkingCard(
                         reasoning = streamingReasoning,
                         // Freeze the elapsed counter once answer text starts (T18 review F5).
-                        streaming = streaming && answer.isBlank(),
+                        // Use the live answer here: `answer` falls back to the retained previous
+                        // answer, which must not freeze the timer on a same-session follow-up or
+                        // regenerate (T18 final review G1).
+                        streaming = streaming && streamingAnswer.isNullOrBlank(),
                         // Wait state until the first answer token; once answer text is visible
                         // without reasoning the provider has no thinking channel.
                         showBeforeReasoning = answer.isBlank(),

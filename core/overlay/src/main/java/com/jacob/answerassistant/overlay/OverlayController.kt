@@ -469,10 +469,16 @@ class OverlayController @Inject constructor(
      * 重试 is context-aware (T18 review F3): a failed session stream (capture, follow-up or
      * regenerate) is retried as a regenerate over the same session so the question is kept. Only
      * a local capture/config failure, which has no session, starts a new capture. A regenerate
-     * that is refused because another stream is running leaves the error visible.
+     * that is refused because another stream is running leaves the error visible. When a local
+     * error is showing it wins over a stale session error, so 重试 retries the capture (T18 final
+     * review G2).
      */
     private fun retryPanelRequest() {
-        val sessionId = (sessionState as? SessionState.Error)?.sessionId?.takeIf { it.isNotEmpty() }
+        val sessionId = if (localError != null) {
+            null
+        } else {
+            (sessionState as? SessionState.Error)?.sessionId?.takeIf { it.isNotEmpty() }
+        }
         if (sessionId == null) {
             actions.onCapture()
         } else {

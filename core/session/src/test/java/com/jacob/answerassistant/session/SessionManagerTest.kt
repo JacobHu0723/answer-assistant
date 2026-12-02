@@ -297,6 +297,7 @@ class SessionManagerTest {
         assertThat(state.sessionId).isEqualTo(session.id)
         assertThat(state.message).isEqualTo("连接失败")
         assertThat(state.kind).isEqualTo(AiErrorKind.NETWORK)
+        assertThat(state.actions).containsExactly(RecoveryAction.RETRY)
         assertThat(aiClient.activeStreams).isEqualTo(0)
     }
 
@@ -776,6 +777,9 @@ class SessionManagerTest {
         assertThat(state.sessionId).isEqualTo(session.id)
         assertThat(state.message).isEqualTo("请求失败，请稍后重试")
         assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
+        // No assistant placeholder exists, so regenerate() would refuse: RETRY must not be offered
+        // (T18 final review G3). This differs from a normal stream failure, which keeps RETRY.
+        assertThat(state.actions).containsExactly(RecoveryAction.SWITCH_MODEL)
         assertThat(aiClient.streamCalls).isEqualTo(0)
         assertThat(store.getMessages(session.id).map { it.role }).containsExactly("user")
         assertThat(store.getMessages(session.id).none { it.status == "streaming" }).isTrue()
@@ -798,6 +802,8 @@ class SessionManagerTest {
         val state = manager.state.value as SessionState.Error
         assertThat(state.sessionId).isEqualTo(session.id)
         assertThat(state.message).isEqualTo("请求失败，请稍后重试")
+        // Setup failed before the assistant placeholder, so there is nothing to regenerate (G3).
+        assertThat(state.actions).containsExactly(RecoveryAction.SWITCH_MODEL)
         assertThat(manager.currentSessionId.value).isEqualTo(session.id)
         assertThat(manager.sendFollowUp("再问一次")).isTrue()
         advanceUntilIdle()

@@ -80,18 +80,21 @@ fun HistoryScreen(
     onOpen: (String) -> Unit = {},
     onGoCapture: () -> Unit = {},
     modifier: Modifier = Modifier,
-    now: Long = System.currentTimeMillis(),
+    now: Long? = null,
 ) {
+    // Resolve the default once so `remember` is not invalidated on every recomposition; tests can
+    // still inject a fixed clock (T18 final review G8).
+    val currentNow = remember(now) { now ?: System.currentTimeMillis() }
     // Hoisted so the tab bar can follow scrolling (R68).
     val listState = rememberLazyListState()
     ReportTabBarScrolling { listState.isScrollInProgress }
     val todayLabel = stringResource(R.string.history_group_today)
     val yesterdayLabel = stringResource(R.string.history_group_yesterday)
     // Search results arrive already filtered; grouping applies to whatever list is shown.
-    val groups = remember(sessions, now, todayLabel, yesterdayLabel) {
+    val groups = remember(sessions, currentNow, todayLabel, yesterdayLabel) {
         groupSessionsByDate(
             sessions = sessions,
-            now = now,
+            now = currentNow,
             zone = ZoneId.systemDefault(),
             todayLabel = todayLabel,
             yesterdayLabel = yesterdayLabel,

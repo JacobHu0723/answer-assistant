@@ -194,6 +194,8 @@ private fun backgroundFor(dark: Boolean): Int =
 
 /** Copies a code block's text; the same label as the copy-all action. */
 private fun copyTextToClipboard(context: Context, text: String) {
+    // An empty block has nothing to copy; don't replace the clipboard with a blank clip (G7).
+    if (text.isBlank()) return
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(CODE_CLIP_LABEL, text))
 }
