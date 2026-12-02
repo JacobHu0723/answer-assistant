@@ -269,7 +269,13 @@ class SessionManager @Inject constructor(
                     val setup = lookup.setup
                     val session = sessionStore.getSession(sessionId)
                     if (session == null) {
-                        publishError(token, sessionId, SESSION_MISSING_MESSAGE, AiErrorKind.UNKNOWN)
+                        publishError(
+                            token,
+                            sessionId,
+                            SESSION_MISSING_MESSAGE,
+                            AiErrorKind.UNKNOWN,
+                            actions = emptySet(),
+                        )
                         return
                     }
                     val history = sessionStore.getMessages(sessionId)
@@ -316,7 +322,13 @@ class SessionManager @Inject constructor(
                     val setup = lookup.setup
                     val session = sessionStore.getSession(sessionId)
                     if (session == null) {
-                        publishError(token, sessionId, SESSION_MISSING_MESSAGE, AiErrorKind.UNKNOWN)
+                        publishError(
+                            token,
+                            sessionId,
+                            SESSION_MISSING_MESSAGE,
+                            AiErrorKind.UNKNOWN,
+                            actions = emptySet(),
+                        )
                         return
                     }
                     val history = sessionStore.getMessages(sessionId)
@@ -424,8 +436,25 @@ class SessionManager @Inject constructor(
                                 true
                             }
                             ChatStreamEvent.Done -> {
-                                terminate(STATUS_DONE)
-                                publishIdle(token)
+                                // An empty completion is not a valid answer: keep the session in
+                                // an error state with retry/switch-model actions (Spec §10.5).
+                                val snapshot = assistant.snapshotIfStreaming()
+                                if (snapshot == null || snapshot.answer.isBlank()) {
+                                    terminate(STATUS_ERROR)
+                                    publishError(
+                                        token,
+                                        sessionId,
+                                        EMPTY_ANSWER_MESSAGE,
+                                        AiErrorKind.UNKNOWN,
+                                        actions = setOf(
+                                            RecoveryAction.RETRY,
+                                            RecoveryAction.SWITCH_MODEL,
+                                        ),
+                                    )
+                                } else {
+                                    terminate(STATUS_DONE)
+                                    publishIdle(token)
+                                }
                                 false
                             }
                             is ChatStreamEvent.Failure -> {
@@ -525,10 +554,21 @@ class SessionManager @Inject constructor(
         }
     }
 
-    private fun publishError(token: Any, sessionId: String, message: String, kind: AiErrorKind) {
+    private fun publishError(
+        token: Any,
+        sessionId: String,
+        message: String,
+        kind: AiErrorKind,
+        actions: Set<RecoveryAction> = kind.defaultRecoveryActions(),
+    ) {
         synchronized(lock) {
             if (activeToken === token) {
-                _state.value = SessionState.Error(sessionId, message, kind)
+                _state.value = SessionState.Error(
+                    sessionId = sessionId,
+                    message = userFacingErrorMessage(kind, message),
+                    kind = kind,
+                    actions = actions,
+                )
             }
         }
     }
@@ -642,6 +682,7 @@ class SessionManager @Inject constructor(
         private const val MISSING_PROVIDER_MESSAGE = "模型配置不可用，请在设置中选择模型"
         private const val SESSION_MISSING_MESSAGE = "会话不存在或已被删除"
         private const val STREAM_FAILED_MESSAGE = "请求失败，请检查网络后重试"
+        private const val EMPTY_ANSWER_MESSAGE = "模型未返回答案，请重试或切换模型"
 
         private const val CUSTOM_PROVIDER_ID = "custom"
         private const val CUSTOM_PROVIDER_NAME = "自定义"
@@ -653,5 +694,21 @@ class SessionManager @Inject constructor(
         private val BARE_LIST_MARKER = Regex("^\\d+[.)、．）]$")
         private val BLOCKQUOTE_PREFIX = Regex("^>\\s*")
         private val EMPHASIS_MARKERS = Regex("[*_]{1,3}")
+    }
+}
+
+/**
+ * Keeps the Chinese messages the manager writes itself and replaces provider/transport text
+ * (e.g. `HTTP 401`, `Failed to connect`) with an actionable Chinese sentence (Spec §10.5).
+ */
+internal fun userFacingErrorMessage(kind: AiErrorKind, raw: String): String {
+    if (raw.any { it in '一'..'鿿' }) return raw
+    return when (kind) {
+        AiErrorKind.AUTH -> "API Key 无效或已过期，请重新填写"
+        AiErrorKind.RATE_LIMIT -> "请求过于频繁或额度不足，请稍后重试或切换模型"
+        AiErrorKind.NETWORK -> "网络连接失败，请检查网络后重试"
+        AiErrorKind.SERVER -> "服务暂时不可用，请稍后重试"
+        AiErrorKind.CANCELLED -> "请求已取消"
+        AiErrorKind.UNKNOWN -> "请求失败，请稍后重试"
     }
 }

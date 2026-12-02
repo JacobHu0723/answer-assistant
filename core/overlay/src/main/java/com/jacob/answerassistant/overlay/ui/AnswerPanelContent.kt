@@ -63,11 +63,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.component.PrimaryButton
+import com.jacob.answerassistant.designsystem.component.ThinkingCard
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.overlay.PanelMotion
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
+import com.jacob.answerassistant.session.RecoveryAction
 import com.jacob.answerassistant.session.SessionState
 import kotlinx.coroutines.delay
 
@@ -107,6 +109,7 @@ fun AnswerPanelContent(
 ) {
     val streaming = state is SessionState.Streaming
     val streamingAnswer = (state as? SessionState.Streaming)?.answer
+    val streamingReasoning = (state as? SessionState.Streaming)?.reasoning.orEmpty()
     val answer = when {
         !streamingAnswer.isNullOrEmpty() -> streamingAnswer
         !lastAnswer.isNullOrEmpty() -> lastAnswer
@@ -121,6 +124,11 @@ fun AnswerPanelContent(
         captureError == null
     val genericError = captureError
         ?: stateError?.takeIf { it.sessionId.isNotEmpty() }?.message
+    val recoveryActions = when {
+        captureError != null -> setOf(RecoveryAction.RETRY, RecoveryAction.SWITCH_MODEL)
+        stateError != null && stateError.sessionId.isNotEmpty() -> stateError.actions
+        else -> emptySet()
+    }
 
     val highlight = remember { Animatable(0f) }
     LaunchedEffect(flashToken) {
@@ -170,33 +178,52 @@ fun AnswerPanelContent(
                 )
             }
 
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                when {
-                    captureError != null -> ErrorBody(message = captureError)
-
-                    configurationError -> ConfigurationError(
-                        message = stateError?.message.orEmpty(),
-                        onOpenSettings = onOpenSettings,
+                if (streaming) {
+                    ThinkingCard(
+                        reasoning = streamingReasoning,
+                        streaming = true,
+                        // Wait state until the first answer token; once answer text is visible
+                        // without reasoning the provider has no thinking channel.
+                        showBeforeReasoning = answer.isBlank(),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    when {
+                        captureError != null -> ErrorBody(message = captureError)
 
-                    answer.isNotEmpty() -> AnswerWebView(
-                        state = AnswerRenderState(markdown = answer, dark = dark),
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                        configurationError -> ConfigurationError(
+                            message = stateError?.message.orEmpty(),
+                            onOpenSettings = onOpenSettings,
+                        )
 
-                    streaming -> Preparing()
-                    genericError != null -> ErrorBody(message = genericError)
-                    else -> EmptyBody()
+                        answer.isNotEmpty() -> AnswerWebView(
+                            state = AnswerRenderState(markdown = answer, dark = dark),
+                            modifier = Modifier.fillMaxSize(),
+                            followOutput = true,
+                            followLabel = "跟随",
+                        )
+
+                        streaming -> Preparing()
+                        genericError != null -> ErrorBody(message = genericError)
+                        else -> EmptyBody()
+                    }
                 }
             }
 
             if (genericError != null) {
-                // The message already renders once in the body; this row is actions only.
                 ErrorActions(
+                    message = genericError.takeIf { answer.isNotEmpty() },
+                    actions = recoveryActions,
                     onRetry = onRetry,
                     onOpenSettings = onOpenSettings,
                 )
@@ -465,21 +492,56 @@ private fun ConfigurationError(message: String, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ErrorActions(onRetry: () -> Unit, onOpenSettings: () -> Unit) {
-    Row(
+private fun ErrorActions(
+    message: String?,
+    actions: Set<RecoveryAction>,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.End,
     ) {
-        TextButton(onClick = onRetry, modifier = Modifier.testTag("panel_retry")) {
-            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("重试")
+        // Only shown when the answer body is present; an empty body already renders the message.
+        if (message != null) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
-        TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("panel_settings")) {
-            Text("换模型")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+        ) {
+            if (RecoveryAction.RETRY in actions) {
+                TextButton(onClick = onRetry, modifier = Modifier.testTag("panel_retry")) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("重试")
+                }
+            }
+            when {
+                RecoveryAction.REENTER_KEY in actions -> TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("panel_settings"),
+                ) {
+                    Text("重新填写")
+                }
+
+                RecoveryAction.SWITCH_MODEL in actions -> TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("panel_settings"),
+                ) {
+                    Text("切换模型")
+                }
+            }
         }
     }
 }

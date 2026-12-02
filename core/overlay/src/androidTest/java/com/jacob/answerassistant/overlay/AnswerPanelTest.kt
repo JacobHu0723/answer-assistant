@@ -105,24 +105,23 @@ class AnswerPanelTest {
     }
 
     @Test
-    fun request_error_offers_retry_and_settings() {
-        var settings = 0
+    fun request_error_offers_retry() {
         var retries = 0
         compose.setContent {
             AnswerTheme {
                 Panel(
                     state = SessionState.Error("s1", "网络错误", AiErrorKind.NETWORK),
                     onRetry = { retries++ },
-                    onOpenSettings = { settings++ },
+                    onOpenSettings = {},
                 )
             }
         }
 
         compose.onNodeWithTag("panel_retry").performClick()
-        compose.onNodeWithTag("panel_settings").performClick()
+        // A network failure is retried, not bounced to settings (Spec §10.5).
+        compose.onNodeWithTag("panel_settings").assertDoesNotExist()
 
         assertEquals(1, retries)
-        assertEquals(1, settings)
     }
 
     @Test

@@ -45,6 +45,10 @@
     <string name="detail_show_image">展开原图</string>
     <string name="detail_hide_image">收起原图</string>
     <string name="detail_thinking">思考过程</string>
+    <string name="detail_error_retry">重试</string>
+    <string name="detail_error_reenter_key">重新填写</string>
+    <string name="detail_error_switch_model">切换模型</string>
+    <string name="detail_follow">跟随</string>
     <string name="detail_input_hint">继续追问…</string>
     <string name="detail_send">发送</string>
     <string name="detail_stop">停止</string>

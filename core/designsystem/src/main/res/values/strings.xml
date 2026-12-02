@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thinking_state_thinking">思考中</string>
+    <string name="thinking_state_still">仍在思考</string>
+    <string name="thinking_state_done">思考过程</string>
+    <string name="thinking_elapsed">%1$d 秒</string>
+    <string name="thinking_chars">%1$d 字</string>
+</resources>

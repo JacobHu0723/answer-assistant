@@ -21,11 +21,14 @@ import org.json.JSONObject
  * streaming chunks into at most one JavaScript call per [APPEND_THROTTLE_MS].
  *
  * When [onContentHeight] is provided, the page reports the rendered height of
- * `#content` (CSS px) through the `AnswerAndroid` JavaScript interface.
+ * `#content` (CSS px) through the `AnswerAndroid` JavaScript interface. When
+ * [onFollowState] is provided, it reports whether the page is currently following
+ * the bottom, so the host can show its explicit 跟随 button.
  */
 class RenderBridge(
     private val webView: WebView,
     onContentHeight: ((Int) -> Unit)? = null,
+    onFollowState: ((Boolean) -> Unit)? = null,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -50,18 +53,24 @@ class RenderBridge(
         }
         configureSettings()
         webView.webViewClient = RenderWebViewClient()
-        if (onContentHeight != null) {
-            webView.addJavascriptInterface(HeightBridge(onContentHeight), INTERFACE_NAME)
+        if (onContentHeight != null || onFollowState != null) {
+            webView.addJavascriptInterface(
+                PageBridge(onContentHeight, onFollowState),
+                INTERFACE_NAME,
+            )
         }
         webView.loadUrl(PAGE_URL)
     }
 
-    /** Replaces the whole document. Re-renders Markdown and math from scratch. */
-    fun setDocument(markdown: String) = runOnMain {
+    /**
+     * Replaces the whole document. Re-renders Markdown and math from scratch. When [follow] is
+     * true and the page is stuck to the bottom, it scrolls to the new end after rendering.
+     */
+    fun setDocument(markdown: String, follow: Boolean = false) = runOnMain {
         this@RenderBridge.markdown = markdown
         appendBuffer.setLength(0)
         lastAppendEmitAt = SystemClock.uptimeMillis()
-        emit("window.AnswerRender.setMarkdown(${JSONObject.quote(markdown)})")
+        emit("window.AnswerRender.setMarkdown(${JSONObject.quote(markdown)}, $follow)")
     }
 
     /** Appends a streaming chunk; calls are throttled to one per [APPEND_THROTTLE_MS]. */
@@ -156,19 +165,32 @@ class RenderBridge(
     }
 
     /**
-     * Receives the rendered `#content` height from the page. Called on the JavaScript bridge
-     * thread, so the clamped value is handed to the main thread and dropped after [release].
-     * `internal` rather than private: WebView invokes the annotated method reflectively, which
-     * requires a public JVM class.
+     * Receives page callbacks. Called on the JavaScript bridge thread, so every value is handed
+     * to the main thread and dropped after [release]. `internal` rather than private: WebView
+     * invokes the annotated methods reflectively, which requires a public JVM class.
      */
-    internal inner class HeightBridge(private val callback: (Int) -> Unit) {
+    internal inner class PageBridge(
+        private val onContentHeight: ((Int) -> Unit)?,
+        private val onFollowState: ((Boolean) -> Unit)?,
+    ) {
 
         @JavascriptInterface
         fun onContentHeight(px: Int) {
+            val callback = onContentHeight ?: return
             val clamped = clampContentHeight(px)
             mainHandler.post {
                 if (!released) {
                     callback(clamped)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onFollowState(following: Boolean) {
+            val callback = onFollowState ?: return
+            mainHandler.post {
+                if (!released) {
+                    callback(following)
                 }
             }
         }

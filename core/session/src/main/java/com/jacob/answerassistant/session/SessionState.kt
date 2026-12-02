@@ -17,11 +17,13 @@ sealed interface SessionState {
 
     /**
      * The last request failed. [sessionId] is empty when the request could not even
-     * create a session (for example, no API key is configured).
+     * create a session (for example, no API key is configured). [actions] are the
+     * recovery controls the UI must offer for this failure.
      */
     data class Error(
         val sessionId: String,
         val message: String,
         val kind: AiErrorKind,
+        val actions: Set<RecoveryAction> = kind.defaultRecoveryActions(),
     ) : SessionState
 }

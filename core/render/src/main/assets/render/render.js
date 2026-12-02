@@ -37,6 +37,21 @@
         window.scrollTo(0, document.documentElement.scrollHeight);
     }
 
+    /**
+     * Reports whether streaming follows the newest text. The host shows its explicit
+     * 跟随 button only while this is false.
+     */
+    function reportFollowState() {
+        try {
+            if (window.AnswerAndroid &&
+                typeof window.AnswerAndroid.onFollowState === 'function') {
+                window.AnswerAndroid.onFollowState(stickToBottom);
+            }
+        } catch (error) {
+            // Reporting is best-effort; never break rendering.
+        }
+    }
+
     function renderMath() {
         if (typeof window.renderMathInElement !== 'function') {
             return;
@@ -203,9 +218,14 @@
         }
     }
 
-    function setMarkdown(text) {
+    function setMarkdown(text, follow) {
         markdown = typeof text === 'string' ? text : '';
+        // Decide before rendering: the new content may already be taller than the viewport.
+        var shouldFollow = follow === true && (stickToBottom || isNearBottom());
         render();
+        if (shouldFollow) {
+            scrollToBottom();
+        }
     }
 
     function setTheme(dark) {
@@ -213,7 +233,11 @@
     }
 
     window.addEventListener('scroll', function () {
-        stickToBottom = isNearBottom();
+        var next = isNearBottom();
+        if (next !== stickToBottom) {
+            stickToBottom = next;
+            reportFollowState();
+        }
     }, { passive: true });
 
     window.AnswerRender = {

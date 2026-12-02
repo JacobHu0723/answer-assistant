@@ -60,8 +60,10 @@ import coil.compose.AsyncImage
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.designsystem.component.ThinkingCard
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
+import com.jacob.answerassistant.session.RecoveryAction
 import com.jacob.answerassistant.session.SessionState
 import java.io.File
 
@@ -72,6 +74,8 @@ const val DETAIL_SEND_TAG = "detail_send"
 const val DETAIL_STOP_TAG = "detail_stop"
 const val DETAIL_REGENERATE_TAG = "detail_regenerate"
 const val DETAIL_BUSY_TAG = "detail_busy"
+const val DETAIL_ERROR_RETRY_TAG = "detail_error_retry"
+const val DETAIL_ERROR_SETTINGS_TAG = "detail_error_settings"
 
 /**
  * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
@@ -88,6 +92,7 @@ fun SessionDetailScreen(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onRegenerate: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
     actionRejected: Boolean = false,
@@ -187,13 +192,11 @@ fun SessionDetailScreen(
             }
 
             if (streamError != null) {
-                Text(
-                    text = streamError.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                StreamErrorActions(
+                    message = streamError.message,
+                    actions = streamError.actions,
+                    onRetry = onRegenerate,
+                    onOpenSettings = onOpenSettings,
                 )
             }
         }
@@ -317,9 +320,11 @@ private fun UserBubble(text: String) {
 @Composable
 private fun AssistantAnswer(content: String, reasoning: String, streaming: Boolean, dark: Boolean) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (reasoning.isNotBlank()) {
-            ThinkingSection(reasoning)
-        }
+        ThinkingCard(
+            reasoning = reasoning,
+            streaming = streaming,
+            showBeforeReasoning = content.isBlank(),
+        )
         when {
             content.isNotBlank() -> {
                 // Single source of truth for the rendered size. Deliberately not keyed on
@@ -354,32 +359,55 @@ private fun AssistantAnswer(content: String, reasoning: String, streaming: Boole
 }
 
 @Composable
-private fun ThinkingSection(reasoning: String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Column {
-        TextButton(
-            onClick = { expanded = !expanded },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+private fun StreamErrorActions(
+    message: String,
+    actions: Set<RecoveryAction>,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
         ) {
-            Icon(
-                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = stringResource(R.string.detail_thinking),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (expanded) {
-            Text(
-                text = reasoning,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
+            if (RecoveryAction.RETRY in actions) {
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag(DETAIL_ERROR_RETRY_TAG),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(stringResource(R.string.detail_error_retry))
+                }
+            }
+            when {
+                RecoveryAction.REENTER_KEY in actions -> TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag(DETAIL_ERROR_SETTINGS_TAG),
+                ) {
+                    Text(stringResource(R.string.detail_error_reenter_key))
+                }
+
+                RecoveryAction.SWITCH_MODEL in actions -> TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag(DETAIL_ERROR_SETTINGS_TAG),
+                ) {
+                    Text(stringResource(R.string.detail_error_switch_model))
+                }
+            }
         }
     }
 }

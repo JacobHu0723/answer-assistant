@@ -273,6 +273,88 @@ class SessionManagerTest {
     }
 
     @Test
+    fun auth_failure_surfaces_chinese_message_and_reenter_key_action() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.AUTH, "HTTP 401"))
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.message).isEqualTo("API Key 无效或已过期，请重新填写")
+        assertThat(state.actions).containsExactly(RecoveryAction.REENTER_KEY)
+    }
+
+    @Test
+    fun network_failure_surfaces_chinese_message_and_retry_action() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "Failed to connect to /10.0.2.2"))
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.message).isEqualTo("网络连接失败，请检查网络后重试")
+        assertThat(state.actions).containsExactly(RecoveryAction.RETRY)
+    }
+
+    @Test
+    fun rate_limit_failure_offers_retry_and_switching_models() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.RATE_LIMIT, "HTTP 429"))
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.message).isEqualTo("请求过于频繁或额度不足，请稍后重试或切换模型")
+        assertThat(state.actions)
+            .containsExactly(RecoveryAction.RETRY, RecoveryAction.SWITCH_MODEL)
+    }
+
+    @Test
+    fun empty_done_is_reported_as_an_error_with_retry_and_switch_model() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Error
+        assertThat(state.message).isEqualTo("模型未返回答案，请重试或切换模型")
+        assertThat(state.actions)
+            .containsExactly(RecoveryAction.RETRY, RecoveryAction.SWITCH_MODEL)
+        assertThat(lastMessage(session.id).status).isEqualTo("error")
+    }
+
+    @Test
+    fun empty_regenerate_answer_keeps_the_old_answer_and_reports_error() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(manager.state.value).isInstanceOf(SessionState.Error::class.java)
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
     fun exit_all_stops_stream_and_clears_current_session() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
@@ -646,7 +728,7 @@ class SessionManagerTest {
 
         val state = manager.state.value as SessionState.Error
         assertThat(state.sessionId).isEmpty()
-        assertThat(state.message).isEqualTo("disk full")
+        assertThat(state.message).isEqualTo("请求失败，请稍后重试")
         assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
         assertThat(store.sessions).isEmpty()
         assertThat(aiClient.streamCalls).isEqualTo(0)
@@ -664,7 +746,7 @@ class SessionManagerTest {
         val session = store.sessions.values.single()
         val state = manager.state.value as SessionState.Error
         assertThat(state.sessionId).isEqualTo(session.id)
-        assertThat(state.message).isEqualTo("message insert failed")
+        assertThat(state.message).isEqualTo("请求失败，请稍后重试")
         assertThat(state.kind).isEqualTo(AiErrorKind.UNKNOWN)
         assertThat(aiClient.streamCalls).isEqualTo(0)
         assertThat(store.getMessages(session.id).map { it.role }).containsExactly("user")
@@ -687,7 +769,7 @@ class SessionManagerTest {
 
         val state = manager.state.value as SessionState.Error
         assertThat(state.sessionId).isEqualTo(session.id)
-        assertThat(state.message).isEqualTo("decode failed")
+        assertThat(state.message).isEqualTo("请求失败，请稍后重试")
         assertThat(manager.currentSessionId.value).isEqualTo(session.id)
         assertThat(manager.sendFollowUp("再问一次")).isTrue()
         advanceUntilIdle()

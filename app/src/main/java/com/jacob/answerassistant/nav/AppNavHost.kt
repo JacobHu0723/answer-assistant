@@ -192,6 +192,7 @@ fun AppNavHost(
                 onSend = viewModel::sendFollowUp,
                 onStop = viewModel::stop,
                 onRegenerate = viewModel::regenerate,
+                onOpenSettings = { navController.navigateToTab(AppRoutes.SETTINGS) },
             )
         }
     }
