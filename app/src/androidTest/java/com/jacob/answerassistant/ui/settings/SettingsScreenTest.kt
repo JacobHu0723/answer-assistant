@@ -9,7 +9,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -347,15 +350,17 @@ class SettingsScreenTest {
             onOpenPermission = { opened += it },
         )
 
-        composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_STATUS_TAG)
+        // The status Text is merged into its clickable row, so assert it through the row
+        // node; addressing the child tag directly fails on device without an unmerged tree.
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_TAG)
             .performScrollTo()
-            .assertTextEquals(context.getString(R.string.settings_permission_granted))
-        composeRule.onNodeWithTag(SETTINGS_PERMISSION_NOTIFICATIONS_STATUS_TAG)
+            .assertTextContains(context.getString(R.string.settings_permission_granted))
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_NOTIFICATIONS_TAG)
             .performScrollTo()
-            .assertTextEquals(context.getString(R.string.settings_permission_notifications_off))
-        composeRule.onNodeWithTag(SETTINGS_PERMISSION_BATTERY_STATUS_TAG)
+            .assertTextContains(context.getString(R.string.settings_permission_notifications_off))
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_BATTERY_TAG)
             .performScrollTo()
-            .assertTextEquals(context.getString(R.string.settings_permission_battery_allowed))
+            .assertTextContains(context.getString(R.string.settings_permission_battery_allowed))
 
         composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_TAG).performScrollTo().performClick()
         composeRule.onNodeWithTag(SETTINGS_PERMISSION_NOTIFICATIONS_TAG)
@@ -384,8 +389,12 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag(SETTINGS_ABOUT_LICENSES_TAG).performScrollTo().performClick()
 
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_TAG).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.settings_about_licenses_title))
-            .assertIsDisplayed()
+        // The row and the dialog title share the same text ("开源许可与隐私"), so scope the
+        // title assertion to the dialog instead of matching by text alone.
+        composeRule.onNode(
+            hasText(context.getString(R.string.settings_about_licenses_title)) and
+                hasAnyAncestor(hasTestTag(SETTINGS_ABOUT_DIALOG_TAG)),
+        ).assertIsDisplayed()
 
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_CLOSE_TAG).performClick()
 
