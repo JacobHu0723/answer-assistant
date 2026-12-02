@@ -21,7 +21,6 @@ import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
-import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -182,8 +181,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 // Never clear underneath a live stream: it would keep billing and publish an
-                // answer for a session that no longer exists (I8).
-                if (sessionManager.state.value is SessionState.Streaming) {
+                // answer for a session that no longer exists (I8). The manager flag, not the
+                // published state, covers the window between launch and the first Streaming
+                // emission (T18 review F8).
+                if (sessionManager.isStreaming) {
                     sessionManager.exitAll()
                     overlayController.dismissPanel()
                 }

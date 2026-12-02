@@ -515,7 +515,9 @@ class SettingsViewModelTest {
     @Test
     fun clear_all_history_stops_an_active_stream_and_dismisses_the_panel_first() = runTest {
         sessions.value = listOf(session("a"))
-        sessionState.value = SessionState.Streaming("a", "正在作答", "")
+        // The manager flag is set before the first Streaming state is published; clear-all must
+        // key off it so that window is not missed (T18 review F8).
+        every { sessionManager.isStreaming } returns true
 
         val vm = newViewModel()
         vm.clearAllHistory()

@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +88,33 @@ class SessionManagerTest {
         assertThat(row.status).isEqualTo("stopped")
         assertThat(row.content).isEqualTo("中断前的部分")
         assertThat(store.reconcileCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun a_failing_startup_sweep_is_contained_and_the_next_stream_retries_it() = runTest {
+        store.reconcileFailures = 1
+        val thread = Thread.currentThread()
+        val original = thread.uncaughtExceptionHandler
+        val reported = AtomicBoolean(false)
+        thread.uncaughtExceptionHandler =
+            Thread.UncaughtExceptionHandler { _, _ -> reported.set(true) }
+        try {
+            val manager = newManager()
+            advanceUntilIdle()
+
+            // A failing eager sweep must not escape the application scope.
+            assertThat(reported.get()).isFalse()
+            assertThat(store.reconcileCalls).isEqualTo(1)
+
+            // The sweep did not complete, so starting a stream retries it and proceeds.
+            manager.startCapture(bitmap(), "screen")
+            advanceUntilIdle()
+
+            assertThat(store.reconcileCalls).isEqualTo(2)
+            assertThat(manager.state.value).isInstanceOf(SessionState.Streaming::class.java)
+        } finally {
+            thread.uncaughtExceptionHandler = original
+        }
     }
 
     @Test
@@ -974,6 +1002,75 @@ class SessionManagerTest {
     }
 
     @Test
+    fun regenerate_whitespace_only_chunk_then_failure_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("\n\n"))
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "断开"))
+        advanceUntilIdle()
+
+        assertThat(manager.state.value).isInstanceOf(SessionState.Error::class.java)
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
+    fun regenerate_whitespace_only_chunk_then_empty_done_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("\n"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        assertThat(manager.state.value).isInstanceOf(SessionState.Error::class.java)
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
+    fun regenerate_reasoning_only_then_failure_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Reasoning("再想想"))
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "断开"))
+        advanceUntilIdle()
+
+        assertThat(manager.state.value).isInstanceOf(SessionState.Error::class.java)
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
     fun regenerate_partial_then_failure_commits_the_partial_replacement() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
@@ -1143,9 +1240,14 @@ class SessionManagerTest {
         }
 
         var reconcileCalls = 0
+        var reconcileFailures = 0
 
         override suspend fun markStreamingMessagesStopped(): Int {
             reconcileCalls++
+            if (reconcileFailures > 0) {
+                reconcileFailures--
+                throw IllegalStateException("sweep failed")
+            }
             var changed = 0
             for (index in messages.indices) {
                 if (messages[index].status == "streaming") {

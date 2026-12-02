@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -55,8 +56,9 @@ fun AnswerWebView(
     modifier: Modifier = Modifier,
     onContentHeight: ((Int) -> Unit)? = null,
     followOutput: Boolean = false,
-    followLabel: String = "跟随",
+    followLabel: String? = null,
 ) {
+    val resolvedFollowLabel = followLabel ?: stringResource(R.string.render_follow)
     val holder = remember { RenderHolder() }
     // The factory runs once; read the current callback at invocation time so recomposed
     // lambdas are never stale.
@@ -156,7 +158,7 @@ fun AnswerWebView(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = followLabel,
+                        text = resolvedFollowLabel,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(start = 4.dp),
                     )

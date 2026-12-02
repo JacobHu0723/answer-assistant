@@ -193,9 +193,16 @@ fun SessionDetailScreen(
             }
 
             if (streamError != null) {
+                // 重试 regenerates the last assistant answer; a setup failure with no
+                // assistant message to replace offers the message and settings only (T18
+                // review F4).
                 StreamErrorActions(
                     message = streamError.message,
-                    actions = streamError.actions,
+                    actions = if (lastMessageIsAssistant) {
+                        streamError.actions
+                    } else {
+                        streamError.actions - RecoveryAction.RETRY
+                    },
                     onRetry = onRegenerate,
                     onOpenSettings = onOpenSettings,
                 )
@@ -329,7 +336,9 @@ private fun AssistantAnswer(
     Column(modifier = Modifier.fillMaxWidth()) {
         ThinkingCard(
             reasoning = reasoning,
-            streaming = streaming,
+            // Freeze the elapsed counter once answer text starts: the thinking phase is over
+            // even though the stream continues (T18 review F5).
+            streaming = streaming && content.isBlank(),
             showBeforeReasoning = content.isBlank(),
         )
         when {

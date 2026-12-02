@@ -186,7 +186,8 @@ fun AnswerPanelContent(
                 if (streaming) {
                     ThinkingCard(
                         reasoning = streamingReasoning,
-                        streaming = true,
+                        // Freeze the elapsed counter once answer text starts (T18 review F5).
+                        streaming = streaming && answer.isBlank(),
                         // Wait state until the first answer token; once answer text is visible
                         // without reasoning the provider has no thinking channel.
                         showBeforeReasoning = answer.isBlank(),
@@ -210,7 +211,6 @@ fun AnswerPanelContent(
                             state = AnswerRenderState(markdown = answer, dark = dark),
                             modifier = Modifier.fillMaxSize(),
                             followOutput = true,
-                            followLabel = "跟随",
                         )
 
                         streaming -> Preparing()

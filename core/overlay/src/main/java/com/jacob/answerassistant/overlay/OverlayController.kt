@@ -460,10 +460,25 @@ class OverlayController @Inject constructor(
         },
         onStop = { sessionManager.stop() },
         onCopy = { copyAnswer() },
-        onRetry = { actions.onCapture() },
+        onRetry = { retryPanelRequest() },
         onClose = { closePanel() },
         onOpenSettings = { actions.onOpenSettings() },
     )
+
+    /**
+     * 重试 is context-aware (T18 review F3): a failed session stream (capture, follow-up or
+     * regenerate) is retried as a regenerate over the same session so the question is kept. Only
+     * a local capture/config failure, which has no session, starts a new capture. A regenerate
+     * that is refused because another stream is running leaves the error visible.
+     */
+    private fun retryPanelRequest() {
+        val sessionId = (sessionState as? SessionState.Error)?.sessionId?.takeIf { it.isNotEmpty() }
+        if (sessionId == null) {
+            actions.onCapture()
+        } else {
+            scope.launch { sessionManager.regenerate(sessionId) }
+        }
+    }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {

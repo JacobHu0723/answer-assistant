@@ -203,6 +203,20 @@ class SessionDetailScreenTest {
     }
 
     @Test
+    fun retry_is_hidden_when_the_last_message_is_not_an_assistant_answer() {
+        // A setup failure (for example a failed user insert) has no assistant message to
+        // regenerate, so only the message and the settings action are offered (T18 review F4).
+        setDetail(
+            messages = listOf(message("m1", "user", "求斜边长度")),
+            state = SessionState.Error("s1", "模型调用失败", AiErrorKind.AUTH),
+        )
+
+        composeRule.onNodeWithText("模型调用失败").assertIsDisplayed()
+        composeRule.onNodeWithTag(DETAIL_ERROR_RETRY_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(DETAIL_ERROR_SETTINGS_TAG).assertIsDisplayed()
+    }
+
+    @Test
     fun not_loaded_screen_disables_the_input() {
         composeRule.setContent {
             SessionDetailScreen(

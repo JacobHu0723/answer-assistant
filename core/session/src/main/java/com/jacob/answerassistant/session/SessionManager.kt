@@ -71,13 +71,23 @@ class SessionManager @Inject constructor(
     private var activeToken: Any? = null
     private var streaming = false
 
+    /**
+     * Thread-safe view of the single-stream flag. It is set before the first
+     * [SessionState.Streaming] is published, so callers that must not clear data underneath a
+     * starting stream (clear-all history) cannot miss that window (T18 review F8).
+     */
+    val isStreaming: Boolean
+        get() = synchronized(lock) { streaming }
+
     private val reconcileMutex = Mutex()
     private var streamingRowsReconciled = false
 
     init {
         // A process death during a stream leaves a `streaming` row behind; mark it interrupted
         // before the history is shown. A new stream also awaits this sweep (Spec §7.6).
-        scope.launch { reconcileStaleStreamingOnce() }
+        // A corrupt/locked DB must not take the application scope down at startup: a failed
+        // sweep leaves the flag unset so the next stream retries it.
+        scope.launch { runCatching { reconcileStaleStreamingOnce() } }
     }
 
     /**
@@ -506,9 +516,10 @@ class SessionManager @Inject constructor(
         snapshot: AssistantMessage.Snapshot,
         preserveExistingOnEmpty: Boolean = false,
     ) {
-        // A regenerate replacement only becomes real once it has content. Writing an empty
-        // snapshot would destroy the previous answer before the retry has produced anything.
-        if (preserveExistingOnEmpty && snapshot.answer.isEmpty()) return
+        // A regenerate replacement only becomes real once it has content. Writing a blank
+        // snapshot (empty or whitespace-only) would destroy the previous answer before the
+        // retry has produced anything.
+        if (preserveExistingOnEmpty && snapshot.answer.isBlank()) return
         withContext(NonCancellable) {
             sessionStore.updateMessage(
                 snapshot.id,
