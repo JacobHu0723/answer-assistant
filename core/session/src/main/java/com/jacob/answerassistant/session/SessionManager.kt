@@ -690,6 +690,8 @@ class SessionManager @Inject constructor(
                     .replace(BLOCKQUOTE_PREFIX, "")
                     .replace(EMPHASIS_MARKERS, "")
                     .replace(BACKTICK, "")
+                    // Inline/display math delimiters read as noise in a history card title.
+                    .replace(DOLLAR_DELIMITERS, "")
                     .trim()
             }
             .firstOrNull { candidate ->
@@ -783,6 +785,8 @@ class SessionManager @Inject constructor(
         private const val CUSTOM_PROVIDER_NAME = "自定义"
 
         private const val BACKTICK = "`"
+        /** `$...$` and `$$...$$` math fences; only the fence characters are dropped. */
+        private val DOLLAR_DELIMITERS = Regex("\\$+")
         private val HEADING_PREFIX = Regex("^#{1,6}\\s*")
         private val LIST_PREFIX = Regex("^(?:[-*+]|\\d+[.)])\\s+")
         /** An ordered-list marker whose trailing whitespace has not streamed in yet. */

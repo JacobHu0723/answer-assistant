@@ -494,6 +494,31 @@ class SessionManagerTest {
     }
 
     @Test
+    fun single_dollar_math_delimiters_are_stripped_from_the_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("解方程 \$x^2 - 5x + 6 = 0\$。\n解析"))
+        advanceUntilIdle()
+
+        assertThat(store.sessions.values.single().title)
+            .isEqualTo("解方程 x^2 - 5x + 6 = 0。")
+    }
+
+    @Test
+    fun double_dollar_math_delimiters_are_stripped_from_the_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("\$\$x+1\$\$\n解析"))
+        advanceUntilIdle()
+
+        assertThat(store.sessions.values.single().title).isEqualTo("x+1")
+    }
+
+    @Test
     fun title_stays_pending_until_the_first_line_is_complete() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")

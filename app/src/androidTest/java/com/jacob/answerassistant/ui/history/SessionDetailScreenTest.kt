@@ -224,6 +224,20 @@ class SessionDetailScreenTest {
     }
 
     @Test
+    fun stopped_while_thinking_still_shows_the_stopped_label() {
+        // Stopping before any answer text arrives leaves an empty-content stopped row; the
+        // label must still appear under the thinking card (Spec §10.5, T18g).
+        setDetail(
+            messages = listOf(
+                message("m1", "user", "求斜边长度"),
+                message("m2", "assistant", "", reasoning = "利用勾股定理", status = "stopped"),
+            ),
+        )
+
+        composeRule.onNodeWithText("已停止").assertExists()
+    }
+
+    @Test
     fun empty_session_id_error_is_ignored() {
         setDetail(state = SessionState.Error("", "录屏权限被拒绝", AiErrorKind.UNKNOWN))
 

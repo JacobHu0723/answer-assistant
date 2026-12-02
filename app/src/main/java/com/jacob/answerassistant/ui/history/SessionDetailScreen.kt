@@ -437,14 +437,6 @@ private fun AssistantAnswer(
                         .height(answerHeight),
                     onContentHeight = { measuredPx = it },
                 )
-                if (stopped) {
-                    Text(
-                        text = stringResource(R.string.detail_stopped),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
             }
 
             streaming -> Text(
@@ -454,6 +446,17 @@ private fun AssistantAnswer(
             )
 
             else -> Unit
+        }
+        // Stopping during the thinking phase leaves no answer text, but the row is still
+        // stopped and must be labelled (Spec §10.5). `stopped` is never true for done/error
+        // or the streaming row itself.
+        if (stopped) {
+            Text(
+                text = stringResource(R.string.detail_stopped),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }
