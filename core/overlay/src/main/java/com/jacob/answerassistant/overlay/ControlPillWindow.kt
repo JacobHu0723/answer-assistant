@@ -9,6 +9,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -27,9 +28,13 @@ class ControlPillWindow(
     private val context: Context,
     private val onCapture: () -> Unit,
     private val onExit: () -> Unit,
+    darkTheme: Boolean = false,
 ) {
 
     private val windowManager = context.getSystemService(WindowManager::class.java)
+
+    /** Resolved app dark flag, shared with the answer panel (R57). */
+    private val pillDarkTheme = mutableStateOf(darkTheme)
 
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -111,7 +116,7 @@ class ControlPillWindow(
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
-                AnswerTheme {
+                AnswerTheme(darkTheme = pillDarkTheme.value) {
                     ControlPillContent(onCapture = onCapture, onExit = onExit)
                 }
             }
@@ -146,6 +151,11 @@ class ControlPillWindow(
             }
         }
         return true
+    }
+
+    /** Updates the resolved app theme without recreating the window. Main thread only. */
+    fun setDarkTheme(dark: Boolean) {
+        pillDarkTheme.value = dark
     }
 
     /** Removes the window and disposes its composition. */

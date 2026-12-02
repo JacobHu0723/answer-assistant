@@ -101,7 +101,10 @@ class OverlayController @Inject constructor(
                 val systemDark = isSystemDark(newConfig)
                 if (systemDark != darkTheme) {
                     darkTheme = systemDark
-                    mainHandler.post { renderPanel() }
+                    mainHandler.post {
+                        pill?.setDarkTheme(darkTheme)
+                        renderPanel()
+                    }
                 }
             }
             if (!captureSessionHolder.running.value) return
@@ -296,6 +299,7 @@ class OverlayController @Inject constructor(
 
     private fun createPill(): ControlPillWindow = ControlPillWindow(
         context = context,
+        darkTheme = darkTheme,
         onCapture = { actions.onCapture() },
         onExit = {
             actions.onExit()
@@ -349,7 +353,12 @@ class OverlayController @Inject constructor(
                         ?: FALLBACK_MODEL_NAME
                     followSystemTheme = settings.followSystemTheme
                     darkTheme = resolvePanelDarkTheme(settings, isSystemDark(context))
-                    mainHandler.post { renderPanel() }
+                    // The pill uses the same resolved flag as the panel, including when the
+                    // user stops following the system theme (T16 Minor 5).
+                    mainHandler.post {
+                        pill?.setDarkTheme(darkTheme)
+                        renderPanel()
+                    }
                 }
             }
         }

@@ -185,6 +185,7 @@ fun SessionDetailScreen(
                                 },
                                 streaming = streamed,
                                 dark = darkTheme,
+                                stopped = !streamed && message.status == STATUS_STOPPED,
                             )
                         }
                     }
@@ -318,7 +319,13 @@ private fun UserBubble(text: String) {
 }
 
 @Composable
-private fun AssistantAnswer(content: String, reasoning: String, streaming: Boolean, dark: Boolean) {
+private fun AssistantAnswer(
+    content: String,
+    reasoning: String,
+    streaming: Boolean,
+    dark: Boolean,
+    stopped: Boolean,
+) {
     Column(modifier = Modifier.fillMaxWidth()) {
         ThinkingCard(
             reasoning = reasoning,
@@ -345,6 +352,14 @@ private fun AssistantAnswer(content: String, reasoning: String, streaming: Boole
                         .height(answerHeight),
                     onContentHeight = { measuredPx = it },
                 )
+                if (stopped) {
+                    Text(
+                        text = stringResource(R.string.detail_stopped),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
 
             streaming -> Text(
@@ -514,3 +529,4 @@ private fun buildCopyText(messages: List<MessageEntity>, questionPrefix: String)
 
 private const val ROLE_USER = "user"
 private const val ROLE_ASSISTANT = "assistant"
+private const val STATUS_STOPPED = "stopped"

@@ -39,6 +39,7 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.ui.ReportTabBarScrolling
@@ -215,7 +216,8 @@ fun SettingsScreen(
         SectionHeader(Icons.Filled.Info, stringResource(R.string.settings_section_about))
         AboutRows(appVersion = appVersion)
 
-        Spacer(Modifier.height(24.dp))
+        // Reserve the floating tab bar's footprint so it cannot cover the last rows.
+        Spacer(Modifier.height(Tokens.TabBarHeight + Tokens.TabBarBottomMargin))
     }
 }
 

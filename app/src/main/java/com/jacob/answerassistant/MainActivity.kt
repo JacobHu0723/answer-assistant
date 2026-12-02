@@ -110,7 +110,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        handleRoute(intent)
+        // Consume the launch route only on a fresh start. On recreation the Compose state was
+        // restored with the route already applied; re-reading the same extra would navigate to
+        // settings again after rotation (T16 Minor 17).
+        if (savedInstanceState == null) {
+            handleRoute(intent)
+        }
         setContent {
             AnswerApp(
                 viewModel = viewModel,

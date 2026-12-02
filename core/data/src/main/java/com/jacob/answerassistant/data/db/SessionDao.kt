@@ -14,11 +14,15 @@ interface SessionDao {
 
     /**
      * Matches either the session title or the content of any of its messages.
+     *
+     * The caller escapes `\`, `%` and `_` in [q]; `ESCAPE '\'` makes them literal instead of
+     * acting as LIKE wildcards.
      */
     @Query(
         "SELECT DISTINCT s.* FROM sessions s " +
             "LEFT JOIN messages m ON m.sessionId = s.id " +
-            "WHERE s.title LIKE '%' || :q || '%' OR m.content LIKE '%' || :q || '%' " +
+            "WHERE s.title LIKE '%' || :q || '%' ESCAPE '\\' " +
+            "OR m.content LIKE '%' || :q || '%' ESCAPE '\\' " +
             "ORDER BY s.updatedAt DESC",
     )
     fun search(q: String): Flow<List<SessionEntity>>

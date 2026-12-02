@@ -16,7 +16,7 @@ class SessionRepository(
 
     override fun observeSessions(): Flow<List<SessionEntity>> = sessionDao.observeSessions()
 
-    override fun search(q: String): Flow<List<SessionEntity>> = sessionDao.search(q)
+    override fun search(q: String): Flow<List<SessionEntity>> = sessionDao.search(q.escapeLike())
 
     override fun observeMessages(sessionId: String): Flow<List<MessageEntity>> =
         messageDao.observeMessages(sessionId)
@@ -99,3 +99,11 @@ class SessionRepository(
         imageStore.deleteAll()
     }
 }
+
+/**
+ * Escapes the LIKE metacharacters so a user query is matched literally under `ESCAPE '\'`.
+ * The backslash is escaped first so the backslashes added for `%` and `_` stay intact.
+ */
+private fun String.escapeLike(): String = replace("\\", "\\\\")
+    .replace("%", "\\%")
+    .replace("_", "\\_")

@@ -184,6 +184,23 @@ class SessionDetailViewModelTest {
     }
 
     @Test
+    fun busy_rejection_clears_when_the_other_stream_stops() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            coEvery { manager.sendFollowUp(any(), any()) } returns false
+            managerState.value = SessionState.Streaming("other", "答案", "")
+            val vm = newViewModel()
+
+            vm.sendFollowUp("继续")
+            runCurrent()
+            assertThat(vm.actionRejected.value).isTrue()
+
+            managerState.value = SessionState.Idle
+            runCurrent()
+
+            assertThat(vm.actionRejected.value).isFalse()
+        }
+
+    @Test
     fun failed_regenerate_sets_the_busy_flag() = runTest(mainDispatcherRule.testDispatcher) {
         coEvery { manager.regenerate(any()) } returns false
         val vm = newViewModel()

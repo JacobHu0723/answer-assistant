@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
@@ -119,9 +120,17 @@ class SettingsViewModel @Inject constructor(
      * Saved record count and screenshot bytes, refreshed whenever the sessions change or a clear
      * succeeds. A failed screenshot measurement degrades to 0 bytes for that emission instead of
      * throwing: an exception here would end this flow and freeze the record count (T14 review).
+     * The sessions flow itself is guarded the same way: a Room failure must not cancel the eager
+     * `stateIn` and take the rest of the ViewModel with it (T16 Minor 15).
      */
     val historyUsage: StateFlow<HistoryUsage> =
-        combine(sessionStore.observeSessions(), usageRefresh) { sessions, _ ->
+        combine(
+            sessionStore.observeSessions().catch { failure ->
+                if (failure is CancellationException) throw failure
+                emit(emptyList())
+            },
+            usageRefresh,
+        ) { sessions, _ ->
             val bytes = try {
                 imageStore.totalBytes()
             } catch (cancelled: CancellationException) {

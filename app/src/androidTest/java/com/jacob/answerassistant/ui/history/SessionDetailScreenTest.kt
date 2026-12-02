@@ -45,6 +45,7 @@ class SessionDetailScreenTest {
         role: String,
         content: String,
         reasoning: String? = null,
+        status: String = "done",
     ) = MessageEntity(
         id = id,
         sessionId = "s1",
@@ -52,7 +53,7 @@ class SessionDetailScreenTest {
         content = content,
         reasoning = reasoning,
         modelId = null,
-        status = "done",
+        status = status,
         createdAt = 0L,
     )
 
@@ -173,6 +174,18 @@ class SessionDetailScreenTest {
         composeRule.onNodeWithText("思考过程").performClick()
 
         composeRule.onNodeWithText("利用勾股定理").assertIsDisplayed()
+    }
+
+    @Test
+    fun stopped_assistant_message_shows_the_stopped_label() {
+        setDetail(
+            messages = listOf(
+                message("m1", "user", "求斜边长度"),
+                message("m2", "assistant", "**答案：** 5", status = "stopped"),
+            ),
+        )
+
+        composeRule.onNodeWithText("已停止").assertExists()
     }
 
     @Test

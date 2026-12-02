@@ -57,6 +57,18 @@ class SessionDetailViewModel @Inject constructor(
      */
     val actionRejected: StateFlow<Boolean> = _actionRejected.asStateFlow()
 
+    init {
+        // The busy message belongs to the competing stream: once it stops, clear it instead of
+        // leaving stale text until the user tries another action (T16 Minor 16).
+        viewModelScope.launch {
+            sessionManager.state.collect { state ->
+                if (state !is SessionState.Streaming) {
+                    _actionRejected.value = false
+                }
+            }
+        }
+    }
+
     /** Appends a follow-up to this session; the manager rejects it while another stream runs. */
     fun sendFollowUp(text: String) {
         val trimmed = text.trim()

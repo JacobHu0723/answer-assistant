@@ -133,6 +133,7 @@ class SettingsViewModelTest {
     private fun newViewModel(
         client: AiClient = FakeAiClient(),
         imageStore: ImageStore = this.imageStore,
+        sessionStore: SessionStore = this.sessionStore,
         permissionProvider: FakePermissionStatusProvider = this.permissionProvider,
     ): SettingsViewModel =
         SettingsViewModel(
@@ -560,6 +561,28 @@ class SettingsViewModelTest {
         sessions.value = listOf(session("c"))
         advanceUntilIdle()
         assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(1, 0L))
+    }
+
+    @Test
+    fun history_usage_degrades_to_zero_when_the_sessions_flow_fails() = runTest {
+        val failingStore = mockk<SessionStore>(relaxed = true)
+        every { failingStore.observeSessions() } returns flow {
+            throw IllegalStateException("room closed")
+        }
+
+        val vm = newViewModel(sessionStore = failingStore)
+        advanceUntilIdle()
+
+        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0))
+
+        // The ViewModel must stay alive after the flow failure: a later clear still works.
+        coEvery { failingStore.clearAll() } returns Unit
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        coVerify { failingStore.clearAll() }
+        assertThat(vm.clearHistoryFailed.value).isFalse()
+        assertThat(vm.isClearingHistory.value).isFalse()
     }
 
     @Test

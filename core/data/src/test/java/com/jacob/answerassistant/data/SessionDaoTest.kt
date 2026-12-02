@@ -86,6 +86,36 @@ class SessionDaoTest {
     }
 
     @Test
+    fun search_treats_percent_as_a_literal_character() = runBlocking<Unit> {
+        val literal = repo.createSession("/tmp/a.webp", "screen", "deepseek", "满分 100%")
+        repo.createSession("/tmp/b.webp", "screen", "deepseek", "满分 1000")
+
+        val results = repo.search("100%").first()
+
+        assertThat(results.map { it.id }).containsExactly(literal.id)
+    }
+
+    @Test
+    fun search_treats_underscore_as_a_literal_character() = runBlocking<Unit> {
+        val literal = repo.createSession("/tmp/a.webp", "screen", "deepseek", "a_b")
+        repo.createSession("/tmp/b.webp", "screen", "deepseek", "axb")
+
+        val results = repo.search("a_b").first()
+
+        assertThat(results.map { it.id }).containsExactly(literal.id)
+    }
+
+    @Test
+    fun search_escapes_a_backslash_before_a_wildcard() = runBlocking<Unit> {
+        val literal = repo.createSession("/tmp/a.webp", "screen", "deepseek", "路径 C:\\%")
+        repo.createSession("/tmp/b.webp", "screen", "deepseek", "路径 C:\\temp")
+
+        val results = repo.search("C:\\%").first()
+
+        assertThat(results.map { it.id }).containsExactly(literal.id)
+    }
+
+    @Test
     fun search_orders_byUpdatedAtDescending() = runBlocking<Unit> {
         val older = repo.createSession("/tmp/a.webp", "screen", "deepseek", "勾股定理 一")
         Thread.sleep(5)

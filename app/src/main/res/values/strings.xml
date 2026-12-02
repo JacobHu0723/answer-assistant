@@ -25,7 +25,7 @@
     <string name="launch_error_overlay_required">需要悬浮窗权限才能开始识屏</string>
     <string name="launch_error_overlay_revoked">悬浮窗权限已被撤销，识屏已停止。请重新授权后开始</string>
     <string name="launch_error_capture_start_failed">启动录屏服务失败，请重试</string>
-    <string name="capture_error_black_frame">此页面禁止截屏</string>
+    <string name="capture_error_black_frame">此页面禁止截屏，可在首页用相册导入截图</string>
     <string name="history_placeholder">历史记录将显示在这里</string>
     <string name="history_search_hint">搜索历史</string>
     <string name="history_search_clear">清除搜索</string>
@@ -54,6 +54,7 @@
     <string name="detail_stop">停止</string>
     <string name="detail_regenerate">重新生成</string>
     <string name="detail_streaming">作答中…</string>
+    <string name="detail_stopped">已停止</string>
     <string name="detail_empty_messages">暂无消息</string>
     <string name="detail_not_found">会话不存在或已被删除</string>
     <string name="detail_other_stream_busy">另一道题正在作答，请稍后再试</string>
