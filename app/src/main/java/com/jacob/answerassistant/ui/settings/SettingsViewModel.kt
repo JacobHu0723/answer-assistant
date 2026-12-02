@@ -16,6 +16,9 @@ import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import com.jacob.answerassistant.di.IoDispatcher
+import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -59,6 +62,8 @@ class SettingsViewModel @Inject constructor(
     private val aiClient: AiClient,
     private val sessionStore: SessionStore,
     private val imageStore: ImageStore,
+    private val sessionManager: SessionManager,
+    private val overlayController: OverlayController,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -159,6 +164,12 @@ class SettingsViewModel @Inject constructor(
         _clearHistoryFailed.value = false
         viewModelScope.launch {
             try {
+                // Never clear underneath a live stream: it would keep billing and publish an
+                // answer for a session that no longer exists (I8).
+                if (sessionManager.state.value is SessionState.Streaming) {
+                    sessionManager.exitAll()
+                    overlayController.dismissPanel()
+                }
                 sessionStore.clearAll()
                 // A retry after a partial clear has no rows left to delete, so the sessions flow
                 // does not emit; re-measure explicitly so the row leaves the orphan state.

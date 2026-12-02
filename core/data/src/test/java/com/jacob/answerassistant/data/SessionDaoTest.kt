@@ -54,6 +54,19 @@ class SessionDaoTest {
     }
 
     @Test
+    fun markStreamingMessagesStopped_changes_only_streaming_rows() = runBlocking<Unit> {
+        val session = repo.createSession("/tmp/a.webp", "screen", "deepseek", "答案：B")
+        repo.addMessage(session.id, "user", "题目", null, null, "done")
+        repo.addMessage(session.id, "assistant", "中断前的部分", null, "deepseek", "streaming")
+
+        assertThat(repo.markStreamingMessagesStopped()).isEqualTo(1)
+
+        val byContent = repo.getMessages(session.id).associateBy { it.content }
+        assertThat(byContent.getValue("中断前的部分").status).isEqualTo("stopped")
+        assertThat(byContent.getValue("题目").status).isEqualTo("done")
+    }
+
+    @Test
     fun search_matches_message_content() = runBlocking<Unit> {
         val session = repo.createSession("/tmp/a.webp", "screen", "deepseek", "答案：B")
         repo.addMessage(session.id, "assistant", "第二步用勾股定理", null, "deepseek", "done")

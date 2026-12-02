@@ -41,6 +41,9 @@ interface SessionStore {
 
     suspend fun updateSessionTitle(id: String, title: String)
 
+    /** Marks every row still `streaming` as `stopped`; called once per process at startup. */
+    suspend fun markStreamingMessagesStopped(): Int
+
     suspend fun deleteSession(id: String)
 
     suspend fun clearAll()

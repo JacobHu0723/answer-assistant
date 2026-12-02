@@ -298,6 +298,8 @@ class SessionDetailViewModelTest {
 
         override suspend fun updateSessionTitle(id: String, title: String) = Unit
 
+        override suspend fun markStreamingMessagesStopped(): Int = 0
+
         override suspend fun deleteSession(id: String) = Unit
 
         override suspend fun clearAll() = Unit

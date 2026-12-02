@@ -71,6 +71,15 @@ class SessionManager @Inject constructor(
     private var activeToken: Any? = null
     private var streaming = false
 
+    private val reconcileMutex = Mutex()
+    private var streamingRowsReconciled = false
+
+    init {
+        // A process death during a stream leaves a `streaming` row behind; mark it interrupted
+        // before the history is shown. A new stream also awaits this sweep (Spec §7.6).
+        scope.launch { reconcileStaleStreamingOnce() }
+    }
+
     /**
      * Captures [bitmap] as a new session and starts streaming the answer.
      * Any previous stream is cancelled and its partial answer is kept as `stopped`.
@@ -157,6 +166,19 @@ class SessionManager @Inject constructor(
         _state.value = SessionState.Idle
     }
 
+    /**
+     * Runs the stale-row sweep at most once per process. Callers starting a new stream await it so
+     * the sweep can never mark the new placeholder as stopped.
+     */
+    private suspend fun reconcileStaleStreamingOnce() {
+        if (streamingRowsReconciled) return
+        reconcileMutex.withLock {
+            if (streamingRowsReconciled) return
+            sessionStore.markStreamingMessagesStopped()
+            streamingRowsReconciled = true
+        }
+    }
+
     private fun launchStream(resetSession: Boolean = false, block: suspend (token: Any) -> Unit) {
         val token = Any()
         // Launch and publish the handle under the same lock: another capture either
@@ -194,6 +216,7 @@ class SessionManager @Inject constructor(
         var sessionId = ""
         var assistant: AssistantMessage? = null
         try {
+            reconcileStaleStreamingOnce()
             when (val lookup = lookupProvider()) {
                 is ProviderLookup.Missing -> {
                     publishError(token, sessionId = "", message = lookup.message, kind = lookup.kind)
@@ -236,6 +259,7 @@ class SessionManager @Inject constructor(
     private suspend fun runFollowUp(sessionId: String, text: String, token: Any) {
         var assistant: AssistantMessage? = null
         try {
+            reconcileStaleStreamingOnce()
             when (val lookup = lookupProvider()) {
                 is ProviderLookup.Missing -> {
                     publishError(token, sessionId, lookup.message, lookup.kind)
@@ -282,6 +306,7 @@ class SessionManager @Inject constructor(
     private suspend fun runRegenerate(sessionId: String, assistantId: String, token: Any) {
         var assistant: AssistantMessage? = null
         try {
+            reconcileStaleStreamingOnce()
             when (val lookup = lookupProvider()) {
                 is ProviderLookup.Missing -> {
                     // Leave the stored answer intact; the error is surfaced inline.
@@ -302,21 +327,30 @@ class SessionManager @Inject constructor(
 
                     val stream = AssistantMessage(assistantId, STATUS_STREAMING)
                     assistant = stream
-                    sessionStore.updateMessage(assistantId, "", null, STATUS_STREAMING)
+                    // Do not clear the stored answer here: replacement is commit-on-content, so a
+                    // failed or stopped retry cannot destroy what the user already has.
                     publishStreaming(token, sessionId, answer = "", reasoning = "")
 
                     val messages = promptBuilder.build(history, imageBase64, newUserText = null)
                     // Only the first answer describes the screenshot; regenerating a
                     // follow-up must not rename the history card.
                     val updateTitle = history.none { it.role == ROLE_ASSISTANT }
-                    streamInto(sessionId, stream, setup, messages, token, updateTitle)
+                    streamInto(
+                        sessionId = sessionId,
+                        assistant = stream,
+                        setup = setup,
+                        messages = messages,
+                        token = token,
+                        updateTitle = updateTitle,
+                        preserveExistingOnEmpty = true,
+                    )
                 }
             }
         } catch (cancelled: CancellationException) {
-            assistant?.let { persistStopped(it) }
+            assistant?.let { persistStopped(it, preserveExistingOnEmpty = true) }
             throw cancelled
         } catch (error: Exception) {
-            assistant?.let { runCatching { finish(it, STATUS_ERROR) } }
+            assistant?.let { runCatching { finish(it, STATUS_ERROR, preserveExistingOnEmpty = true) } }
             publishError(token, sessionId, error.message ?: STREAM_FAILED_MESSAGE, AiErrorKind.UNKNOWN)
         }
     }
@@ -328,6 +362,7 @@ class SessionManager @Inject constructor(
         messages: List<ChatMessage>,
         token: Any,
         updateTitle: Boolean,
+        preserveExistingOnEmpty: Boolean = false,
     ) {
         val dirty = Channel<Unit>(Channel.CONFLATED)
         var titleUpdated = false
@@ -347,7 +382,9 @@ class SessionManager @Inject constructor(
             val saver = launch {
                 for (ignored in dirty) {
                     delay(PERSIST_INTERVAL_MS)
-                    assistant.snapshotIfStreaming()?.let { writeMessage(it) }
+                    assistant.snapshotIfStreaming()?.let {
+                        writeMessage(it, preserveExistingOnEmpty)
+                    }
                 }
             }
 
@@ -356,7 +393,7 @@ class SessionManager @Inject constructor(
             suspend fun terminate(status: String) {
                 withContext(NonCancellable) {
                     saver.cancelAndJoin()
-                    finish(assistant, status)
+                    finish(assistant, status, preserveExistingOnEmpty)
                     // A stream that ends before any newline still has a complete answer
                     // for title purposes; an empty answer keeps the pending title.
                     updateTitleIfPossible(latestAnswer, atEnd = true)
@@ -436,7 +473,13 @@ class SessionManager @Inject constructor(
         return ProviderPresets.custom(CUSTOM_PROVIDER_NAME, baseUrl, model)
     }
 
-    private suspend fun writeMessage(snapshot: AssistantMessage.Snapshot) {
+    private suspend fun writeMessage(
+        snapshot: AssistantMessage.Snapshot,
+        preserveExistingOnEmpty: Boolean = false,
+    ) {
+        // A regenerate replacement only becomes real once it has content. Writing an empty
+        // snapshot would destroy the previous answer before the retry has produced anything.
+        if (preserveExistingOnEmpty && snapshot.answer.isEmpty()) return
         withContext(NonCancellable) {
             sessionStore.updateMessage(
                 snapshot.id,
@@ -448,14 +491,21 @@ class SessionManager @Inject constructor(
     }
 
     /** Writes [status] exactly once; later calls are no-ops. Returns true when this call wrote it. */
-    private suspend fun finish(assistant: AssistantMessage, status: String): Boolean {
+    private suspend fun finish(
+        assistant: AssistantMessage,
+        status: String,
+        preserveExistingOnEmpty: Boolean = false,
+    ): Boolean {
         val snapshot = assistant.finish(status) ?: return false
-        writeMessage(snapshot)
+        writeMessage(snapshot, preserveExistingOnEmpty)
         return true
     }
 
-    private suspend fun persistStopped(assistant: AssistantMessage) {
-        withContext(NonCancellable) { finish(assistant, STATUS_STOPPED) }
+    private suspend fun persistStopped(
+        assistant: AssistantMessage,
+        preserveExistingOnEmpty: Boolean = false,
+    ) {
+        withContext(NonCancellable) { finish(assistant, STATUS_STOPPED, preserveExistingOnEmpty) }
     }
 
     private fun publishStreaming(token: Any, sessionId: String, answer: String, reasoning: String) {

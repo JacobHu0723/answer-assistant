@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +28,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val sessionStore: SessionStore,
+    private val sessionManager: SessionManager,
+    private val overlayController: OverlayController,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -49,6 +54,12 @@ class HistoryViewModel @Inject constructor(
 
     /** Deletes one session and its stored screenshot. */
     fun delete(id: String) {
+        val streamingId = (sessionManager.state.value as? SessionState.Streaming)?.sessionId
+        if (streamingId == id) {
+            // Stop before deleting: the stream would otherwise keep writing to a deleted row.
+            sessionManager.stop()
+            overlayController.dismissPanel()
+        }
         viewModelScope.launch { sessionStore.deleteSession(id) }
     }
 

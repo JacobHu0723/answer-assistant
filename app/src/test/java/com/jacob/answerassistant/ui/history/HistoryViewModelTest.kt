@@ -4,6 +4,12 @@ import com.google.common.truth.Truth.assertThat
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.data.repository.SessionStore
+import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.SessionState
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +57,15 @@ class HistoryViewModelTest {
     }
 
     private val store = FakeSessionStore()
+    private val sessionManager = mockk<SessionManager>(relaxed = true)
+    private val overlay = mockk<OverlayController>(relaxed = true)
+    private val sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
+
+    init {
+        every { sessionManager.state } returns sessionState
+    }
+
+    private fun newViewModel() = HistoryViewModel(store, sessionManager, overlay)
 
     private fun TestScope.collectSessions(vm: HistoryViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -62,7 +77,7 @@ class HistoryViewModelTest {
     fun sessions_follow_store_and_blank_query_shows_everything() =
         runTest(mainDispatcherRule.testDispatcher) {
             store.sessionsFlow.value = listOf(session("s1", "答案：A"), session("s2", "另一题"))
-            val vm = HistoryViewModel(store)
+            val vm = HistoryViewModel(store, sessionManager, overlay)
             collectSessions(vm)
             runCurrent()
 
@@ -88,7 +103,7 @@ class HistoryViewModelTest {
                     message("m2", "s2", "assistant", "与直角三角形无关"),
                 ),
             )
-            val vm = HistoryViewModel(store)
+            val vm = HistoryViewModel(store, sessionManager, overlay)
             collectSessions(vm)
             runCurrent()
 
@@ -107,7 +122,7 @@ class HistoryViewModelTest {
     @Test
     fun search_matches_the_title_too() = runTest(mainDispatcherRule.testDispatcher) {
         store.sessionsFlow.value = listOf(session("s1", "勾股定理应用"), session("s2", "另一题"))
-        val vm = HistoryViewModel(store)
+        val vm = HistoryViewModel(store, sessionManager, overlay)
         collectSessions(vm)
         runCurrent()
 
@@ -120,7 +135,7 @@ class HistoryViewModelTest {
 
     @Test
     fun query_is_hoisted_and_follows_search() = runTest(mainDispatcherRule.testDispatcher) {
-        val vm = HistoryViewModel(store)
+        val vm = HistoryViewModel(store, sessionManager, overlay)
 
         assertThat(vm.query.value).isEmpty()
         vm.search("勾股")
@@ -132,7 +147,7 @@ class HistoryViewModelTest {
     @Test
     fun delete_removes_the_session_from_the_store() = runTest(mainDispatcherRule.testDispatcher) {
         store.sessionsFlow.value = listOf(session("s1", "答案：A"))
-        val vm = HistoryViewModel(store)
+        val vm = HistoryViewModel(store, sessionManager, overlay)
         collectSessions(vm)
         runCurrent()
 
@@ -146,7 +161,7 @@ class HistoryViewModelTest {
     @Test
     fun delete_does_not_clear_other_sessions() = runTest(mainDispatcherRule.testDispatcher) {
         store.sessionsFlow.value = listOf(session("s1", "答案：A"), session("s2", "另一题"))
-        val vm = HistoryViewModel(store)
+        val vm = HistoryViewModel(store, sessionManager, overlay)
         collectSessions(vm)
         runCurrent()
 
@@ -155,6 +170,40 @@ class HistoryViewModelTest {
 
         assertThat(vm.sessions.value.map { it.id }).containsExactly("s2")
     }
+
+    @Test
+    fun deleting_the_streaming_session_stops_it_and_dismisses_the_panel() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            store.sessionsFlow.value = listOf(session("s1", "答案：A"))
+            sessionState.value = SessionState.Streaming("s1", "正在", "")
+            val vm = HistoryViewModel(store, sessionManager, overlay)
+            collectSessions(vm)
+            runCurrent()
+
+            vm.delete("s1")
+            runCurrent()
+
+            verify { sessionManager.stop() }
+            verify { overlay.dismissPanel() }
+            assertThat(store.deleted).containsExactly("s1")
+        }
+
+    @Test
+    fun deleting_another_session_leaves_the_stream_alone() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            store.sessionsFlow.value = listOf(session("s1", "答案：A"), session("s2", "另一题"))
+            sessionState.value = SessionState.Streaming("s2", "正在", "")
+            val vm = HistoryViewModel(store, sessionManager, overlay)
+            collectSessions(vm)
+            runCurrent()
+
+            vm.delete("s1")
+            runCurrent()
+
+            verify(exactly = 0) { sessionManager.stop() }
+            verify(exactly = 0) { overlay.dismissPanel() }
+            assertThat(store.deleted).containsExactly("s1")
+        }
 
     private fun session(id: String, title: String) = SessionEntity(
         id = id,
@@ -233,6 +282,8 @@ class HistoryViewModelTest {
         ) = Unit
 
         override suspend fun updateSessionTitle(id: String, title: String) = Unit
+
+        override suspend fun markStreamingMessagesStopped(): Int = 0
 
         override suspend fun deleteSession(id: String) {
             deleted += id

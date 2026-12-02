@@ -137,6 +137,19 @@ class OverlayController @Inject constructor(
             context.packageName,
             overlayOpListener,
         )
+        // Process-scoped: stopping the service from the notification (or a projection revoke)
+        // must also end the model request and persist its partial answer, even when no Activity
+        // is alive to observe the holder.
+        scope.launch {
+            var wasRunning = captureSessionHolder.running.value
+            captureSessionHolder.running.collect { running ->
+                if (wasRunning && !running) {
+                    sessionManager.exitAll()
+                    removeAll()
+                }
+                wasRunning = running
+            }
+        }
     }
 
     private fun handleOverlayPermissionChanged() {
@@ -222,6 +235,12 @@ class OverlayController @Inject constructor(
     fun minimizePanel() = onMain {
         panel?.minimize()
     }
+
+    /**
+     * Closes the answer panel with its normal exit animation while keeping the pill (and the
+     * capture session) available. Used when the displayed session is stopped or deleted.
+     */
+    fun dismissPanel() = onMain { hidePanel() }
 
     /** Removes both windows and stops observing the session. */
     fun removeAll() = onMain {

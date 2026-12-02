@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.capture
 
+import android.graphics.Bitmap
 import android.media.projection.MediaProjection
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -32,16 +33,24 @@ class CaptureController @Inject constructor(
             frameWaiter.awaitFrames(AWAITED_FRAMES)
             delay(SETTLE_DELAY_MS)
 
-            val bitmap = withContext(ioDispatcher) { engine.capture(projection, width, height) }
-                ?: return CaptureResult.Failure("Screen capture returned no frame")
-
-            if (BlackFrameDetector.isBlack(bitmap)) {
-                bitmap.recycle()
-                CaptureResult.BlackFrame
-            } else {
-                val scaled = ImageScaler.downscale(bitmap, MAX_LONG_SIDE)
-                if (scaled !== bitmap) bitmap.recycle()
-                CaptureResult.Success(scaled)
+            // Reading a full-screen bitmap and scanning/downscaling it belongs on the IO thread:
+            // this work is part of the 300 ms capture budget and must not block main.
+            val outcome = withContext(ioDispatcher) {
+                val bitmap = engine.capture(projection, width, height)
+                    ?: return@withContext CaptureOutcome.NoFrame
+                if (BlackFrameDetector.isBlack(bitmap)) {
+                    bitmap.recycle()
+                    CaptureOutcome.BlackFrame
+                } else {
+                    val scaled = ImageScaler.downscale(bitmap, MAX_LONG_SIDE)
+                    if (scaled !== bitmap) bitmap.recycle()
+                    CaptureOutcome.Success(scaled)
+                }
+            }
+            when (outcome) {
+                CaptureOutcome.NoFrame -> CaptureResult.Failure("Screen capture returned no frame")
+                CaptureOutcome.BlackFrame -> CaptureResult.BlackFrame
+                is CaptureOutcome.Success -> CaptureResult.Success(outcome.bitmap)
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -50,6 +59,12 @@ class CaptureController @Inject constructor(
         } finally {
             blocker.restoreAfterCapture()
         }
+    }
+
+    private sealed interface CaptureOutcome {
+        data object NoFrame : CaptureOutcome
+        data object BlackFrame : CaptureOutcome
+        data class Success(val bitmap: Bitmap) : CaptureOutcome
     }
 
     private companion object {

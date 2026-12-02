@@ -24,6 +24,10 @@ interface MessageDao {
     @Query("UPDATE messages SET content = :content, reasoning = :reasoning, status = :status WHERE id = :id")
     suspend fun updateMessage(id: String, content: String, reasoning: String?, status: String)
 
+    /** Marks rows left `streaming` by a process death as interrupted (Spec §7.6). */
+    @Query("UPDATE messages SET status = 'stopped' WHERE status = 'streaming'")
+    suspend fun markStreamingMessagesStopped(): Int
+
     @Query("DELETE FROM messages")
     suspend fun deleteAllMessages()
 }

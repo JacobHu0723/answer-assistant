@@ -84,6 +84,9 @@ class SessionRepository(
         sessionDao.updateTitle(id, title, System.currentTimeMillis())
     }
 
+    override suspend fun markStreamingMessagesStopped(): Int =
+        messageDao.markStreamingMessagesStopped()
+
     override suspend fun deleteSession(id: String) {
         val session = sessionDao.getSession(id) ?: return
         sessionDao.deleteSession(id)

@@ -76,6 +76,35 @@ class SessionManagerTest {
     private suspend fun lastMessage(sessionId: String): MessageEntity = store.getMessages(sessionId).last()
 
     @Test
+    fun stale_streaming_rows_are_marked_stopped_on_startup() = runTest {
+        val session = store.createSession("history/x.webp", "screen", "model", "标题")
+        store.addMessage(session.id, "assistant", "中断前的部分", null, "model", "streaming")
+
+        newManager()
+        advanceUntilIdle()
+
+        val row = lastMessage(session.id)
+        assertThat(row.status).isEqualTo("stopped")
+        assertThat(row.content).isEqualTo("中断前的部分")
+        assertThat(store.reconcileCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun a_new_stream_waits_for_reconciliation_and_stays_streaming() = runTest {
+        val stale = store.createSession("history/old.webp", "screen", "model", "旧")
+        store.addMessage(stale.id, "assistant", "旧的部分", null, "model", "streaming")
+
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        assertThat(lastMessage(stale.id).status).isEqualTo("stopped")
+        val liveSession = store.sessions.values.single { it.id != stale.id }
+        assertThat(lastMessage(liveSession.id).status).isEqualTo("streaming")
+        assertThat(store.reconcileCalls).isEqualTo(1)
+    }
+
+    @Test
     fun new_capture_cancels_previous_and_marks_it_stopped() = runTest {
         val manager = newManager()
 
@@ -787,7 +816,7 @@ class SessionManagerTest {
     }
 
     @Test
-    fun regenerate_replaces_last_assistant_message_in_place() = runTest {
+    fun regenerate_keeps_the_old_answer_until_the_new_one_arrives() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
         advanceUntilIdle()
@@ -800,10 +829,12 @@ class SessionManagerTest {
         assertThat(manager.regenerate(sessionId)).isTrue()
         advanceUntilIdle()
 
+        // The replacement is commit-on-content: no event has arrived yet, so the previous answer
+        // must still be intact in the database (C1).
         val started = store.getMessages(sessionId)
         assertThat(started.map { it.role }).containsExactly("user", "assistant").inOrder()
-        assertThat(started.last().status).isEqualTo("streaming")
-        assertThat(started.last().content).isEmpty()
+        assertThat(started.last().status).isEqualTo("done")
+        assertThat(started.last().content).isEqualTo("旧答案")
         assertThat(aiClient.lastMessages.none { it.content == "旧答案" }).isTrue()
 
         aiClient.send(ChatStreamEvent.Content("新答案"))
@@ -815,6 +846,71 @@ class SessionManagerTest {
         assertThat(finished.last().content).isEqualTo("新答案")
         assertThat(finished.last().status).isEqualTo("done")
         assertThat(aiClient.streamCalls).isEqualTo(2)
+    }
+
+    @Test
+    fun regenerate_failure_before_the_first_chunk_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.AUTH, "HTTP 401"))
+        advanceUntilIdle()
+
+        assertThat(manager.state.value).isInstanceOf(SessionState.Error::class.java)
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
+    fun regenerate_stopped_before_the_first_chunk_keeps_the_old_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        manager.stop()
+        advanceUntilIdle()
+
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("旧答案")
+        assertThat(row.status).isEqualTo("done")
+    }
+
+    @Test
+    fun regenerate_partial_then_failure_commits_the_partial_replacement() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("旧答案"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        val sessionId = store.sessions.values.single().id
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.regenerate(sessionId)).isTrue()
+        advanceUntilIdle()
+        aiClient.send(ChatStreamEvent.Content("新"))
+        aiClient.send(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "断开"))
+        advanceUntilIdle()
+
+        val row = lastMessage(sessionId)
+        assertThat(row.content).isEqualTo("新")
+        assertThat(row.status).isEqualTo("error")
     }
 
     @Test
@@ -962,6 +1058,20 @@ class SessionManagerTest {
 
         override suspend fun updateSessionTitle(id: String, title: String) {
             sessions[id]?.let { sessions[id] = it.copy(title = title) }
+        }
+
+        var reconcileCalls = 0
+
+        override suspend fun markStreamingMessagesStopped(): Int {
+            reconcileCalls++
+            var changed = 0
+            for (index in messages.indices) {
+                if (messages[index].status == "streaming") {
+                    messages[index] = messages[index].copy(status = "stopped")
+                    changed++
+                }
+            }
+            return changed
         }
 
         override suspend fun deleteSession(id: String) {

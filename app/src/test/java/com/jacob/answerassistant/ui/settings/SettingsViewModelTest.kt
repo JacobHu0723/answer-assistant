@@ -13,9 +13,14 @@ import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
+import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.SessionState
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -76,6 +81,13 @@ class SettingsViewModelTest {
     private val imageStore: ImageStore = mockk<ImageStore>(relaxed = true).also { store ->
         coEvery { store.totalBytes() } answers { screenshotBytes }
     }
+    private val sessionManager = mockk<SessionManager>(relaxed = true)
+    private val overlay = mockk<OverlayController>(relaxed = true)
+    private val sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
+
+    init {
+        every { sessionManager.state } returns sessionState
+    }
 
     private fun session(id: String) = SessionEntity(
         id = id,
@@ -124,6 +136,8 @@ class SettingsViewModelTest {
             aiClient = client,
             sessionStore = sessionStore,
             imageStore = imageStore,
+            sessionManager = sessionManager,
+            overlayController = overlay,
             ioDispatcher = mainDispatcherRule.dispatcher,
         )
 
@@ -442,6 +456,21 @@ class SettingsViewModelTest {
 
         assertThat(vm.isClearingHistory.value).isFalse()
         assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0))
+    }
+
+    @Test
+    fun clear_all_history_stops_an_active_stream_and_dismisses_the_panel_first() = runTest {
+        sessions.value = listOf(session("a"))
+        sessionState.value = SessionState.Streaming("a", "正在作答", "")
+
+        val vm = newViewModel()
+        vm.clearAllHistory()
+        advanceUntilIdle()
+
+        verify { sessionManager.exitAll() }
+        verify { overlay.dismissPanel() }
+        coVerify { sessionStore.clearAll() }
+        assertThat(vm.clearHistoryFailed.value).isFalse()
     }
 
     @Test
