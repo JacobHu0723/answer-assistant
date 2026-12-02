@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,8 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionTarget
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +53,10 @@ class SettingsScreenTest {
         isClearingHistory: Boolean = false,
         clearHistoryFailed: Boolean = false,
         onClearAllHistory: () -> Unit = {},
+        permissionStatus: PermissionStatus = PermissionStatus(false, false, false),
+        onRefreshPermissions: () -> Unit = {},
+        onOpenPermission: (PermissionTarget) -> Unit = {},
+        appVersion: String = "0.1.0",
     ) {
         composeRule.setContent {
             AnswerTheme {
@@ -70,6 +77,10 @@ class SettingsScreenTest {
                     isClearingHistory = isClearingHistory,
                     clearHistoryFailed = clearHistoryFailed,
                     onClearAllHistory = onClearAllHistory,
+                    permissionStatus = permissionStatus,
+                    onRefreshPermissions = onRefreshPermissions,
+                    onOpenPermission = onOpenPermission,
+                    appVersion = appVersion,
                 )
             }
         }
@@ -321,5 +332,63 @@ class SettingsScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_failed))
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun permission_rows_show_the_status_and_open_the_matching_page() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val opened = mutableListOf<PermissionTarget>()
+        setSettingsContent(
+            permissionStatus = PermissionStatus(
+                overlayGranted = true,
+                notificationsEnabled = false,
+                batteryOptimizationIgnored = true,
+            ),
+            onOpenPermission = { opened += it },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_STATUS_TAG)
+            .performScrollTo()
+            .assertTextEquals(context.getString(R.string.settings_permission_granted))
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_NOTIFICATIONS_STATUS_TAG)
+            .performScrollTo()
+            .assertTextEquals(context.getString(R.string.settings_permission_notifications_off))
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_BATTERY_STATUS_TAG)
+            .performScrollTo()
+            .assertTextEquals(context.getString(R.string.settings_permission_battery_allowed))
+
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_NOTIFICATIONS_TAG)
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithTag(SETTINGS_PERMISSION_BATTERY_TAG).performScrollTo().performClick()
+
+        assertEquals(
+            listOf(
+                PermissionTarget.OVERLAY,
+                PermissionTarget.NOTIFICATIONS,
+                PermissionTarget.BATTERY,
+            ),
+            opened,
+        )
+    }
+
+    @Test
+    fun about_shows_the_version_and_opens_a_local_licenses_dialog() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent(appVersion = "9.9.9")
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_about_version, "9.9.9"))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_ABOUT_LICENSES_TAG).performScrollTo().performClick()
+
+        composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_about_licenses_title))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_CLOSE_TAG).performClick()
+
+        composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_TAG).assertDoesNotExist()
     }
 }

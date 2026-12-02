@@ -29,6 +29,8 @@ android {
 
     buildFeatures {
         compose = true
+        // 关于 shows versionName from BuildConfig.
+        buildConfig = true
     }
 
     testOptions {

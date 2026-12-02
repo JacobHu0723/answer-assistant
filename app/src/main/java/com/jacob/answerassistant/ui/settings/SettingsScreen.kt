@@ -13,10 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,10 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.jacob.answerassistant.BuildConfig
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.ui.ReportTabBarScrolling
 
 /** Test tags used by [SettingsScreen]; the settings screen is stateless so tests need no Hilt. */
@@ -50,6 +57,17 @@ const val SETTINGS_CLEAR_ALL_CANCEL_TAG = "settings_clear_all_cancel"
 const val SETTINGS_CLEAR_HISTORY_TAG = "settings_clear_history"
 const val SETTINGS_CLEAR_HISTORY_CONFIRM_TAG = "settings_clear_history_confirm"
 const val SETTINGS_CLEAR_HISTORY_CANCEL_TAG = "settings_clear_history_cancel"
+const val SETTINGS_PERMISSION_OVERLAY_TAG = "settings_permission_overlay"
+const val SETTINGS_PERMISSION_OVERLAY_STATUS_TAG = "settings_permission_overlay_status"
+const val SETTINGS_PERMISSION_NOTIFICATIONS_TAG = "settings_permission_notifications"
+const val SETTINGS_PERMISSION_NOTIFICATIONS_STATUS_TAG =
+    "settings_permission_notifications_status"
+const val SETTINGS_PERMISSION_BATTERY_TAG = "settings_permission_battery"
+const val SETTINGS_PERMISSION_BATTERY_STATUS_TAG = "settings_permission_battery_status"
+const val SETTINGS_ABOUT_TAG = "settings_about"
+const val SETTINGS_ABOUT_LICENSES_TAG = "settings_about_licenses"
+const val SETTINGS_ABOUT_DIALOG_TAG = "settings_about_dialog"
+const val SETTINGS_ABOUT_DIALOG_CLOSE_TAG = "settings_about_dialog_close"
 
 private const val KEY_HINT_MASK = "••••"
 private const val KEY_HINT_SUFFIX_LENGTH = 4
@@ -107,10 +125,17 @@ fun SettingsScreen(
     isClearingHistory: Boolean = false,
     clearHistoryFailed: Boolean = false,
     onClearAllHistory: () -> Unit = {},
+    permissionStatus: PermissionStatus = PermissionStatus(false, false, false),
+    onRefreshPermissions: () -> Unit = {},
+    onOpenPermission: (PermissionTarget) -> Unit = {},
+    appVersion: String = BuildConfig.VERSION_NAME,
     modifier: Modifier = Modifier,
 ) {
     // The connection result belongs to the provider whose test was started last.
     var lastTestedProvider by remember { mutableStateOf<String?>(null) }
+
+    // Returning from a system permission page must show the new grant without a restart (I10).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
 
     // Hoisted so the tab bar can follow scrolling (R68).
     val scrollState = rememberScrollState()
@@ -178,8 +203,17 @@ fun SettingsScreen(
             onClearAllHistory = onClearAllHistory,
         )
 
+        SectionHeader(
+            Icons.Filled.VerifiedUser,
+            stringResource(R.string.settings_section_permissions),
+        )
+        PermissionCheckRows(status = permissionStatus, onOpenPermission = onOpenPermission)
+
         SectionHeader(Icons.Filled.Security, stringResource(R.string.settings_section_privacy))
         PrivacyNotice()
+
+        SectionHeader(Icons.Filled.Info, stringResource(R.string.settings_section_about))
+        AboutRows(appVersion = appVersion)
 
         Spacer(Modifier.height(24.dp))
     }

@@ -3,6 +3,7 @@ package com.jacob.answerassistant.overlay
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -47,6 +48,9 @@ class ControlPillWindow(
     private var hiddenConfirmed = false
     private var positioned = false
     private val locationOnScreen = IntArray(2)
+
+    /** Screen the current position was computed for, used to keep the same edge on rotation. */
+    private var lastScreen: Point? = null
 
     @Volatile
     private var presses = 0
@@ -125,6 +129,7 @@ class ControlPillWindow(
         attached = true
         hidden = false
         hiddenConfirmed = false
+        lastScreen = screen
 
         windowView.post {
             if (!positioned) {
@@ -159,6 +164,7 @@ class ControlPillWindow(
         hidden = false
         hiddenConfirmed = false
         positioned = false
+        lastScreen = null
     }
 
     /**
@@ -200,6 +206,36 @@ class ControlPillWindow(
         val confirmed = runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
         hiddenConfirmed = confirmed
         return confirmed
+    }
+
+    /**
+     * Re-snaps the pill to the nearest edge of a new screen after a configuration change
+     * (Spec §14, I6). Geometry only; a pill hidden for capture stays hidden.
+     */
+    fun reanchor() {
+        if (!attached) return
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val screen = screenSize(context)
+        if (screen.x <= 0 || screen.y <= 0) return
+        val width = view.width.takeIf { it > 0 } ?: context.dp(PILL_WIDTH_DP)
+        val height = view.height.takeIf { it > 0 } ?: context.dp(PILL_HEIGHT_DP)
+        val rect = OverlayGeometry.reanchoredPill(
+            x = layoutParams.x,
+            y = layoutParams.y,
+            previousScreenW = lastScreen?.x ?: screen.x,
+            screenW = screen.x,
+            screenH = screen.y,
+            viewW = width,
+            viewH = height,
+            margin = context.dp(MARGIN_DP),
+        )
+        snapAnimator?.cancel()
+        snapAnimator = null
+        layoutParams.x = rect.x
+        layoutParams.y = rect.y
+        lastScreen = screen
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
     private fun moveBy(dx: Float, dy: Float) {

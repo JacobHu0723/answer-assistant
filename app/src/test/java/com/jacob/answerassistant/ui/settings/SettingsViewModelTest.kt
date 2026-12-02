@@ -14,6 +14,9 @@ import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionStatusProvider
+import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
 import io.mockk.coEvery
@@ -83,6 +86,7 @@ class SettingsViewModelTest {
     }
     private val sessionManager = mockk<SessionManager>(relaxed = true)
     private val overlay = mockk<OverlayController>(relaxed = true)
+    private val permissionProvider = FakePermissionStatusProvider()
     private val sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
 
     init {
@@ -129,6 +133,7 @@ class SettingsViewModelTest {
     private fun newViewModel(
         client: AiClient = FakeAiClient(),
         imageStore: ImageStore = this.imageStore,
+        permissionProvider: FakePermissionStatusProvider = this.permissionProvider,
     ): SettingsViewModel =
         SettingsViewModel(
             keyStore = keyStore,
@@ -138,6 +143,7 @@ class SettingsViewModelTest {
             imageStore = imageStore,
             sessionManager = sessionManager,
             overlayController = overlay,
+            permissionStatusProvider = permissionProvider,
             ioDispatcher = mainDispatcherRule.dispatcher,
         )
 
@@ -419,6 +425,53 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun permission_status_loads_granted_partial_and_none_from_the_provider() = runTest {
+        permissionProvider.current = PermissionStatus(
+            overlayGranted = true,
+            notificationsEnabled = true,
+            batteryOptimizationIgnored = true,
+        )
+        val vm = newViewModel()
+        assertThat(vm.permissionStatus.value)
+            .isEqualTo(PermissionStatus(true, true, true))
+
+        permissionProvider.current = PermissionStatus(
+            overlayGranted = true,
+            notificationsEnabled = false,
+            batteryOptimizationIgnored = false,
+        )
+        vm.refreshPermissions()
+        assertThat(vm.permissionStatus.value)
+            .isEqualTo(PermissionStatus(true, false, false))
+
+        permissionProvider.current = PermissionStatus(
+            overlayGranted = false,
+            notificationsEnabled = false,
+            batteryOptimizationIgnored = false,
+        )
+        vm.refreshPermissions()
+        assertThat(vm.permissionStatus.value)
+            .isEqualTo(PermissionStatus(false, false, false))
+    }
+
+    @Test
+    fun permission_rows_open_the_matching_system_page() = runTest {
+        val vm = newViewModel()
+
+        vm.openPermissionSettings(PermissionTarget.OVERLAY)
+        vm.openPermissionSettings(PermissionTarget.NOTIFICATIONS)
+        vm.openPermissionSettings(PermissionTarget.BATTERY)
+
+        assertThat(permissionProvider.opened)
+            .containsExactly(
+                PermissionTarget.OVERLAY,
+                PermissionTarget.NOTIFICATIONS,
+                PermissionTarget.BATTERY,
+            )
+            .inOrder()
+    }
+
+    @Test
     fun history_usage_reflects_session_count_and_screenshot_bytes() = runTest {
         sessions.value = listOf(session("a"), session("b"))
         screenshotBytes = 2_400_000L
@@ -535,6 +588,18 @@ class SettingsViewModelTest {
 
         assertThat(vm.clearHistoryFailed.value).isFalse()
         assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0L))
+    }
+
+    private class FakePermissionStatusProvider(
+        var current: PermissionStatus = PermissionStatus(false, false, false),
+    ) : PermissionStatusProvider {
+        val opened = mutableListOf<PermissionTarget>()
+
+        override fun status(): PermissionStatus = current
+
+        override fun openSettings(target: PermissionTarget) {
+            opened += target
+        }
     }
 
     private class FakeApiKeyStore : ApiKeyStore {

@@ -17,6 +17,9 @@ import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import com.jacob.answerassistant.di.IoDispatcher
 import com.jacob.answerassistant.overlay.OverlayController
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionStatusProvider
+import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -64,6 +67,7 @@ class SettingsViewModel @Inject constructor(
     private val imageStore: ImageStore,
     private val sessionManager: SessionManager,
     private val overlayController: OverlayController,
+    private val permissionStatusProvider: PermissionStatusProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -103,6 +107,10 @@ class SettingsViewModel @Inject constructor(
 
     /** True when the last clear attempt failed; reset by the next attempt. */
     val clearHistoryFailed: StateFlow<Boolean> = _clearHistoryFailed.asStateFlow()
+
+    /** Latest system permission snapshot; refreshed when the settings screen resumes (I10). */
+    private val _permissionStatus = MutableStateFlow(permissionStatusProvider.status())
+    val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
 
     /** Bumped after a successful clear so the usage re-measures even when the rows were gone. */
     private val usageRefresh = MutableStateFlow(0L)
@@ -251,6 +259,16 @@ class SettingsViewModel @Inject constructor(
 
     fun setTheme(followSystem: Boolean, dark: Boolean) {
         viewModelScope.launch { settingsStore.setTheme(followSystem, dark) }
+    }
+
+    /** Re-reads the system grants when the settings screen returns to the foreground (I10). */
+    fun refreshPermissions() {
+        _permissionStatus.value = permissionStatusProvider.status()
+    }
+
+    /** Opens the system page for [target]; the row works even when already granted. */
+    fun openPermissionSettings(target: PermissionTarget) {
+        permissionStatusProvider.openSettings(target)
     }
 
     private fun configFor(providerId: String): ProviderConfig? {

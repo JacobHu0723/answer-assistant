@@ -90,17 +90,25 @@ class OverlayController @Inject constructor(
     private var followSystemTheme: Boolean = false
 
     /**
-     * App-scoped configuration observer: a system light/dark switch must re-theme an open panel
-     * even though no settings write happens. Registered on the application context for the
-     * lifetime of this singleton, so it cannot leak an activity.
+     * App-scoped configuration observer. It re-themes an open panel when the system light/dark
+     * choice follows the system, and re-anchors both windows on every configuration change while
+     * capture is alive so rotation cannot leave the panel off-screen or the pill unsnapped
+     * (Spec §14, I6). The stream is never restarted.
      */
     private val configurationCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
-            if (!followSystemTheme) return
-            val systemDark = isSystemDark(newConfig)
-            if (systemDark == darkTheme) return
-            darkTheme = systemDark
-            mainHandler.post { renderPanel() }
+            if (followSystemTheme) {
+                val systemDark = isSystemDark(newConfig)
+                if (systemDark != darkTheme) {
+                    darkTheme = systemDark
+                    mainHandler.post { renderPanel() }
+                }
+            }
+            if (!captureSessionHolder.running.value) return
+            mainHandler.post {
+                pill?.reanchor()
+                panel?.reanchor()
+            }
         }
 
         override fun onLowMemory() = Unit

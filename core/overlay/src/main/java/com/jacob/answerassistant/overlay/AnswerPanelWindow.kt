@@ -3,6 +3,7 @@ package com.jacob.answerassistant.overlay
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.view.Gravity
 import android.view.View
 import android.view.ViewPropertyAnimator
@@ -109,6 +110,12 @@ class AnswerPanelWindow(
     private var lastPanelY = 0
     private val locationOnScreen = IntArray(2)
 
+    /** Screen the current layout was computed for, used to preserve the bottom inset on rotation. */
+    private var lastScreen: Point? = null
+
+    /** Edge the panel was minimized to, so rotation keeps the handle on the same side. */
+    private var minimizedOnLeft = false
+
     /** Window content origin in screen pixels, including any system-bar inset. */
     private fun contentOrigin(): Offset {
         val view = root ?: return Offset.Zero
@@ -116,9 +123,16 @@ class AnswerPanelWindow(
         return Offset(locationOnScreen[0].toFloat(), locationOnScreen[1].toFloat())
     }
 
-    private val panelWidth: Int get() = screenSize(context).x - context.dp(PANEL_HORIZONTAL_MARGIN_DP)
+    private val panelWidth: Int
+        get() = OverlayGeometry.panelWidth(
+            screenW = screenSize(context).x,
+            horizontalMargin = context.dp(PANEL_HORIZONTAL_MARGIN_DP),
+        )
     private val panelHeight: Int
-        get() = (screenSize(context).y * PANEL_HEIGHT_FRACTION).roundToInt()
+        get() = OverlayGeometry.panelHeight(
+            screenH = screenSize(context).y,
+            fraction = PANEL_HEIGHT_FRACTION,
+        )
 
     fun show(initial: PanelUiState = PanelUiState()) {
         // Reopening during the exit animation must win: cancel the exit, restore the view and
@@ -131,6 +145,7 @@ class AnswerPanelWindow(
         }
         panelState.value = initial.copy(flashToken = flashTokens.token)
         val screen = screenSize(context)
+        lastScreen = screen
         val width = panelWidth
         val height = panelHeight
         lastPanelY = screen.y - height - context.dp(PANEL_BOTTOM_MARGIN_DP)
@@ -253,6 +268,7 @@ class AnswerPanelWindow(
         lastPanelY = layoutParams.y
         val handleSize = context.dp(HANDLE_SIZE_DP)
         val onLeftHalf = layoutParams.x + layoutParams.width / 2 < screen.x / 2
+        minimizedOnLeft = onLeftHalf
         deactivateInputFocus()
         layoutParams.width = handleSize
         layoutParams.height = handleSize
@@ -271,11 +287,54 @@ class AnswerPanelWindow(
         val layoutParams = params ?: return
         val view = root ?: return
         val screen = screenSize(context)
+        lastScreen = screen
         val height = panelHeight
         layoutParams.width = panelWidth
         layoutParams.height = height
         layoutParams.x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
         layoutParams.y = lastPanelY.coerceIn(0, (screen.y - height).coerceAtLeast(0))
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+    }
+
+    /**
+     * Re-anchors the panel or its handle after a configuration change (Spec §14, I6). Geometry
+     * only: the window, its composition and the running stream are left untouched, and a window
+     * hidden for capture stays hidden.
+     */
+    fun reanchor() {
+        if (!attached || dismissing) return
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val screen = screenSize(context)
+        if (screen.x <= 0 || screen.y <= 0) return
+        val previous = lastScreen ?: screen
+
+        val rect = if (minimizedState.value) {
+            OverlayGeometry.minimizedHandle(
+                onLeftEdge = minimizedOnLeft,
+                lastPanelY = lastPanelY,
+                screenW = screen.x,
+                screenH = screen.y,
+                handleSize = context.dp(HANDLE_SIZE_DP),
+                edgeInset = context.dp(EDGE_INSET_DP),
+            )
+        } else {
+            OverlayGeometry.reanchoredPanel(
+                x = layoutParams.x,
+                y = layoutParams.y,
+                previousHeight = layoutParams.height,
+                previousScreenH = previous.y,
+                screenW = screen.x,
+                screenH = screen.y,
+                horizontalMargin = context.dp(PANEL_HORIZONTAL_MARGIN_DP),
+                fraction = PANEL_HEIGHT_FRACTION,
+            ).also { lastPanelY = it.y }
+        }
+        layoutParams.x = rect.x
+        layoutParams.y = rect.y
+        layoutParams.width = rect.width
+        layoutParams.height = rect.height
+        lastScreen = screen
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
