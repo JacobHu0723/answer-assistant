@@ -347,6 +347,28 @@ class OpenAiCompatibleClientTest {
 
     // ----- helpers -----
 
+    @Test
+    fun a_redirect_is_reported_and_the_request_is_not_replayed() = runBlocking {
+        val production = OpenAiCompatibleClient(
+            com.jacob.answerassistant.ai.di.AiModule.createHttpClient(),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(307)
+                .addHeader("Location", server.url("/moved")),
+        )
+        // Present but must never be requested: following the redirect would replay the image POST.
+        server.enqueue(sseResponse(DONE))
+
+        val events = production
+            .stream(deepSeekAt(server), "sk-x", question, quickMode = false)
+            .toList()
+
+        assertEquals(1, server.requestCount)
+        assertEquals(1, events.size)
+        assertTrue(events.single() is ChatStreamEvent.Failure)
+    }
+
     private fun deepSeekAt(server: MockWebServer): ProviderConfig =
         ProviderPresets.deepSeek.copy(baseUrl = server.url("/").toString().trimEnd('/'))
 

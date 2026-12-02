@@ -22,7 +22,12 @@ class CaptureController @Inject constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
     suspend fun capture(projection: MediaProjection, width: Int, height: Int): CaptureResult {
-        blocker.hideForCapture()
+        // A screenshot must never contain the pill or panel. If the overlay cannot be confirmed
+        // hidden, restore it and fail instead of capturing a screen that may show our own UI.
+        if (!blocker.hideForCapture()) {
+            blocker.restoreAfterCapture()
+            return CaptureResult.Failure("Overlay hide failed")
+        }
         return try {
             frameWaiter.awaitFrames(AWAITED_FRAMES)
             delay(SETTLE_DELAY_MS)

@@ -37,6 +37,14 @@ class ControlPillWindow(
 
     private var attached = false
     private var hidden = false
+
+    /**
+     * True once the framework confirmed the last hide. Tracked separately from [hidden] because
+     * mutating the view is not enough: `updateViewLayout` can fail and leave the pill on screen.
+     * Reset on restore, removal and re-show, so a stale confirmation can never hide a capture
+     * failure.
+     */
+    private var hiddenConfirmed = false
     private var positioned = false
     private val locationOnScreen = IntArray(2)
 
@@ -53,9 +61,12 @@ class ControlPillWindow(
     /**
      * Adds the pill window. [initialX]/[initialY] preserve a dragged position when the window
      * is re-added to keep it above the answer panel (same-type overlay windows stack by add order).
+     *
+     * Returns false when the window manager refuses the add (for example, the overlay permission
+     * was revoked), so the caller can stop capture instead of leaving an unusable session.
      */
-    fun show(initialX: Int? = null, initialY: Int? = null) {
-        if (attached) return
+    fun show(initialX: Int? = null, initialY: Int? = null): Boolean {
+        if (attached) return true
         val screen = screenSize(context)
         val margin = context.dp(MARGIN_DP)
         val estimatedWidth = context.dp(PILL_WIDTH_DP)
@@ -106,13 +117,14 @@ class ControlPillWindow(
         val added = runCatching { windowManager.addView(windowView, layoutParams) }.isSuccess
         if (!added) {
             owner.destroy()
-            return
+            return false
         }
         root = windowView
         params = layoutParams
         lifecycleOwner = owner
         attached = true
         hidden = false
+        hiddenConfirmed = false
 
         windowView.post {
             if (!positioned) {
@@ -128,6 +140,7 @@ class ControlPillWindow(
                 }
             }
         }
+        return true
     }
 
     /** Removes the window and disposes its composition. */
@@ -144,26 +157,49 @@ class ControlPillWindow(
         params = null
         attached = false
         hidden = false
+        hiddenConfirmed = false
         positioned = false
     }
 
     /**
      * Hides the window for a screenshot (INVISIBLE + not touchable) or restores it exactly (R32).
+     *
+     * Returns true only when the window is confirmed hidden: it was already hidden after a
+     * confirmed hide, it is not attached, or `updateViewLayout` succeeded. A failed layout update
+     * returns false so the caller can refuse to capture a screen that may still show the pill.
      */
-    fun setHidden(hidden: Boolean) {
-        if (this.hidden == hidden) return
-        this.hidden = hidden
-        val view = root ?: return
-        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        val layoutParams = params ?: return
-        layoutParams.flags = if (hidden) {
-            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        } else {
-            layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+    fun setHidden(hidden: Boolean): Boolean {
+        if (this.hidden == hidden) return hiddenConfirmed
+        if (!hidden) {
+            // Restoring always invalidates the confirmation.
+            this.hidden = false
+            hiddenConfirmed = false
+            val view = root
+            if (view == null || !attached) return true
+            view.visibility = View.VISIBLE
+            val layoutParams = params ?: return false
+            layoutParams.flags =
+                layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            return runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
         }
-        if (attached) {
-            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+
+        this.hidden = true
+        val view = root
+        if (view == null || !attached) {
+            // Nothing is on screen, so the window is trivially hidden.
+            hiddenConfirmed = true
+            return true
         }
+        view.visibility = View.INVISIBLE
+        val layoutParams = params
+        if (layoutParams == null) {
+            hiddenConfirmed = false
+            return false
+        }
+        layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val confirmed = runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
+        hiddenConfirmed = confirmed
+        return confirmed
     }
 
     private fun moveBy(dx: Float, dy: Float) {

@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.overlay
 
+import android.app.AppOpsManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks
@@ -7,8 +8,11 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.capture.CaptureBlocker
+import com.jacob.answerassistant.capture.CaptureService
+import com.jacob.answerassistant.capture.CaptureSessionHolder
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.session.SessionManager
@@ -20,6 +24,9 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -38,6 +45,7 @@ class OverlayController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sessionManager: SessionManager,
     private val settingsSource: SettingsSource,
+    private val captureSessionHolder: CaptureSessionHolder,
     @ApplicationScope private val scope: CoroutineScope,
 ) : CaptureBlocker {
 
@@ -98,11 +106,56 @@ class OverlayController @Inject constructor(
         override fun onLowMemory() = Unit
     }
 
-    init {
-        context.registerComponentCallbacks(configurationCallbacks)
+    private var hiddenForCapture = false
+
+    /** Confirmation carried across repeated hides; cleared whenever a window is restored. */
+    private var hideConfirmed = false
+
+    private val _overlayPermissionLost = MutableStateFlow(false)
+
+    /**
+     * True after the user revokes "display over other apps" during a capture session. The launch
+     * screen consumes this to explain why capturing stopped and to ask for re-authorization.
+     */
+    val overlayPermissionLost: StateFlow<Boolean> = _overlayPermissionLost.asStateFlow()
+
+    /**
+     * App-scoped watcher for the overlay app-op. Without it a mid-session revocation leaves the
+     * projection and foreground service running with no usable pill (Spec §14).
+     */
+    private val overlayOpListener = object : AppOpsManager.OnOpChangedListener {
+        override fun onOpChanged(op: String?, packageName: String?) {
+            if (op != AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW) return
+            mainHandler.post { handleOverlayPermissionChanged() }
+        }
     }
 
-    private var hiddenForCapture = false
+    init {
+        context.registerComponentCallbacks(configurationCallbacks)
+        context.getSystemService(AppOpsManager::class.java)?.startWatchingMode(
+            AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+            context.packageName,
+            overlayOpListener,
+        )
+    }
+
+    private fun handleOverlayPermissionChanged() {
+        val allowed = Settings.canDrawOverlays(context)
+        if (allowed) {
+            _overlayPermissionLost.value = false
+            return
+        }
+        if (!shouldStopCaptureForOverlayLoss(allowed, captureSessionHolder.running.value)) return
+        _overlayPermissionLost.value = true
+        sessionManager.exitAll()
+        CaptureService.stop(context)
+        removeAll()
+    }
+
+    /** Called by the launch screen once it has told the user to re-authorize. */
+    fun acknowledgeOverlayPermissionLost() {
+        _overlayPermissionLost.value = false
+    }
 
     /** Wires the overlay actions; called once by Task 10 after permission is granted. */
     fun setActions(onCapture: () -> Unit, onExit: () -> Unit, onOpenSettings: () -> Unit) {
@@ -113,8 +166,16 @@ class OverlayController @Inject constructor(
     fun showControlPill() = onMain {
         if (pill != null) return@onMain
         val window = createPill()
+        if (!window.show()) {
+            // A refused add normally means the overlay permission was revoked between the check
+            // and the service start. Never leave capture running with no usable control.
+            if (!Settings.canDrawOverlays(context)) _overlayPermissionLost.value = true
+            sessionManager.exitAll()
+            CaptureService.stop(context)
+            removeAll()
+            return@onMain
+        }
         pill = window
-        window.show()
         if (hiddenForCapture) window.setHidden(true)
     }
 
@@ -173,21 +234,24 @@ class OverlayController @Inject constructor(
         panel?.remove()
         panel = null
         hiddenForCapture = false
+        hideConfirmed = false
         lastAnswer = null
         localError = null
         sessionState = SessionState.Idle
     }
 
-    /** Hides both windows while a screenshot is taken. Idempotent and never throws (R32). */
-    override suspend fun hideForCapture() {
+    /**
+     * Hides both windows while a screenshot is taken. Returns true only when every present window
+     * confirmed the hide; a caller must not capture on false (R32). Idempotent and never throws.
+     */
+    override suspend fun hideForCapture(): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            hideWindows()
-            return
+            return hideWindows()
         }
-        suspendCancellableCoroutine { continuation ->
+        return suspendCancellableCoroutine { continuation ->
             mainHandler.post {
-                runCatching { hideWindows() }
-                if (continuation.isActive) continuation.resume(Unit)
+                val hidden = runCatching { hideWindows() }.getOrDefault(false)
+                if (continuation.isActive) continuation.resume(hidden)
             }
         }
     }
@@ -197,6 +261,7 @@ class OverlayController @Inject constructor(
         runCatching {
             if (!hiddenForCapture) return@onMain
             hiddenForCapture = false
+            hideConfirmed = false
             pill?.setHidden(false)
             panel?.setHidden(false)
         }
@@ -226,11 +291,14 @@ class OverlayController @Inject constructor(
         if (hiddenForCapture) replacement.setHidden(true)
     }
 
-    private fun hideWindows() {
-        if (hiddenForCapture) return
+    private fun hideWindows(): Boolean {
         hiddenForCapture = true
-        pill?.setHidden(true)
-        panel?.setHidden(true)
+        // Re-verify on every capture: a repeated hide returns the earlier confirmation, and a
+        // window added while hidden updates it. One unconfirmed window makes the whole hide fail.
+        val pillHidden = pill?.setHidden(true) ?: true
+        val panelHidden = panel?.setHidden(true) ?: true
+        hideConfirmed = pillHidden && panelHidden
+        return hideConfirmed
     }
 
     private fun startObservers() {
@@ -381,6 +449,15 @@ class OverlayController @Inject constructor(
  */
 internal fun resolvePanelDarkTheme(settings: AppSettings, systemDark: Boolean): Boolean =
     if (settings.followSystemTheme) systemDark else settings.darkTheme
+
+/**
+ * A lost overlay permission only has to stop a capture that is actually running. Kept pure so the
+ * app-op callback's decision is unit-tested without a device.
+ */
+internal fun shouldStopCaptureForOverlayLoss(
+    canDrawOverlays: Boolean,
+    capturing: Boolean,
+): Boolean = !canDrawOverlays && capturing
 
 /**
  * Session a panel follow-up must target: the session whose answer the panel is showing. The

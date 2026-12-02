@@ -5,6 +5,10 @@ package com.jacob.answerassistant.capture
  * (Task 9).
  */
 interface CaptureBlocker {
-    suspend fun hideForCapture()
+    /**
+     * Hides the app-owned floating UI for a screenshot. Returns true only when every visible
+     * window confirmed it is hidden; a screenshot must not be taken on false.
+     */
+    suspend fun hideForCapture(): Boolean
     fun restoreAfterCapture()
 }

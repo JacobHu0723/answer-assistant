@@ -99,6 +99,12 @@ class AnswerPanelWindow(
 
     private var attached = false
     private var hidden = false
+
+    /**
+     * True once the framework confirmed the last hide. `updateViewLayout` can fail and leave the
+     * panel on screen, so a capture must not treat the local INVISIBLE write as proof (R32).
+     */
+    private var hiddenConfirmed = false
     private var inputFocusable = false
     private var lastPanelY = 0
     private val locationOnScreen = IntArray(2)
@@ -213,6 +219,7 @@ class AnswerPanelWindow(
         lifecycleOwner = owner
         attached = true
         hidden = false
+        hiddenConfirmed = false
         minimizedState.value = false
         playEntrance(windowView)
     }
@@ -332,6 +339,7 @@ class AnswerPanelWindow(
         params = null
         attached = false
         hidden = false
+        hiddenConfirmed = false
         inputFocusable = false
         minimizedState.value = false
     }
@@ -390,21 +398,42 @@ class AnswerPanelWindow(
         exitAnimator = null
     }
 
-    /** Hides the panel (or handle) for a screenshot, or restores it exactly (R32). */
-    fun setHidden(hidden: Boolean) {
-        if (this.hidden == hidden) return
-        this.hidden = hidden
-        val view = root ?: return
-        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        val layoutParams = params ?: return
-        layoutParams.flags = if (hidden) {
-            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        } else {
-            layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+    /**
+     * Hides the panel (or handle) for a screenshot, or restores it exactly (R32).
+     *
+     * Returns true only when the window is confirmed hidden: it was already hidden after a
+     * confirmed hide, it is not attached, or `updateViewLayout` succeeded.
+     */
+    fun setHidden(hidden: Boolean): Boolean {
+        if (this.hidden == hidden) return hiddenConfirmed
+        if (!hidden) {
+            this.hidden = false
+            hiddenConfirmed = false
+            val view = root
+            if (view == null || !attached) return true
+            view.visibility = View.VISIBLE
+            val layoutParams = params ?: return false
+            layoutParams.flags =
+                layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            return runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
         }
-        if (attached) {
-            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+
+        this.hidden = true
+        val view = root
+        if (view == null || !attached) {
+            hiddenConfirmed = true
+            return true
         }
+        view.visibility = View.INVISIBLE
+        val layoutParams = params
+        if (layoutParams == null) {
+            hiddenConfirmed = false
+            return false
+        }
+        layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val confirmed = runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
+        hiddenConfirmed = confirmed
+        return confirmed
     }
 
     /**

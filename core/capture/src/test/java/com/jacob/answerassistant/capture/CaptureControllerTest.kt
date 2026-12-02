@@ -22,8 +22,9 @@ class CaptureControllerTest {
     private var requestedSize: Pair<Int, Int>? = null
 
     private val blocker = object : CaptureBlocker {
-        override suspend fun hideForCapture() {
+        override suspend fun hideForCapture(): Boolean {
             calls += "hide"
+            return true
         }
 
         override fun restoreAfterCapture() {
@@ -114,5 +115,28 @@ class CaptureControllerTest {
 
         assertThat(calls.indexOf("await:2")).isLessThan(calls.indexOf("capture"))
         assertThat(calls.indexOf("capture")).isLessThan(calls.indexOf("restore"))
+    }
+
+    @Test
+    fun capture_fails_without_capturing_when_the_overlay_cannot_hide() = runTest {
+        val failingBlocker = object : CaptureBlocker {
+            override suspend fun hideForCapture(): Boolean {
+                calls += "hide"
+                return false
+            }
+
+            override fun restoreAfterCapture() {
+                calls += "restore"
+            }
+        }
+        val engine = engineReturning(bitmap(1080, 2400))
+
+        val result = CaptureController(engine, failingBlocker, frameWaiter)
+            .capture(projection, 1080, 2400)
+
+        // A screenshot that might contain the overlay must never be taken: no frame wait, no
+        // engine call. The overlay is restored so the user is not left without UI.
+        assertThat(result).isEqualTo(CaptureResult.Failure("Overlay hide failed"))
+        assertThat(calls).containsExactly("hide", "restore").inOrder()
     }
 }

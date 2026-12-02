@@ -127,6 +127,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // A finishing Activity must not leave a pill whose capture/exit callbacks point at this
+        // dead instance (M5). Configuration changes keep the session alive.
+        if (isFinishing) {
+            viewModel.onExitPressed()
+        }
         // The overlay outlives this Activity; never retain its lambdas past destruction.
         overlayController.setActions({}, {}, {})
         super.onDestroy()

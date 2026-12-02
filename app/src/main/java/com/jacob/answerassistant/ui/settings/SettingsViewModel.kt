@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** State of the manual provider connection test (R56). */
@@ -121,25 +122,31 @@ class SettingsViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.Eagerly, HistoryUsage(0, 0))
 
     init {
-        refreshKeyHints()
+        viewModelScope.launch { refreshKeyHints() }
     }
 
     /** Saves [key] for [providerId]; a blank value is ignored so the stored key is preserved. */
     fun saveKey(providerId: String, key: String) {
         val trimmed = key.trim()
         if (trimmed.isEmpty()) return
-        keyStore.putKey(providerId, trimmed)
-        refreshKeyHints()
+        viewModelScope.launch {
+            withContext(ioDispatcher) { keyStore.putKey(providerId, trimmed) }
+            refreshKeyHints()
+        }
     }
 
     fun clearKey(providerId: String) {
-        keyStore.removeKey(providerId)
-        refreshKeyHints()
+        viewModelScope.launch {
+            withContext(ioDispatcher) { keyStore.removeKey(providerId) }
+            refreshKeyHints()
+        }
     }
 
     fun clearAllKeys() {
-        keyStore.clear()
-        refreshKeyHints()
+        viewModelScope.launch {
+            withContext(ioDispatcher) { keyStore.clear() }
+            refreshKeyHints()
+        }
     }
 
     /**
@@ -186,14 +193,16 @@ class SettingsViewModel @Inject constructor(
             _testResult.value = TestResult.Failed(R.string.settings_test_missing_config)
             return
         }
-        val apiKey = key.trim().ifBlank { keyStore.getKey(providerId).orEmpty() }
-        if (apiKey.isBlank()) {
-            _testResult.value = TestResult.Failed(R.string.settings_test_missing_key)
-            return
-        }
         _testResult.value = TestResult.Testing
         testJob?.cancel()
         testJob = viewModelScope.launch {
+            val apiKey = key.trim().ifBlank {
+                withContext(ioDispatcher) { keyStore.getKey(providerId) }.orEmpty()
+            }
+            if (apiKey.isBlank()) {
+                _testResult.value = TestResult.Failed(R.string.settings_test_missing_key)
+                return@launch
+            }
             // Distinguish a timeout (block cancelled) from a stream that ended without a
             // terminal event (block returned null).
             var stoppedByTimeout = true
@@ -243,12 +252,15 @@ class SettingsViewModel @Inject constructor(
         return ProviderPresets.custom(CUSTOM_PROVIDER_NAME, baseUrl, model)
     }
 
-    private fun refreshKeyHints() {
-        _keyHints.value = PROVIDER_IDS.associateWith { providerId ->
-            keyStore.getKey(providerId)
-                ?.takeIf { it.isNotBlank() }
-                ?.let(::maskKeyHint)
+    private suspend fun refreshKeyHints() {
+        val hints = withContext(ioDispatcher) {
+            PROVIDER_IDS.associateWith { providerId ->
+                keyStore.getKey(providerId)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::maskKeyHint)
+            }
         }
+        _keyHints.value = hints
     }
 
     /**

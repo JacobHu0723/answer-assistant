@@ -24,6 +24,10 @@ object AiModule {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
+        // A redirect must not replay a screenshot-bearing POST to another endpoint, and a failed
+        // call must not be silently retried and charged twice (M3).
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
         .build()
 
     @Provides

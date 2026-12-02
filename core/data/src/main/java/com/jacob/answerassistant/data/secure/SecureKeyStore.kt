@@ -62,6 +62,13 @@ class SecureKeyStore(context: Context) : ApiKeyStore {
         prefs.edit().clear().commit()
     }
 
+    /**
+     * Returns the existing Keystore key or generates it exactly once. The Hilt binding is a
+     * singleton, so synchronizing here serializes every first-use path: two concurrent
+     * `generateKey()` calls would otherwise create two AES keys under one alias, making data
+     * encrypted with the first key permanently undecryptable (I2).
+     */
+    @Synchronized
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry

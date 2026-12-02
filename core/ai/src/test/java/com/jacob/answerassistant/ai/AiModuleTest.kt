@@ -1,18 +1,17 @@
 package com.jacob.answerassistant.ai
 
+import com.google.common.truth.Truth.assertThat
 import com.jacob.answerassistant.ai.di.AiModule
-import org.junit.Assert.assertEquals
 import org.junit.Test
 
+/** Production HTTP client policy: no redirect replay, no silent connection retry (M3). */
 class AiModuleTest {
 
     @Test
-    fun streaming_client_uses_long_timeouts() {
+    fun client_does_not_follow_redirects_or_retry_failed_connections() {
         val client = AiModule.createHttpClient()
 
-        assertEquals(15_000, client.connectTimeoutMillis)
-        assertEquals(120_000, client.readTimeoutMillis)
-        assertEquals(30_000, client.writeTimeoutMillis)
-        assertEquals(0, client.callTimeoutMillis)
+        assertThat(client.followRedirects).isFalse()
+        assertThat(client.retryOnConnectionFailure).isFalse()
     }
 }

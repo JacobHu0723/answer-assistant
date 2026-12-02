@@ -48,6 +48,9 @@ enum class LaunchError(@StringRes val messageRes: Int) {
     /** Back from overlay settings without granting the permission. */
     OverlayPermissionRequired(R.string.launch_error_overlay_required),
 
+    /** The overlay permission was revoked mid-session; capture was stopped. */
+    OverlayPermissionRevoked(R.string.launch_error_overlay_revoked),
+
     /** The platform rejected the foreground-service start. */
     CaptureStartFailed(R.string.launch_error_capture_start_failed),
 }
@@ -94,6 +97,11 @@ class LaunchImportViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            overlayController.overlayPermissionLost.collect { lost ->
+                if (lost) _error.value = LaunchError.OverlayPermissionRevoked
+            }
+        }
+        viewModelScope.launch {
             var wasRunning = captureSessionHolder.running.value
             captureSessionHolder.running.collect { running ->
                 _isCapturing.value = running
@@ -112,6 +120,7 @@ class LaunchImportViewModel @Inject constructor(
     fun onCapturePressed() {
         if (_isCapturing.value) return
         _error.value = null
+        overlayController.acknowledgeOverlayPermissionLost()
         if (!permissionChecker.canDrawOverlays()) {
             _events.tryEmit(LaunchEvent.RequestOverlayPermission)
         } else {
@@ -127,6 +136,7 @@ class LaunchImportViewModel @Inject constructor(
     fun onOverlayPermissionResult() {
         if (permissionChecker.canDrawOverlays()) {
             _error.value = null
+            overlayController.acknowledgeOverlayPermissionLost()
             requestProjection()
         } else {
             _error.value = LaunchError.OverlayPermissionRequired

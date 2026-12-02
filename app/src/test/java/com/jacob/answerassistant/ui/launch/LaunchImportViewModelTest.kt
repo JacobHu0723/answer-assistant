@@ -11,6 +11,7 @@ import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,15 @@ class LaunchImportViewModelTest {
     private val permissionChecker = FakePermissionChecker()
     private val serviceStarter = FakeServiceStarter()
     private val overlay = mockk<OverlayController>(relaxed = true)
+    private val overlayPermissionLost = MutableStateFlow(false)
+
+    init {
+        every { overlay.overlayPermissionLost } returns overlayPermissionLost
+        every { overlay.acknowledgeOverlayPermissionLost() } answers {
+            overlayPermissionLost.value = false
+        }
+    }
+
     private val captureSessionHolder = CaptureSessionHolder()
     private val projection: MediaProjection = mockk(relaxed = true)
     private val sessionStore = FakeSessionStore()
@@ -353,6 +363,21 @@ class LaunchImportViewModelTest {
         runCurrent()
 
         assertThat(vm.recentSession.value?.id).isEqualTo("s2")
+    }
+
+    @Test
+    fun overlay_permission_revocation_is_reported_and_acknowledged_on_retry() = runTest {
+        val vm = newViewModel()
+
+        overlayPermissionLost.value = true
+        runCurrent()
+
+        assertThat(vm.error.value).isEqualTo(LaunchError.OverlayPermissionRevoked)
+
+        vm.onCapturePressed()
+
+        assertThat(vm.error.value).isNull()
+        assertThat(overlayPermissionLost.value).isFalse()
     }
 
     private fun session(id: String, updatedAt: Long) = SessionEntity(

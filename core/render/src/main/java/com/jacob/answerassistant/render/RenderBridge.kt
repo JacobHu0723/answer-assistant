@@ -114,6 +114,10 @@ class RenderBridge(
         allowFileAccess = false
         allowContentAccess = false
         blockNetworkLoads = true
+        @Suppress("DEPRECATION")
+        allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        allowUniversalAccessFromFileURLs = false
         textZoom = 100
         setSupportZoom(false)
         builtInZoomControls = false
@@ -173,11 +177,11 @@ class RenderBridge(
     private inner class RenderWebViewClient : WebViewClient() {
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            return !request.url.toString().startsWith(ASSET_PREFIX)
+            return !isAllowedRenderNavigation(request.url.toString())
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (!url.startsWith(PAGE_URL)) return
+            if (!isAllowedRenderNavigation(url)) return
             pageReady = true
             flushPendingCalls()
             flushAppendBuffer()
@@ -186,9 +190,22 @@ class RenderBridge(
 
     private companion object {
         const val PAGE_URL = "file:///android_asset/render/index.html"
-        const val ASSET_PREFIX = "file:///android_asset/render/"
         const val APPEND_THROTTLE_MS = 100L
         const val CLIP_LABEL = "answer"
         const val INTERFACE_NAME = "AnswerAndroid"
     }
+}
+
+private const val RENDER_ASSET_PATH = "/android_asset/render/index.html"
+
+/**
+ * Defense-in-depth navigation guard: only the bundled renderer page may be loaded, including its
+ * fragment form. The previous prefix check accepted `render/../...` paths (M1). `allowFileAccess`
+ * and `blockNetworkLoads` already close the main paths, but model output must never widen them.
+ */
+internal fun isAllowedRenderNavigation(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    return uri.scheme == "file" &&
+        uri.authority.isNullOrEmpty() &&
+        uri.path == RENDER_ASSET_PATH
 }
