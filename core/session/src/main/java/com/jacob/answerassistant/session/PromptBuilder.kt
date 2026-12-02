@@ -5,6 +5,15 @@ import com.jacob.answerassistant.data.db.MessageEntity
 import javax.inject.Inject
 
 /**
+ * The messages to send plus whether the conversation had to be truncated to fit the context
+ * budget. The UI shows 「上下文已压缩」 while the resulting stream is running (Spec §10.6).
+ */
+data class BuildResult(
+    val messages: List<ChatMessage>,
+    val compressed: Boolean,
+)
+
+/**
  * Builds the chat messages sent to the model and truncates long conversations.
  *
  * A conversation is `system` + the stored user/assistant messages + the new user
@@ -24,7 +33,7 @@ class PromptBuilder @Inject constructor() {
         history: List<MessageEntity>,
         imageBase64: String,
         newUserText: String?,
-    ): List<ChatMessage> {
+    ): BuildResult {
         val hasPreviousAnswer = history.any { it.role == ROLE_ASSISTANT && it.content.isNotBlank() }
         val system = if (hasPreviousAnswer) systemPrompt() + "\n\n" + followUpRule() else systemPrompt()
 
@@ -57,7 +66,10 @@ class PromptBuilder @Inject constructor() {
             )
         }
 
-        return truncate(messages)
+        // truncate only drops messages, never rewrites them, so a smaller result means the
+        // conversation exceeded the turn or token budget.
+        val truncated = truncate(messages)
+        return BuildResult(messages = truncated, compressed = truncated.size < messages.size)
     }
 
     /**

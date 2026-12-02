@@ -114,6 +114,10 @@
     <string name="settings_custom_base_url">Base URL</string>
     <string name="settings_custom_model">模型名称</string>
     <string name="settings_custom_save">保存自定义配置</string>
+    <string name="settings_custom_error_invalid_url">请输入有效的地址</string>
+    <string name="settings_custom_error_https_required">仅支持 https:// 地址</string>
+    <string name="settings_custom_error_model_required">请填写模型 ID</string>
+    <string name="detail_image_missing">原图已删除</string>
     <string name="settings_quick_mode">快速模式</string>
     <string name="settings_quick_mode_desc">开启后减少思考耗时</string>
     <string name="settings_theme_system">跟随系统</string>

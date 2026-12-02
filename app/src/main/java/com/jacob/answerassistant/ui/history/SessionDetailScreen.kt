@@ -82,6 +82,7 @@ const val DETAIL_DELETE_TAG = "detail_delete"
 const val DETAIL_DELETE_DIALOG_TAG = "detail_delete_dialog"
 const val DETAIL_DELETE_CONFIRM_TAG = "detail_delete_confirm"
 const val DETAIL_DELETE_CANCEL_TAG = "detail_delete_cancel"
+const val DETAIL_IMAGE_MISSING_TAG = "detail_image_missing"
 
 /**
  * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
@@ -326,6 +327,24 @@ private fun DetailHeader(
 
 @Composable
 private fun CollapsibleImage(session: SessionEntity) {
+    // Cleanup, restore or a manual deletion can remove the screenshot; show a compact row
+    // instead of an expand control that would reveal an empty placeholder (M6).
+    val imageExists = remember(session.imagePath) {
+        originalImageExists(session.imagePath) { File(it).exists() }
+    }
+    if (!imageExists) {
+        Text(
+            text = stringResource(R.string.detail_image_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag(DETAIL_IMAGE_MISSING_TAG),
+        )
+        return
+    }
+
     var expanded by rememberSaveable(session.id) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         TextButton(
@@ -592,6 +611,13 @@ private fun buildCopyText(messages: List<MessageEntity>, questionPrefix: String)
         if (message.role == ROLE_USER) "$questionPrefix${message.content}" else message.content
     }
     .trim()
+
+/**
+ * Pure check behind the detail screen's original-image row: a blank path or a predicate that
+ * rejects it means the screenshot is gone (M6).
+ */
+internal fun originalImageExists(path: String, exists: (String) -> Boolean): Boolean =
+    path.isNotBlank() && exists(path)
 
 private const val ROLE_USER = "user"
 private const val ROLE_ASSISTANT = "assistant"

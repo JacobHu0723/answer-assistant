@@ -89,11 +89,34 @@
         }
 
         pre {
+            position: relative;
             background: var(--code-bg);
             padding: 12px;
             border-radius: 8px;
             overflow-x: auto;
             line-height: 1.5;
+        }
+
+        /* Per-block copy control; theme variables keep it legible in light and dark. */
+        .code-copy {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            padding: 2px 8px;
+            font-family: inherit;
+            font-size: 12px;
+            line-height: 1.6;
+            color: var(--muted);
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            cursor: pointer;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .code-copy:active {
+            opacity: 0.6;
         }
 
         pre code {

@@ -14,6 +14,7 @@ import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.session.SessionState
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -276,6 +277,32 @@ class SessionDetailScreenTest {
 
         composeRule.onNodeWithTag(DETAIL_BUSY_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("另一道题正在作答，请稍后再试").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_missing_original_image_shows_the_deleted_row_instead_of_the_expand_control() {
+        setDetail(session = session().copy(imagePath = "missing/does-not-exist.webp"))
+
+        composeRule.onNodeWithTag(DETAIL_IMAGE_MISSING_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("原图已删除").assertIsDisplayed()
+        composeRule.onNodeWithText("展开原图").assertDoesNotExist()
+    }
+
+    @Test
+    fun an_existing_original_image_keeps_the_expand_control() {
+        val image = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "detail-original.webp",
+        )
+        image.writeBytes(byteArrayOf(0))
+        try {
+            setDetail(session = session().copy(imagePath = image.absolutePath))
+
+            composeRule.onNodeWithTag(DETAIL_IMAGE_MISSING_TAG).assertDoesNotExist()
+            composeRule.onNodeWithText("展开原图").assertIsDisplayed()
+        } finally {
+            image.delete()
+        }
     }
 
     @Test

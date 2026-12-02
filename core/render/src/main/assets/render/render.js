@@ -197,11 +197,64 @@
         }).observe(content);
     }
 
+    /** Copies only the code text, never the copy control itself. */
+    function codeText(pre) {
+        var clone = pre.cloneNode(true);
+        var control = clone.querySelector('.code-copy');
+        if (control && control.parentNode) {
+            control.parentNode.removeChild(control);
+        }
+        return clone.textContent;
+    }
+
+    /**
+     * Adds a 「复制」 control to every rendered code block (Spec §9). Without the
+     * `AnswerAndroid.onCopyCode` bridge (browser preview) it degrades silently and
+     * leaves the blocks untouched, so text selection keeps working.
+     */
+    function decorateCodeBlocks() {
+        if (!window.AnswerAndroid ||
+            typeof window.AnswerAndroid.onCopyCode !== 'function') {
+            return;
+        }
+        var blocks = content.querySelectorAll('pre');
+        for (var i = 0; i < blocks.length; i += 1) {
+            var pre = blocks[i];
+            if (pre.getAttribute('data-copy-decorated') === '1') {
+                continue;
+            }
+            pre.setAttribute('data-copy-decorated', '1');
+            var control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'code-copy';
+            control.textContent = '复制';
+            control.setAttribute('aria-label', '复制代码');
+            control.addEventListener('click', (function (target, button) {
+                return function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    try {
+                        window.AnswerAndroid.onCopyCode(codeText(target));
+                    } catch (error) {
+                        // The bridge may disappear on release; never break rendering.
+                        return;
+                    }
+                    button.textContent = '已复制';
+                    window.setTimeout(function () {
+                        button.textContent = '复制';
+                    }, 1200);
+                };
+            })(pre, control));
+            pre.appendChild(control);
+        }
+    }
+
     function render() {
         var extracted = extractDisplayMath(markdown);
         content.innerHTML = renderer.render(extracted.text);
         renderDisplayMath(extracted.blocks);
         renderMath();
+        decorateCodeBlocks();
         scheduleContentHeightReport();
     }
 

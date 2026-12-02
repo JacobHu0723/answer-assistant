@@ -52,6 +52,7 @@ const val SETTINGS_THEME_DARK_TAG = "settings_theme_dark"
 const val SETTINGS_CUSTOM_BASE_URL_TAG = "settings_custom_base_url"
 const val SETTINGS_CUSTOM_MODEL_TAG = "settings_custom_model"
 const val SETTINGS_CUSTOM_SAVE_TAG = "settings_custom_save"
+const val SETTINGS_CUSTOM_ERROR_TAG = "settings_custom_error"
 const val SETTINGS_CLEAR_ALL_KEYS_TAG = "settings_clear_all_keys"
 const val SETTINGS_CLEAR_ALL_CONFIRM_TAG = "settings_clear_all_confirm"
 const val SETTINGS_CLEAR_ALL_CANCEL_TAG = "settings_clear_all_cancel"
@@ -114,6 +115,7 @@ fun SettingsScreen(
     settings: AppSettings = AppSettings(),
     testResult: TestResult = TestResult.Idle,
     keyHints: Map<String, String?> = emptyMap(),
+    customError: Int? = null,
     onSaveKey: (String, String) -> Unit = { _, _ -> },
     onClearKey: (String) -> Unit = {},
     onSaveCustom: (String, String) -> Unit = { _, _ -> },
@@ -178,6 +180,7 @@ fun SettingsScreen(
             baseUrl = settings.customBaseUrl,
             model = settings.customModel,
             keyHint = keyHints[CUSTOM_PROVIDER_ID],
+            errorRes = customError,
             testResult = if (lastTestedProvider == CUSTOM_PROVIDER_ID) testResult else TestResult.Idle,
             onSelect = { onSelectProvider(CUSTOM_PROVIDER_ID, settings.customModel) },
             onSaveCustom = onSaveCustom,

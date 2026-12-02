@@ -22,6 +22,7 @@ import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URI
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -202,13 +203,28 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** Persists the custom provider endpoint and model, normalized the same way as [SettingsStore]. */
+    private val _customError = MutableStateFlow<Int?>(null)
+
+    /** Inline error for the custom endpoint form; null after a successful save (M2). */
+    val customError: StateFlow<Int?> = _customError.asStateFlow()
+
+    /**
+     * Persists the custom provider endpoint and model, normalized the same way as [SettingsStore].
+     * Invalid input is rejected with an inline error and never persisted: the manifest forbids
+     * cleartext traffic, so an `http://` or malformed base URL would otherwise fail at request time
+     * with no feedback (M2).
+     */
     fun saveCustom(baseUrl: String, model: String) {
+        val normalizedUrl = baseUrl.trim().trimEnd('/')
+        val normalizedModel = model.trim()
+        val error = customProviderError(normalizedUrl, normalizedModel)
+        if (error != null) {
+            _customError.value = error
+            return
+        }
+        _customError.value = null
         viewModelScope.launch {
-            settingsStore.setCustomProvider(
-                baseUrl = baseUrl.trim().trimEnd('/'),
-                model = model.trim(),
-            )
+            settingsStore.setCustomProvider(baseUrl = normalizedUrl, model = normalizedModel)
         }
     }
 
@@ -337,4 +353,23 @@ class SettingsViewModel @Inject constructor(
 
         val PROVIDER_IDS: List<String> = ProviderPresets.all.map { it.id } + CUSTOM_PROVIDER_ID
     }
+}
+
+/**
+ * Validates a normalized custom endpoint. Returns the inline error resource, or null when the
+ * values may be saved. Only `https` is accepted because `usesCleartextTraffic` is false (M2).
+ */
+@StringRes
+internal fun customProviderError(baseUrl: String, model: String): Int? {
+    val uri = runCatching { URI(baseUrl) }.getOrNull()
+    if (uri == null || uri.scheme.isNullOrBlank() || uri.host.isNullOrBlank()) {
+        return R.string.settings_custom_error_invalid_url
+    }
+    if (!uri.scheme.equals("https", ignoreCase = true)) {
+        return R.string.settings_custom_error_https_required
+    }
+    if (model.isBlank()) {
+        return R.string.settings_custom_error_model_required
+    }
+    return null
 }

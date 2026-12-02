@@ -115,10 +115,13 @@ class AnswerWebViewTest {
         instrumentation.runOnMainSync {
             val view = WebView(compose.activity)
             compose.activity.setContentView(view)
-            bridge = RenderBridge(view) { px ->
-                reported.set(px)
-                if (px > 0) latch.countDown()
-            }
+            bridge = RenderBridge(
+                webView = view,
+                onContentHeight = { px ->
+                    reported.set(px)
+                    if (px > 0) latch.countDown()
+                },
+            )
         }
         bridge!!.setDocument("## 第 1 题\n\n答案：\$x=1\$\n\n正文内容")
 

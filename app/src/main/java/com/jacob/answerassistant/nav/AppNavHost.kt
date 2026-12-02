@@ -147,6 +147,7 @@ fun AppNavHost(
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val testResult by viewModel.testResult.collectAsStateWithLifecycle()
             val keyHints by viewModel.keyHints.collectAsStateWithLifecycle()
+            val customError by viewModel.customError.collectAsStateWithLifecycle()
             val historyUsage by viewModel.historyUsage.collectAsStateWithLifecycle()
             val isClearingHistory by viewModel.isClearingHistory.collectAsStateWithLifecycle()
             val clearHistoryFailed by viewModel.clearHistoryFailed.collectAsStateWithLifecycle()
@@ -156,6 +157,7 @@ fun AppNavHost(
                 settings = settings,
                 testResult = testResult,
                 keyHints = keyHints,
+                customError = customError,
                 onSaveKey = viewModel::saveKey,
                 onClearKey = viewModel::clearKey,
                 onSaveCustom = viewModel::saveCustom,

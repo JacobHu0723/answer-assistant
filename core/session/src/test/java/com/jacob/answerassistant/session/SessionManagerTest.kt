@@ -1156,6 +1156,46 @@ class SessionManagerTest {
         assertThat(lastMessage(sessionId).content).isEqualTo("旧答案")
     }
 
+    @Test
+    fun context_compression_is_published_and_preserved_across_chunks() = runTest {
+        val manager = newManager()
+        val session = store.createSession("history/x.webp", "screen", "model", "标题")
+        store.addMessage(session.id, "user", "请解答截图中的题目", null, null, "done")
+        repeat(12) { i ->
+            store.addMessage(session.id, "assistant", "答案 $i", null, "model", "done")
+            store.addMessage(session.id, "user", "追问 $i", null, null, "done")
+        }
+        imageStore.loadResult = bitmap()
+
+        assertThat(manager.sendFollowUp(session.id, "再问一次")).isTrue()
+        advanceUntilIdle()
+
+        val started = manager.state.value as SessionState.Streaming
+        assertThat(started.contextCompressed).isTrue()
+
+        aiClient.send(ChatStreamEvent.Content("部分"))
+        advanceUntilIdle()
+        val firstChunk = manager.state.value as SessionState.Streaming
+        assertThat(firstChunk.contextCompressed).isTrue()
+        assertThat(firstChunk.answer).isEqualTo("部分")
+
+        aiClient.send(ChatStreamEvent.Content("答案"))
+        advanceUntilIdle()
+        val secondChunk = manager.state.value as SessionState.Streaming
+        assertThat(secondChunk.contextCompressed).isTrue()
+        assertThat(secondChunk.answer).isEqualTo("部分答案")
+    }
+
+    @Test
+    fun a_short_conversation_streams_without_the_compression_flag() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Streaming
+        assertThat(state.contextCompressed).isFalse()
+    }
+
     private fun expectedAnswer(chunks: Int, suffix: String = ""): String = buildString {
         repeat(chunks) { append("答案$it;") }
         append(suffix)

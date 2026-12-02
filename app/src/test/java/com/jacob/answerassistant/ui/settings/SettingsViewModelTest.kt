@@ -384,6 +384,56 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun custom_provider_rejects_a_cleartext_base_url_without_saving_it() = runTest {
+        val vm = newViewModel()
+
+        vm.saveCustom("http://ws.example.com/v1", "qwen4-max")
+
+        assertThat(vm.customError.value)
+            .isEqualTo(R.string.settings_custom_error_https_required)
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        assertThat(settingsStore.settings.first().customBaseUrl).isEmpty()
+    }
+
+    @Test
+    fun custom_provider_rejects_a_malformed_address_without_saving_it() = runTest {
+        val vm = newViewModel()
+
+        vm.saveCustom("not a url", "qwen4-max")
+
+        assertThat(vm.customError.value)
+            .isEqualTo(R.string.settings_custom_error_invalid_url)
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        assertThat(settingsStore.settings.first().customBaseUrl).isEmpty()
+    }
+
+    @Test
+    fun custom_provider_requires_a_non_blank_model() = runTest {
+        val vm = newViewModel()
+
+        vm.saveCustom("https://ws.example.com/v1", "   ")
+
+        assertThat(vm.customError.value)
+            .isEqualTo(R.string.settings_custom_error_model_required)
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        assertThat(settingsStore.settings.first().customModel).isEmpty()
+    }
+
+    @Test
+    fun a_valid_custom_provider_is_saved_and_clears_the_previous_error() = runTest {
+        val vm = newViewModel()
+        vm.saveCustom("ftp://ws.example.com/v1", "qwen4-max")
+        assertThat(vm.customError.value).isNotNull()
+
+        vm.saveCustom("  https://ws.example.com/v1/  ", "  qwen4-max  ")
+
+        assertThat(vm.customError.value).isNull()
+        val settings = settingsStore.settings.first()
+        assertThat(settings.customBaseUrl).isEqualTo("https://ws.example.com/v1")
+        assertThat(settings.customModel).isEqualTo("qwen4-max")
+    }
+
+    @Test
     fun providers_omit_custom_until_it_is_fully_configured() = runTest {
         val vm = newViewModel()
 

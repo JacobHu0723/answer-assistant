@@ -248,11 +248,24 @@ class SessionManager @Inject constructor(
                     )
                     val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
                     assistant = stream
-                    publishStreaming(token, session.id, answer = "", reasoning = "")
-
                     val imageBase64 = imageEncoder.toBase64Jpeg(bitmap)
-                    val messages = promptBuilder.build(emptyList(), imageBase64, INITIAL_USER_TEXT)
-                    streamInto(session.id, stream, setup, messages, token, updateTitle = true)
+                    val prompt = promptBuilder.build(emptyList(), imageBase64, INITIAL_USER_TEXT)
+                    publishStreaming(
+                        token,
+                        session.id,
+                        answer = "",
+                        reasoning = "",
+                        contextCompressed = prompt.compressed,
+                    )
+                    streamInto(
+                        sessionId = session.id,
+                        assistant = stream,
+                        setup = setup,
+                        messages = prompt.messages,
+                        token = token,
+                        updateTitle = true,
+                        contextCompressed = prompt.compressed,
+                    )
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -304,10 +317,23 @@ class SessionManager @Inject constructor(
                     )
                     val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
                     assistant = stream
-                    publishStreaming(token, sessionId, answer = "", reasoning = "")
-
-                    val messages = promptBuilder.build(history, imageBase64, text)
-                    streamInto(sessionId, stream, setup, messages, token, updateTitle = false)
+                    val prompt = promptBuilder.build(history, imageBase64, text)
+                    publishStreaming(
+                        token,
+                        sessionId,
+                        answer = "",
+                        reasoning = "",
+                        contextCompressed = prompt.compressed,
+                    )
+                    streamInto(
+                        sessionId = sessionId,
+                        assistant = stream,
+                        setup = setup,
+                        messages = prompt.messages,
+                        token = token,
+                        updateTitle = false,
+                        contextCompressed = prompt.compressed,
+                    )
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -349,11 +375,16 @@ class SessionManager @Inject constructor(
 
                     val stream = AssistantMessage(assistantId, STATUS_STREAMING)
                     assistant = stream
+                    val prompt = promptBuilder.build(history, imageBase64, newUserText = null)
                     // Do not clear the stored answer here: replacement is commit-on-content, so a
                     // failed or stopped retry cannot destroy what the user already has.
-                    publishStreaming(token, sessionId, answer = "", reasoning = "")
-
-                    val messages = promptBuilder.build(history, imageBase64, newUserText = null)
+                    publishStreaming(
+                        token,
+                        sessionId,
+                        answer = "",
+                        reasoning = "",
+                        contextCompressed = prompt.compressed,
+                    )
                     // Only the first answer describes the screenshot; regenerating a
                     // follow-up must not rename the history card.
                     val updateTitle = history.none { it.role == ROLE_ASSISTANT }
@@ -361,9 +392,10 @@ class SessionManager @Inject constructor(
                         sessionId = sessionId,
                         assistant = stream,
                         setup = setup,
-                        messages = messages,
+                        messages = prompt.messages,
                         token = token,
                         updateTitle = updateTitle,
+                        contextCompressed = prompt.compressed,
                         preserveExistingOnEmpty = true,
                     )
                 }
@@ -384,6 +416,7 @@ class SessionManager @Inject constructor(
         messages: List<ChatMessage>,
         token: Any,
         updateTitle: Boolean,
+        contextCompressed: Boolean = false,
         preserveExistingOnEmpty: Boolean = false,
     ) {
         val dirty = Channel<Unit>(Channel.CONFLATED)
@@ -429,7 +462,13 @@ class SessionManager @Inject constructor(
                             is ChatStreamEvent.Content -> {
                                 val snapshot = assistant.appendContent(event.text)
                                 latestAnswer = snapshot.answer
-                                publishStreaming(token, sessionId, snapshot.answer, snapshot.reasoning)
+                                publishStreaming(
+                                    token,
+                                    sessionId,
+                                    snapshot.answer,
+                                    snapshot.reasoning,
+                                    contextCompressed,
+                                )
                                 // Only a complete first line may become the title; chunks
                                 // split mid-token, so waiting for the newline keeps
                                 // partial words out of history cards.
@@ -441,7 +480,13 @@ class SessionManager @Inject constructor(
                             }
                             is ChatStreamEvent.Reasoning -> {
                                 val snapshot = assistant.appendReasoning(event.text)
-                                publishStreaming(token, sessionId, snapshot.answer, snapshot.reasoning)
+                                publishStreaming(
+                                    token,
+                                    sessionId,
+                                    snapshot.answer,
+                                    snapshot.reasoning,
+                                    contextCompressed,
+                                )
                                 dirty.trySend(Unit)
                                 true
                             }
@@ -548,11 +593,22 @@ class SessionManager @Inject constructor(
         withContext(NonCancellable) { finish(assistant, STATUS_STOPPED, preserveExistingOnEmpty) }
     }
 
-    private fun publishStreaming(token: Any, sessionId: String, answer: String, reasoning: String) {
+    private fun publishStreaming(
+        token: Any,
+        sessionId: String,
+        answer: String,
+        reasoning: String,
+        contextCompressed: Boolean = false,
+    ) {
         synchronized(lock) {
             if (activeToken === token) {
                 _currentSessionId.value = sessionId
-                _state.value = SessionState.Streaming(sessionId, answer, reasoning)
+                _state.value = SessionState.Streaming(
+                    sessionId = sessionId,
+                    answer = answer,
+                    reasoning = reasoning,
+                    contextCompressed = contextCompressed,
+                )
             }
         }
     }

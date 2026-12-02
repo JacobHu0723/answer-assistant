@@ -23,12 +23,15 @@ import org.json.JSONObject
  * When [onContentHeight] is provided, the page reports the rendered height of
  * `#content` (CSS px) through the `AnswerAndroid` JavaScript interface. When
  * [onFollowState] is provided, it reports whether the page is currently following
- * the bottom, so the host can show its explicit 跟随 button.
+ * the bottom, so the host can show its explicit 跟随 button. When [onCopyCode] is
+ * provided, each code block's 「复制」 control hands its text to the host, which
+ * copies it to the clipboard (Spec §9).
  */
 class RenderBridge(
     private val webView: WebView,
     onContentHeight: ((Int) -> Unit)? = null,
     onFollowState: ((Boolean) -> Unit)? = null,
+    onCopyCode: ((String) -> Unit)? = null,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -53,9 +56,9 @@ class RenderBridge(
         }
         configureSettings()
         webView.webViewClient = RenderWebViewClient()
-        if (onContentHeight != null || onFollowState != null) {
+        if (onContentHeight != null || onFollowState != null || onCopyCode != null) {
             webView.addJavascriptInterface(
-                PageBridge(onContentHeight, onFollowState),
+                PageBridge(onContentHeight, onFollowState, onCopyCode),
                 INTERFACE_NAME,
             )
         }
@@ -172,6 +175,7 @@ class RenderBridge(
     internal inner class PageBridge(
         private val onContentHeight: ((Int) -> Unit)?,
         private val onFollowState: ((Boolean) -> Unit)?,
+        private val onCopyCode: ((String) -> Unit)?,
     ) {
 
         @JavascriptInterface
@@ -191,6 +195,16 @@ class RenderBridge(
             mainHandler.post {
                 if (!released) {
                     callback(following)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onCopyCode(text: String) {
+            val callback = onCopyCode ?: return
+            mainHandler.post {
+                if (!released) {
+                    callback(text)
                 }
             }
         }

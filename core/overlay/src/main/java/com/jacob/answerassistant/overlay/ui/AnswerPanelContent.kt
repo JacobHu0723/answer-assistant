@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +68,7 @@ import com.jacob.answerassistant.designsystem.component.ThinkingCard
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.overlay.PanelMotion
+import com.jacob.answerassistant.overlay.R
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
 import com.jacob.answerassistant.session.RecoveryAction
@@ -108,6 +110,8 @@ fun AnswerPanelContent(
     modifier: Modifier = Modifier,
 ) {
     val streaming = state is SessionState.Streaming
+    val contextCompressed =
+        (state as? SessionState.Streaming)?.contextCompressed == true
     val streamingAnswer = (state as? SessionState.Streaming)?.answer
     val streamingReasoning = (state as? SessionState.Streaming)?.reasoning.orEmpty()
     val answer = when {
@@ -163,6 +167,7 @@ fun AnswerPanelContent(
         Column(modifier = Modifier.fillMaxSize()) {
             PanelHeader(
                 modelName = modelName,
+                contextCompressed = contextCompressed,
                 copyEnabled = answer.isNotEmpty(),
                 onCopy = onCopy,
                 onMinimize = onMinimize,
@@ -327,6 +332,7 @@ private fun PanelSurface(
 @Composable
 private fun PanelHeader(
     modelName: String,
+    contextCompressed: Boolean,
     copyEnabled: Boolean,
     onCopy: () -> Unit,
     onMinimize: () -> Unit,
@@ -387,6 +393,25 @@ private fun PanelHeader(
                 modifier = Modifier.testTag("panel_close"),
             ) {
                 Icon(Icons.Filled.Close, contentDescription = "关闭答案窗")
+            }
+        }
+        if (contextCompressed) {
+            // Functional state hint for the truncated request history (Spec §10.6); it lives
+            // below the header row so a long model name cannot crowd it out.
+            Box(
+                modifier = Modifier
+                    .padding(start = 12.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .testTag("panel_context_compressed"),
+            ) {
+                Text(
+                    text = stringResource(R.string.panel_context_compressed),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                )
             }
         }
     }

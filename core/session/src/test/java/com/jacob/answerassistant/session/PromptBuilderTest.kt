@@ -46,8 +46,8 @@ class PromptBuilderTest {
             newUserText = "为什么？",
         )
 
-        assertThat(firstTurn.first().content).doesNotContain(PromptBuilder.FOLLOW_UP_RULE)
-        assertThat(followUp.first().content).contains(PromptBuilder.FOLLOW_UP_RULE)
+        assertThat(firstTurn.messages.first().content).doesNotContain(PromptBuilder.FOLLOW_UP_RULE)
+        assertThat(followUp.messages.first().content).contains(PromptBuilder.FOLLOW_UP_RULE)
     }
 
     @Test
@@ -58,10 +58,10 @@ class PromptBuilderTest {
             newUserText = "为什么？",
         )
 
-        assertThat(prompt.map { it.role }).containsExactly("system", "user", "assistant", "user").inOrder()
-        assertThat(prompt[1].imageBase64).isEqualTo("img")
-        assertThat(prompt.last().imageBase64).isNull()
-        assertThat(prompt.count { it.imageBase64 != null }).isEqualTo(1)
+        assertThat(prompt.messages.map { it.role }).containsExactly("system", "user", "assistant", "user").inOrder()
+        assertThat(prompt.messages[1].imageBase64).isEqualTo("img")
+        assertThat(prompt.messages.last().imageBase64).isNull()
+        assertThat(prompt.messages.count { it.imageBase64 != null }).isEqualTo(1)
     }
 
     @Test
@@ -72,7 +72,7 @@ class PromptBuilderTest {
             newUserText = null,
         )
 
-        assertThat(prompt.map { it.role }).containsExactly("system", "user").inOrder()
+        assertThat(prompt.messages.map { it.role }).containsExactly("system", "user").inOrder()
     }
 
     @Test
@@ -86,7 +86,7 @@ class PromptBuilderTest {
         }
 
         val messages = builder.build(history, imageBase64 = "img", newUserText = null)
-        val result = builder.truncate(messages, maxEstimatedTokens = 60_000)
+        val result = builder.truncate(messages.messages, maxEstimatedTokens = 60_000)
 
         assertThat(result.first().role).isEqualTo("system")
         assertThat(result[1].imageBase64).isNotNull()
@@ -127,6 +127,34 @@ class PromptBuilderTest {
 
         assertThat(result.map { it.role }).containsExactly("system", "user").inOrder()
         assertThat(result[1].imageBase64).isEqualTo("img")
+    }
+
+    @Test
+    fun a_conversation_beyond_the_context_budget_is_marked_compressed_and_shorter() {
+        val history = buildList {
+            add(message("user", "请解答截图中的题目", 0))
+            repeat(12) { i ->
+                add(message("assistant", "答案 $i", i * 2 + 1))
+                add(message("user", "追问 $i", i * 2 + 2))
+            }
+        }
+
+        val result = builder.build(history, imageBase64 = "img", newUserText = null)
+
+        assertThat(result.compressed).isTrue()
+        assertThat(result.messages.size).isAtMost(2 + 16)
+    }
+
+    @Test
+    fun a_short_conversation_is_not_marked_compressed() {
+        val result = builder.build(
+            history = listOf(message("user", "请解答截图中的题目", 0), message("assistant", "答案", 1)),
+            imageBase64 = "img",
+            newUserText = "为什么？",
+        )
+
+        assertThat(result.compressed).isFalse()
+        assertThat(result.messages).hasSize(4)
     }
 
     @Test

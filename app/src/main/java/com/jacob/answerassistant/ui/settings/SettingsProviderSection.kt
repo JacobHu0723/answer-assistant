@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.annotation.StringRes
 import com.jacob.answerassistant.R
 
 @Composable
@@ -74,6 +75,7 @@ internal fun CustomProviderCard(
     baseUrl: String,
     model: String,
     keyHint: String?,
+    @StringRes errorRes: Int? = null,
     testResult: TestResult,
     onSelect: () -> Unit,
     onSaveCustom: (String, String) -> Unit,
@@ -111,6 +113,14 @@ internal fun CustomProviderCard(
             label = { Text(stringResource(R.string.settings_custom_model)) },
             singleLine = true,
         )
+        if (errorRes != null) {
+            Text(
+                text = stringResource(errorRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(SETTINGS_CUSTOM_ERROR_TAG),
+            )
+        }
         TextButton(
             onClick = { onSaveCustom(baseUrlInput.trim(), modelInput.trim()) },
             modifier = Modifier.testTag(SETTINGS_CUSTOM_SAVE_TAG),

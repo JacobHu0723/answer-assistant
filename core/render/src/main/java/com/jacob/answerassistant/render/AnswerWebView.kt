@@ -1,5 +1,8 @@
 package com.jacob.answerassistant.render
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
@@ -92,6 +95,9 @@ fun AnswerWebView(
                         } else {
                             null
                         },
+                        // The page posts to the main thread before invoking this, so the
+                        // clipboard write follows the copyAll pattern safely.
+                        onCopyCode = { text -> copyTextToClipboard(context, text) },
                     )
                     bridge.setDocument(state.markdown, follow = followOutput)
                     bridge.setDark(state.dark)
@@ -185,3 +191,11 @@ private class RenderHolder {
 
 private fun backgroundFor(dark: Boolean): Int =
     if (dark) Color.rgb(0x11, 0x11, 0x14) else Color.WHITE
+
+/** Copies a code block's text; the same label as the copy-all action. */
+private fun copyTextToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText(CODE_CLIP_LABEL, text))
+}
+
+private const val CODE_CLIP_LABEL = "answer"
