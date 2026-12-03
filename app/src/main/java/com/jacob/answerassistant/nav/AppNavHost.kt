@@ -152,6 +152,7 @@ fun AppNavHost(
             val isClearingHistory by viewModel.isClearingHistory.collectAsStateWithLifecycle()
             val clearHistoryFailed by viewModel.clearHistoryFailed.collectAsStateWithLifecycle()
             val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             SettingsScreen(
                 providers = viewModel.providers,
                 settings = settings,
@@ -173,6 +174,9 @@ fun AppNavHost(
                 permissionStatus = permissionStatus,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onOpenPermission = viewModel::openPermissionSettings,
+                updateState = updateState,
+                onCheckUpdates = viewModel::checkForUpdates,
+                onDownloadAndInstall = viewModel::downloadAndInstall,
             )
         }
 

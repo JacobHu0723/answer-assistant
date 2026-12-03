@@ -21,6 +21,8 @@ import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.update.UpdateController
+import com.jacob.answerassistant.update.UpdateUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
 import javax.inject.Inject
@@ -70,6 +72,7 @@ class SettingsViewModel @Inject constructor(
     private val overlayController: OverlayController,
     private val permissionStatusProvider: PermissionStatusProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    private val updateController: UpdateController,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
@@ -112,6 +115,19 @@ class SettingsViewModel @Inject constructor(
     /** Latest system permission snapshot; refreshed when the settings screen resumes (I10). */
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider.status())
     val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
+
+    /** Shared with the app-level startup check, so the screen sees the same state. */
+    val updateState: StateFlow<UpdateUiState> = updateController.state
+
+    /** A manual tap always checks; the startup check is throttled inside the controller. */
+    fun checkForUpdates(manual: Boolean) {
+        viewModelScope.launch { updateController.check(manual) }
+    }
+
+    /** Downloads the available release and hands it to the system installer. */
+    fun downloadAndInstall() {
+        viewModelScope.launch { updateController.downloadAndInstall() }
+    }
 
     /** Bumped after a successful clear so the usage re-measures even when the rows were gone. */
     private val usageRefresh = MutableStateFlow(0L)

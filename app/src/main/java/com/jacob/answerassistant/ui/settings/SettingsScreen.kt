@@ -43,6 +43,7 @@ import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.ui.ReportTabBarScrolling
+import com.jacob.answerassistant.update.UpdateUiState
 
 /** Test tags used by [SettingsScreen]; the settings screen is stateless so tests need no Hilt. */
 const val SETTINGS_QUICK_MODE_TAG = "settings_quick_mode"
@@ -66,10 +67,17 @@ const val SETTINGS_PERMISSION_NOTIFICATIONS_STATUS_TAG =
     "settings_permission_notifications_status"
 const val SETTINGS_PERMISSION_BATTERY_TAG = "settings_permission_battery"
 const val SETTINGS_PERMISSION_BATTERY_STATUS_TAG = "settings_permission_battery_status"
-const val SETTINGS_ABOUT_TAG = "settings_about"
 const val SETTINGS_ABOUT_LICENSES_TAG = "settings_about_licenses"
 const val SETTINGS_ABOUT_DIALOG_TAG = "settings_about_dialog"
 const val SETTINGS_ABOUT_DIALOG_CLOSE_TAG = "settings_about_dialog_close"
+const val SETTINGS_UPDATE_ROW_TAG = "settings_update_row"
+const val SETTINGS_UPDATE_STATUS_TAG = "settings_update_status"
+const val SETTINGS_UPDATE_ERROR_TAG = "settings_update_error"
+const val SETTINGS_UPDATE_RETRY_TAG = "settings_update_retry"
+const val SETTINGS_UPDATE_DIALOG_TAG = "settings_update_dialog"
+const val SETTINGS_UPDATE_DIALOG_NOTES_TAG = "settings_update_dialog_notes"
+const val SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG = "settings_update_dialog_download"
+const val SETTINGS_UPDATE_DIALOG_CANCEL_TAG = "settings_update_dialog_cancel"
 
 private const val KEY_HINT_MASK = "••••"
 private const val KEY_HINT_SUFFIX_LENGTH = 4
@@ -132,6 +140,9 @@ fun SettingsScreen(
     onRefreshPermissions: () -> Unit = {},
     onOpenPermission: (PermissionTarget) -> Unit = {},
     appVersion: String = BuildConfig.VERSION_NAME,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckUpdates: (Boolean) -> Unit = {},
+    onDownloadAndInstall: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The connection result belongs to the provider whose test was started last.
@@ -217,7 +228,12 @@ fun SettingsScreen(
         PrivacyNotice()
 
         SectionHeader(Icons.Filled.Info, stringResource(R.string.settings_section_about))
-        AboutRows(appVersion = appVersion)
+        AboutRows(
+            appVersion = appVersion,
+            updateState = updateState,
+            onCheckUpdates = onCheckUpdates,
+            onDownloadAndInstall = onDownloadAndInstall,
+        )
 
         // Reserve the floating tab bar's footprint so it cannot cover the last rows.
         Spacer(Modifier.height(Tokens.TabBarHeight + Tokens.TabBarBottomMargin))

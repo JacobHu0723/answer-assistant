@@ -24,6 +24,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Personal sideload channel: release builds share the machine-local debug key so an
+            // installed build can update in place. Back up that keystore: a replacement key
+            // cannot be installed over this one, and local data would be lost after uninstall.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -77,6 +81,7 @@ dependencies {
     implementation(project(":core:render"))
     implementation(project(":core:capture"))
     implementation(project(":core:overlay"))
+    implementation(project(":core:update"))
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

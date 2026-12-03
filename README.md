@@ -23,7 +23,11 @@ LaTeX，并支持追问、停止、重新生成与历史记录。
 ```
 
 Debug APK：`app/build/outputs/apk/debug/app-debug.apk`。
-Release 构建：`./gradlew.bat :app:assembleRelease`（当前未配置签名与代码压缩）。
+Release 构建：`./gradlew.bat :app:assembleRelease`（未开启代码压缩）。
+
+Release 使用本机 debug keystore 签名（个人侧载渠道），因此后续版本可以覆盖安装。
+请备份该 keystore；更换签名后系统会拒绝覆盖安装，需要卸载旧版，本机数据会随之丢失。
+仓库不包含任何 keystore 或密码。
 
 ## 使用
 
@@ -33,9 +37,16 @@ Release 构建：`./gradlew.bat :app:assembleRelease`（当前未配置签名与
 3. 在其他应用中点击悬浮胶囊，即可截图并等待解答；答案浮窗支持拖动、最小化、追问。
 4. 历史页可查看、搜索和删除记录；设置页可一键清空全部历史与截图。
 
+## 更新
+
+- 应用启动时最多每天检查一次 GitHub Releases；「设置 → 关于」的版本行可随时手动检查。
+- 发现新版本后显示版本号与更新说明，点「下载并安装」下载 APK，随后由系统弹出安装确认。
+- 不会静默安装；系统会校验签名，签名不一致时无法覆盖安装。
+
 ## 隐私与权限
 
 - 截图、历史与密钥只保存在本机；除所选模型接口外，不上传任何内容。
+- 更新检查会访问 GitHub Releases，只发送版本号与常规请求头，不上传截图、历史或密钥。
 - 不上传遥测，不接入广告 SDK。
 - 应用不隐藏系统录屏指示，不绕过 `FLAG_SECURE`，不尝试 root/Xposed 注入。
 - 所需权限：悬浮窗（`SYSTEM_ALERT_WINDOW`）、录屏（MediaProjection）、前台服务、
@@ -53,6 +64,7 @@ Release 构建：`./gradlew.bat :app:assembleRelease`（当前未配置签名与
 | `:core:capture` | MediaProjection 前台服务与截图 |
 | `:core:render` | 离线 Markdown/KaTeX WebView 渲染 |
 | `:core:overlay` | 悬浮胶囊与答案浮窗的窗口管理 |
+| `:core:update` | GitHub Releases 查询、版本比较与每日节流 |
 
 ## 测试
 

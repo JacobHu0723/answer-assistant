@@ -19,11 +19,19 @@ import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
+import com.jacob.answerassistant.update.ApkInstaller
+import com.jacob.answerassistant.update.InstallResult
+import com.jacob.answerassistant.update.UpdateCheckStore
+import com.jacob.answerassistant.update.UpdateChecker
+import com.jacob.answerassistant.update.UpdateController
+import com.jacob.answerassistant.update.UpdateInfo
+import com.jacob.answerassistant.update.UpdateUiState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Clock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -89,6 +97,22 @@ class SettingsViewModelTest {
     private val permissionProvider = FakePermissionStatusProvider()
     private val sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
 
+    private val updateChecker = mockk<UpdateChecker>(relaxed = true)
+    private val updateCheckStore = FakeUpdateCheckStore()
+    private val updateInstaller = FakeUpdateInstaller()
+    private val updateController = UpdateController(
+        checker = updateChecker,
+        installer = updateInstaller,
+        checkStore = updateCheckStore,
+        clock = Clock.systemUTC(),
+    )
+    private val updateInfo = UpdateInfo(
+        versionName = "0.2.0",
+        releaseNotes = "notes",
+        apkUrl = "https://github.com/JacobHu0723/answer-assistant/releases/download/v0.2.0/app.apk",
+        apkSize = 100L,
+    )
+
     init {
         every { sessionManager.state } returns sessionState
     }
@@ -135,6 +159,7 @@ class SettingsViewModelTest {
         imageStore: ImageStore = this.imageStore,
         sessionStore: SessionStore = this.sessionStore,
         permissionProvider: FakePermissionStatusProvider = this.permissionProvider,
+        updateController: UpdateController = this.updateController,
     ): SettingsViewModel =
         SettingsViewModel(
             keyStore = keyStore,
@@ -146,6 +171,7 @@ class SettingsViewModelTest {
             overlayController = overlay,
             permissionStatusProvider = permissionProvider,
             ioDispatcher = mainDispatcherRule.dispatcher,
+            updateController = updateController,
         )
 
     @Test
@@ -663,6 +689,52 @@ class SettingsViewModelTest {
 
         assertThat(vm.clearHistoryFailed.value).isFalse()
         assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0L))
+    }
+
+    @Test
+    fun a_manual_update_check_exposes_the_available_release() = runTest {
+        coEvery { updateChecker.check() } returns UpdateChecker.Result.Available(updateInfo)
+        val vm = newViewModel()
+
+        vm.checkForUpdates(manual = true)
+
+        assertThat(vm.updateState.value).isEqualTo(UpdateUiState.Available(updateInfo))
+    }
+
+    @Test
+    fun download_and_install_starts_the_shared_install_flow() = runTest {
+        coEvery { updateChecker.check() } returns UpdateChecker.Result.Available(updateInfo)
+        val vm = newViewModel()
+        vm.checkForUpdates(manual = true)
+
+        vm.downloadAndInstall()
+
+        assertThat(updateInstaller.calls).isEqualTo(1)
+        assertThat(vm.updateState.value).isEqualTo(UpdateUiState.Installing)
+    }
+
+    private class FakeUpdateCheckStore : UpdateCheckStore {
+        private var recorded: Long? = null
+
+        override fun lastCheckAt(): Long? = recorded
+
+        override fun recordCheck(at: Long) {
+            recorded = at
+        }
+    }
+
+    private class FakeUpdateInstaller : ApkInstaller {
+        var calls = 0
+            private set
+
+        override suspend fun downloadAndInstall(
+            info: UpdateInfo,
+            onProgress: (Int) -> Unit,
+        ): InstallResult {
+            calls++
+            onProgress(100)
+            return InstallResult.AwaitingConfirmation
+        }
     }
 
     private class FakePermissionStatusProvider(

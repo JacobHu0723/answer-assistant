@@ -28,6 +28,8 @@ import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
+import com.jacob.answerassistant.update.UpdateInfo
+import com.jacob.answerassistant.update.UpdateUiState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +62,9 @@ class SettingsScreenTest {
         onRefreshPermissions: () -> Unit = {},
         onOpenPermission: (PermissionTarget) -> Unit = {},
         appVersion: String = "0.1.0",
+        updateState: UpdateUiState = UpdateUiState.Idle,
+        onCheckUpdates: (Boolean) -> Unit = {},
+        onDownloadAndInstall: () -> Unit = {},
     ) {
         composeRule.setContent {
             AnswerTheme {
@@ -84,6 +89,9 @@ class SettingsScreenTest {
                     onRefreshPermissions = onRefreshPermissions,
                     onOpenPermission = onOpenPermission,
                     appVersion = appVersion,
+                    updateState = updateState,
+                    onCheckUpdates = onCheckUpdates,
+                    onDownloadAndInstall = onDownloadAndInstall,
                 )
             }
         }
@@ -399,5 +407,103 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_CLOSE_TAG).performClick()
 
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun tapping_the_version_row_starts_a_manual_update_check() {
+        var manual: Boolean? = null
+        setSettingsContent(onCheckUpdates = { manual = it })
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_ROW_TAG).performScrollTo().performClick()
+
+        assertEquals(true, manual)
+    }
+
+    @Test
+    fun download_progress_is_shown_on_the_version_row() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent(updateState = UpdateUiState.Downloading(42))
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_ROW_TAG)
+            .performScrollTo()
+            .assertTextContains(context.getString(R.string.settings_update_downloading, 42))
+    }
+
+    @Test
+    fun an_available_update_shows_its_notes_and_starts_the_download() {
+        var installs = 0
+        setSettingsContent(
+            updateState = UpdateUiState.Available(
+                UpdateInfo(
+                    versionName = "0.2.0",
+                    releaseNotes = "修复一些问题",
+                    apkUrl = "https://github.com/JacobHu0723/answer-assistant/releases/download/v0.2.0/app.apk",
+                    apkSize = 100L,
+                ),
+            ),
+            onDownloadAndInstall = { installs++ },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_NOTES_TAG)
+            .assertTextContains("修复一些问题", substring = true)
+        composeRule.onNodeWithText("版本 v0.2.0").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG).performClick()
+
+        assertEquals(1, installs)
+    }
+
+    @Test
+    fun cancelling_the_update_dialog_keeps_the_release_available() {
+        var installs = 0
+        setSettingsContent(
+            updateState = UpdateUiState.Available(
+                UpdateInfo(
+                    versionName = "0.2.0",
+                    releaseNotes = "修复一些问题",
+                    apkUrl = "https://github.com/JacobHu0723/answer-assistant/releases/download/v0.2.0/app.apk",
+                    apkSize = 100L,
+                ),
+            ),
+            onDownloadAndInstall = { installs++ },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_CANCEL_TAG).performClick()
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_TAG).assertDoesNotExist()
+        assertEquals(0, installs)
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_ROW_TAG)
+            .performScrollTo()
+            .assertTextContains("新版本 v0.2.0")
+    }
+
+    @Test
+    fun a_failed_update_check_shows_the_message_and_retries() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var checks = 0
+        setSettingsContent(
+            updateState = UpdateUiState.Failed(R.string.settings_update_error_network),
+            onCheckUpdates = { checks++ },
+        )
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_ERROR_TAG)
+            .performScrollTo()
+            .assertTextContains(context.getString(R.string.settings_update_error_network))
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_RETRY_TAG).performScrollTo().performClick()
+
+        assertEquals(1, checks)
+    }
+
+    @Test
+    fun the_about_privacy_text_mentions_github_update_checks() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        setSettingsContent()
+
+        composeRule.onNodeWithTag(SETTINGS_ABOUT_LICENSES_TAG).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_privacy_update))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }
