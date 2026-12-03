@@ -40,8 +40,11 @@ Release 使用本机 debug keystore 签名（个人侧载渠道），因此后�
 ## 更新
 
 - 应用启动时最多每天检查一次 GitHub Releases；「设置 → 关于」的版本行可随时手动检查。
+- 优先访问 GitHub REST API；若接口被限流或不可用，则回退到公开的 Releases Atom 订阅源。
 - 发现新版本后显示版本号与更新说明，点「下载并安装」下载 APK，随后由系统弹出安装确认。
 - 不会静默安装；系统会校验签名，签名不一致时无法覆盖安装。
+- 发布约定：tag 为 `v<version>`，APK 资产名为 `answer-assistant-<version>.apk`。
+  Atom 回退没有资产列表，按该约定推导下载地址；命名不符时请以 API 结果为准。
 
 ## 隐私与权限
 
