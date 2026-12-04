@@ -10,35 +10,26 @@ import com.jacob.answerassistant.ai.ChatMessage
 import com.jacob.answerassistant.ai.ChatStreamEvent
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
-import com.jacob.answerassistant.data.image.ImageStore
-import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import com.jacob.answerassistant.di.IoDispatcher
-import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
-import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.update.UpdateController
 import com.jacob.answerassistant.update.UpdateUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
 import javax.inject.Inject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -53,11 +44,8 @@ sealed interface TestResult {
     data class Failed(@StringRes val messageRes: Int) : TestResult
 }
 
-/** Number of saved history records and the total size of their screenshots. */
-data class HistoryUsage(val sessionCount: Int, val bytes: Long)
-
 /**
- * Backs the settings screen: provider/key management, the custom provider (R52, R55), the
+ * Backs the settings screen: the built-in provider and the custom provider (R52, R55), the
  * connection test, quick mode and theme. Keys are written through [ApiKeyStore] and only ever
  * exposed as a masked hint; the full key never leaves the store (R23).
  */
@@ -66,10 +54,6 @@ class SettingsViewModel @Inject constructor(
     private val keyStore: ApiKeyStore,
     private val settingsStore: SettingsStore,
     private val aiClient: AiClient,
-    private val sessionStore: SessionStore,
-    private val imageStore: ImageStore,
-    private val sessionManager: SessionManager,
-    private val overlayController: OverlayController,
     private val permissionStatusProvider: PermissionStatusProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val updateController: UpdateController,
@@ -78,19 +62,8 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<AppSettings> = settingsStore.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
-    /** Built-in presets plus the custom provider once both its endpoint and model are set. */
-    val providers: List<ProviderConfig>
-        get() {
-            val current = settings.value
-            return buildList {
-                addAll(ProviderPresets.all)
-                val baseUrl = current.customBaseUrl.trim().trimEnd('/')
-                val model = current.customModel.trim()
-                if (baseUrl.isNotEmpty() && model.isNotEmpty()) {
-                    add(ProviderPresets.custom(CUSTOM_PROVIDER_NAME, baseUrl, model))
-                }
-            }
-        }
+    /** The only built-in provider the prototype's two-tile grid offers. */
+    val builtInProvider: ProviderConfig = ProviderPresets.deepSeek
 
     private val _testResult = MutableStateFlow<TestResult>(TestResult.Idle)
     val testResult: StateFlow<TestResult> = _testResult.asStateFlow()
@@ -101,16 +74,6 @@ class SettingsViewModel @Inject constructor(
     val keyHints: StateFlow<Map<String, String?>> = _keyHints.asStateFlow()
 
     private var testJob: Job? = null
-
-    private val _isClearingHistory = MutableStateFlow(false)
-
-    /** True while [clearAllHistory] is running, so the UI can suppress a second clear. */
-    val isClearingHistory: StateFlow<Boolean> = _isClearingHistory.asStateFlow()
-
-    private val _clearHistoryFailed = MutableStateFlow(false)
-
-    /** True when the last clear attempt failed; reset by the next attempt. */
-    val clearHistoryFailed: StateFlow<Boolean> = _clearHistoryFailed.asStateFlow()
 
     /** Latest system permission snapshot; refreshed when the settings screen resumes (I10). */
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider.status())
@@ -129,36 +92,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { updateController.downloadAndInstall() }
     }
 
-    /** Bumped after a successful clear so the usage re-measures even when the rows were gone. */
-    private val usageRefresh = MutableStateFlow(0L)
-
-    /**
-     * Saved record count and screenshot bytes, refreshed whenever the sessions change or a clear
-     * succeeds. A failed screenshot measurement degrades to 0 bytes for that emission instead of
-     * throwing: an exception here would end this flow and freeze the record count (T14 review).
-     * The sessions flow itself is guarded the same way: a Room failure must not cancel the eager
-     * `stateIn` and take the rest of the ViewModel with it (T16 Minor 15).
-     */
-    val historyUsage: StateFlow<HistoryUsage> =
-        combine(
-            sessionStore.observeSessions().catch { failure ->
-                if (failure is CancellationException) throw failure
-                emit(emptyList())
-            },
-            usageRefresh,
-        ) { sessions, _ ->
-            val bytes = try {
-                imageStore.totalBytes()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                0L
-            }
-            HistoryUsage(sessions.size, bytes)
-        }
-            .flowOn(ioDispatcher)
-            .stateIn(viewModelScope, SharingStarted.Eagerly, HistoryUsage(0, 0))
-
     init {
         viewModelScope.launch { refreshKeyHints() }
     }
@@ -173,49 +106,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun clearKey(providerId: String) {
-        viewModelScope.launch {
-            withContext(ioDispatcher) { keyStore.removeKey(providerId) }
-            refreshKeyHints()
-        }
-    }
-
     fun clearAllKeys() {
         viewModelScope.launch {
             withContext(ioDispatcher) { keyStore.clear() }
             refreshKeyHints()
-        }
-    }
-
-    /**
-     * Deletes every history row and screenshot. Single-flight: while a clear is running a
-     * second call is ignored. A failure is reported through [clearHistoryFailed], never thrown.
-     */
-    fun clearAllHistory() {
-        if (_isClearingHistory.value) return
-        _isClearingHistory.value = true
-        _clearHistoryFailed.value = false
-        viewModelScope.launch {
-            try {
-                // Never clear underneath a live stream: it would keep billing and publish an
-                // answer for a session that no longer exists (I8). The manager flag, not the
-                // published state, covers the window between launch and the first Streaming
-                // emission (T18 review F8).
-                if (sessionManager.isStreaming) {
-                    sessionManager.exitAll()
-                    overlayController.dismissPanel()
-                }
-                sessionStore.clearAll()
-                // A retry after a partial clear has no rows left to delete, so the sessions flow
-                // does not emit; re-measure explicitly so the row leaves the orphan state.
-                usageRefresh.update { it + 1 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                _clearHistoryFailed.value = true
-            } finally {
-                _isClearingHistory.value = false
-            }
         }
     }
 
@@ -314,7 +208,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun configFor(providerId: String): ProviderConfig? {
-        ProviderPresets.all.firstOrNull { it.id == providerId }?.let { return it }
+        if (providerId == builtInProvider.id) return builtInProvider
         if (providerId != CUSTOM_PROVIDER_ID) return null
         val current = settings.value
         val baseUrl = current.customBaseUrl.trim().trimEnd('/')
@@ -367,7 +261,7 @@ class SettingsViewModel @Inject constructor(
 
         const val TEST_TIMEOUT_MS = 30_000L
 
-        val PROVIDER_IDS: List<String> = ProviderPresets.all.map { it.id } + CUSTOM_PROVIDER_ID
+        val PROVIDER_IDS: List<String> = listOf(ProviderPresets.deepSeek.id, CUSTOM_PROVIDER_ID)
     }
 }
 

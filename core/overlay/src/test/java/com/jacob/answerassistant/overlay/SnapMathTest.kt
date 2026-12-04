@@ -52,27 +52,4 @@ class SnapMathTest {
         val p = SnapMath.snapToEdge(10f, 10f, 1080, 100, 140, 200, 12)
         assertThat(p.y).isEqualTo(12f)
     }
-
-    @Test
-    fun drag_near_left_edge_minimizes() =
-        assertThat(SnapMath.shouldMinimizeAfterDrag(20f, 1080, 420, 24)).isTrue()
-
-    @Test
-    fun drag_near_right_edge_minimizes() =
-        assertThat(SnapMath.shouldMinimizeAfterDrag(640f, 1080, 420, 24)).isTrue()
-
-    @Test
-    fun drag_in_the_middle_does_not_minimize() =
-        assertThat(SnapMath.shouldMinimizeAfterDrag(300f, 1080, 420, 24)).isFalse()
-
-    @Test
-    fun drag_exactly_at_threshold_does_not_minimize() =
-        assertThat(SnapMath.shouldMinimizeAfterDrag(24f, 1080, 420, 24)).isFalse()
-
-    @Test
-    fun bottom_edge_uses_the_same_threshold() {
-        assertThat(SnapMath.isNearBottomEdge(2380f, 2400, 0, 24)).isTrue()
-        assertThat(SnapMath.isNearBottomEdge(2300f, 2400, 44, 24)).isFalse()
-        assertThat(SnapMath.isNearBottomEdge(2340f, 2400, 44, 24)).isTrue()
-    }
 }

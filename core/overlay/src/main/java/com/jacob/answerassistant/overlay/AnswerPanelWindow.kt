@@ -1,9 +1,10 @@
 package com.jacob.answerassistant.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
-import android.graphics.Point
 import android.view.Gravity
 import android.view.View
 import android.view.ViewPropertyAnimator
@@ -20,8 +21,8 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.overlay.ui.AnswerPanelContent
-import com.jacob.answerassistant.overlay.ui.MinimizedPanelHandle
 import com.jacob.answerassistant.session.SessionState
 import kotlin.math.roundToInt
 
@@ -34,6 +35,8 @@ data class PanelUiState(
     val localError: String? = null,
     /** App-wide dark flag resolved from settings, shared with the app's theme (R57). */
     val darkTheme: Boolean = false,
+    /** Mirrors the 快速模式 setting in the header (prototype `.overlay-mode`). */
+    val quickMode: Boolean = true,
     /**
      * Bumped by [AnswerPanelWindow.flashEdgeHighlight] after a successful capture; the content
      * animates a 180ms accent border whenever it changes (Spec §8.1, §12.5).
@@ -42,24 +45,41 @@ data class PanelUiState(
 )
 
 /**
- * The answer panel window and its 44dp minimized handle.
+ * The answer panel window (prototype `.panel`).
  *
  * The window is `TYPE_APPLICATION_OVERLAY` and non-focusable until the user touches the input
  * row; then `FLAG_NOT_FOCUSABLE` is cleared and `SOFT_INPUT_ADJUST_RESIZE` lets the IME push the
- * panel up (R31). Dragging the header moves the window; releasing within 24dp of the left, right
- * or bottom edge collapses it into the edge handle, and tapping the handle restores the previous
- * vertical position (R33).
+ * panel up (R31). Dragging the header moves the window (`initFloatingDrag`); a release past an
+ * edge, or a fast fling toward one, slides the panel out and leaves the shared edge arrow behind
+ * (`hideTo`). Any other release rebounds to a 14dp gap on all four sides. The arrow brings the
+ * panel back at the height it docked at (`restoreHiddenFloat`).
  */
 class AnswerPanelWindow(
     private val context: Context,
     private val callbacks: Callbacks,
+    /**
+     * Called with true whenever the panel is on screen as a panel, and false when it is docked
+     * behind its edge arrow. The controller uses it to step the control pill aside (prototype
+     * `scanPill.style.display = 'none'`).
+     */
+    private val onPanelVisibleChanged: (Boolean) -> Unit = {},
+    /**
+     * Called when the one-shot drag hint has to go away early (drag start, collapse, close). The
+     * bubble lives in its own window owned by the controller, so the panel only reports the moment.
+     */
+    private val onDragHintDismissed: () -> Unit = {},
+    /**
+     * Called once the panel has slid off screen; [arrowTop] is where the controller's edge arrow
+     * belongs (the panel's `arrowOffset` of 110dp below its top).
+     */
+    private val onDocked: (side: DockSide, arrowTop: Int) -> Unit = { _, _ -> },
 ) {
 
-    /** Panel actions; the window handles minimize and handle taps itself. */
+    /** Panel actions; the window handles docking and arrow taps itself. */
     data class Callbacks(
         val onSend: (String) -> Unit = {},
         val onStop: () -> Unit = {},
-        val onCopy: () -> Unit = {},
+        val onCapture: () -> Unit = {},
         val onRetry: () -> Unit = {},
         val onClose: () -> Unit = {},
         val onOpenSettings: () -> Unit = {},
@@ -68,7 +88,6 @@ class AnswerPanelWindow(
     private val windowManager = context.getSystemService(WindowManager::class.java)
 
     private val panelState = mutableStateOf(PanelUiState())
-    private val minimizedState = mutableStateOf(false)
 
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -79,6 +98,9 @@ class AnswerPanelWindow(
 
     /** In-flight exit animation on the window root, cancelled when the panel is reopened. */
     private var exitAnimator: ViewPropertyAnimator? = null
+
+    /** In-flight dock slide or rebound, cancelled by dismissal, undock and removal. */
+    private var dockAnimator: ValueAnimator? = null
 
     /** True while the exit animation runs; the window is removed when it ends. */
     private var dismissing = false
@@ -94,7 +116,7 @@ class AnswerPanelWindow(
 
     /**
      * Token the content has already flashed. Kept on the window (not in the composition) so
-     * restoring a minimized panel does not replay the highlight of an earlier capture.
+     * restoring a docked panel does not replay the highlight of an earlier capture.
      */
     private val lastFlashedToken = mutableIntStateOf(0)
 
@@ -110,11 +132,20 @@ class AnswerPanelWindow(
     private var lastPanelY = 0
     private val locationOnScreen = IntArray(2)
 
-    /** Screen the current layout was computed for, used to preserve the bottom inset on rotation. */
-    private var lastScreen: Point? = null
+    /**
+     * True while the controller's drag-hint window is on screen. The panel does not draw the
+     * bubble itself; it only knows when a drag or a collapse must take it down early.
+     */
+    private var dragHintShowing = false
 
-    /** Edge the panel was minimized to, so rotation keeps the handle on the same side. */
-    private var minimizedOnLeft = false
+    /** Edge the panel is docked to, so rotation and the arrow tap keep the same side. */
+    private var dockedSide = DockSide.Left
+
+    /** Top the panel restores to when its arrow is tapped (prototype `hiddenFloat.top`). */
+    private var dockedTop = 0
+
+    /** True while the panel is off screen behind its edge arrow. */
+    private var docked = false
 
     /** Window content origin in screen pixels, including any system-bar inset. */
     private fun contentOrigin(): Offset {
@@ -132,7 +163,12 @@ class AnswerPanelWindow(
         get() = OverlayGeometry.panelHeight(
             screenH = screenSize(context).y,
             fraction = PANEL_HEIGHT_FRACTION,
+            referenceHeight = referenceHeightPx,
         )
+
+    /** The prototype's 526dp reference panel height in pixels. */
+    private val referenceHeightPx: Int
+        get() = context.dp(Tokens.PanelReferenceHeight.value)
 
     fun show(initial: PanelUiState = PanelUiState()) {
         // Reopening during the exit animation must win: cancel the exit, restore the view and
@@ -140,15 +176,20 @@ class AnswerPanelWindow(
         cancelDismissal()
         if (attached) {
             render(initial)
-            restore()
+            undock()
             return
         }
         panelState.value = initial.copy(flashToken = flashTokens.token)
         val screen = screenSize(context)
-        lastScreen = screen
         val width = panelWidth
         val height = panelHeight
-        lastPanelY = screen.y - height - context.dp(PANEL_BOTTOM_MARGIN_DP)
+        // The prototype pins `.panel` to `top: 120px`, so the panel hangs from a fixed top inset
+        // rather than a bottom gap.
+        lastPanelY = OverlayGeometry.clampY(
+            y = context.dp(Tokens.PanelTopMargin.value),
+            screenH = screen.y,
+            height = height,
+        )
 
         val layoutParams = WindowManager.LayoutParams(
             width,
@@ -165,20 +206,20 @@ class AnswerPanelWindow(
         val owner = OverlayLifecycleOwner()
         val dragInterceptor = OverlayDragInterceptor(
             slopPx = context.dp(DRAG_SLOP_DP).toFloat(),
-            canStart = { _, y ->
-                !minimizedState.value && y <= context.dp(HEADER_DRAG_HEIGHT_DP)
-            },
+            // `skipButtons: true`: a press that starts on a header button is a tap, not a drag.
+            canStart = { _, y -> y <= context.dp(HEADER_DRAG_HEIGHT_DP) },
             onDown = { _, y ->
-                if (!minimizedState.value &&
-                    y >= rootHeight() - context.dp(INPUT_TOUCH_ZONE_DP)
-                ) {
+                // The prototype hides the drag hint the moment a drag starts, so the user is
+                // never reading it while the panel moves under their finger.
+                dismissDragHint()
+                if (y >= rootHeight() - context.dp(INPUT_TOUCH_ZONE_DP)) {
                     activateInputFocus()
                 } else {
                     deactivateInputFocus()
                 }
             },
             onDrag = { dx, dy -> moveBy(dx, dy) },
-            onDragEnd = { x, y -> endDragAt(x, y) },
+            onDragEnd = { _, _, velocityX -> settleAfterDrag(velocityX) },
         )
         val windowView = OverlayComposeView(context)
         // The window root must expose the owners too: the Compose recomposer resolves them by
@@ -193,32 +234,26 @@ class AnswerPanelWindow(
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 AnswerTheme(darkTheme = panelState.value.darkTheme) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (minimizedState.value) {
-                            MinimizedPanelHandle(onOpen = { restore() })
-                        } else {
-                            AnswerPanelContent(
-                                state = panelState.value.session,
-                                modelName = panelState.value.modelName,
-                                onSend = callbacks.onSend,
-                                onStop = callbacks.onStop,
-                                onCopy = callbacks.onCopy,
-                                onRetry = callbacks.onRetry,
-                                onMinimize = { minimize() },
-                                onClose = callbacks.onClose,
-                                lastAnswer = panelState.value.lastAnswer,
-                                localError = panelState.value.localError,
-                                onOpenSettings = callbacks.onOpenSettings,
-                                flashToken = panelState.value.flashToken,
-                                lastFlashedToken = lastFlashedToken.intValue,
-                                onFlashShown = { lastFlashedToken.intValue = it },
-                                onInputFocusChanged = { focused ->
-                                    if (focused) activateInputFocus() else deactivateInputFocus()
-                                },
-                                dark = panelState.value.darkTheme,
-                            )
-                        }
-                    }
+                    AnswerPanelContent(
+                        state = panelState.value.session,
+                        modelName = panelState.value.modelName,
+                        quickMode = panelState.value.quickMode,
+                        onSend = callbacks.onSend,
+                        onStop = callbacks.onStop,
+                        onCapture = callbacks.onCapture,
+                        onRetry = callbacks.onRetry,
+                        onClose = callbacks.onClose,
+                        lastAnswer = panelState.value.lastAnswer,
+                        localError = panelState.value.localError,
+                        onOpenSettings = callbacks.onOpenSettings,
+                        flashToken = panelState.value.flashToken,
+                        lastFlashedToken = lastFlashedToken.intValue,
+                        onFlashShown = { lastFlashedToken.intValue = it },
+                        onInputFocusChanged = { focused ->
+                            if (focused) activateInputFocus() else deactivateInputFocus()
+                        },
+                        dark = panelState.value.darkTheme,
+                    )
                 }
             }
         }
@@ -235,7 +270,10 @@ class AnswerPanelWindow(
         attached = true
         hidden = false
         hiddenConfirmed = false
-        minimizedState.value = false
+        docked = false
+        windowView.translationX = 0f
+        windowView.alpha = 1f
+        onPanelVisibleChanged(true)
         playEntrance(windowView)
     }
 
@@ -250,56 +288,192 @@ class AnswerPanelWindow(
 
     /**
      * Bumps the capture-highlight token, so the content flashes its 180ms accent border. While
-     * the panel is minimized there is no border to flash, so the bump is skipped entirely and a
-     * later restore does not replay it (Spec §8.1).
+     * the panel is docked behind its arrow there is no border to flash, so the bump is skipped
+     * entirely and a later restore does not replay it (Spec §8.1).
      */
     fun flashEdgeHighlight() {
-        if (minimizedState.value) return
+        if (docked) return
         panelState.value = panelState.value.copy(flashToken = flashTokens.bump())
     }
 
-    /** Collapses the panel into its 44dp edge handle, keeping [lastPanelY] for restore. */
-    fun minimize() {
-        if (!attached || minimizedState.value) return
-        minimizedState.value = true
-        val layoutParams = params ?: return
-        val screen = screenSize(context)
-        val view = root ?: return
-        lastPanelY = layoutParams.y
-        val handleSize = context.dp(HANDLE_SIZE_DP)
-        val onLeftHalf = layoutParams.x + layoutParams.width / 2 < screen.x / 2
-        minimizedOnLeft = onLeftHalf
-        deactivateInputFocus()
-        layoutParams.width = handleSize
-        layoutParams.height = handleSize
-        layoutParams.x = if (onLeftHalf) 0 else screen.x - handleSize
-        layoutParams.y = lastPanelY.coerceIn(
-            context.dp(EDGE_INSET_DP),
-            (screen.y - handleSize - context.dp(EDGE_INSET_DP)).coerceAtLeast(context.dp(EDGE_INSET_DP)),
-        )
-        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+    /**
+     * Drops the one-shot drag hint early. The prototype hides it on drag start, collapse and exit
+     * (`hideDragHint`), so it never outlives the moment it is useful.
+     */
+    fun dismissDragHint() {
+        if (!dragHintShowing) return
+        dragHintShowing = false
+        onDragHintDismissed()
     }
 
-    /** Restores the panel at the vertical position it had before minimizing. */
-    fun restore() {
-        if (!attached || !minimizedState.value) return
-        minimizedState.value = false
-        val layoutParams = params ?: return
-        val view = root ?: return
-        val screen = screenSize(context)
-        lastScreen = screen
-        val height = panelHeight
-        layoutParams.width = panelWidth
-        layoutParams.height = height
-        layoutParams.x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
-        layoutParams.y = lastPanelY.coerceIn(0, (screen.y - height).coerceAtLeast(0))
-        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+    /** Tells the panel that the hint bubble is on screen, so a drag or collapse can drop it. */
+    fun markDragHintShown() {
+        dragHintShowing = true
     }
 
     /**
-     * Re-anchors the panel or its handle after a configuration change (Spec §14, I6). Geometry
-     * only: the window, its composition and the running stream are left untouched, and a window
-     * hidden for capture stays hidden.
+     * Docks the panel to the nearer edge and leaves the edge arrow behind (prototype `hideTo`).
+     * Used by the controller when it wants the panel out of the way without closing the session.
+     */
+    fun dock(side: DockSide? = null) {
+        if (!attached || docked) return
+        val layoutParams = params ?: return
+        val screen = screenSize(context)
+        val chosen = side ?: if (layoutParams.x + layoutParams.width / 2 < screen.x / 2) {
+            DockSide.Left
+        } else {
+            DockSide.Right
+        }
+        dockTo(chosen)
+    }
+
+    /**
+     * Brings a docked panel back (prototype `restoreHiddenFloat`): it reappears at its docked
+     * position and slides in from the same edge. A no-op for a panel that is not docked.
+     */
+    fun undock() {
+        if (!attached || !docked) return
+        val layoutParams = params ?: return
+        val view = root ?: return
+        docked = false
+        dockAnimator?.cancel()
+        dockAnimator = null
+        onPanelVisibleChanged(true)
+        view.translationX = 0f
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
+        layoutParams.flags =
+            layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        val start = if (dockedSide == DockSide.Left) -DOCK_SLIDE_FRACTION else DOCK_SLIDE_FRACTION
+        view.translationX = view.width * start
+        view.alpha = 0f
+        view.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(Tokens.DockDurationMs.toLong())
+            .start()
+    }
+
+    /**
+     * Settles the panel after a header drag (prototype `pointerup`): dock to an edge it was
+     * thrown past, otherwise rebound to a 14dp gap on all four sides.
+     */
+    private fun settleAfterDrag(velocityX: Float) {
+        if (!attached || docked) return
+        val layoutParams = params ?: return
+        val screen = screenSize(context)
+        val side = OverlayGeometry.dockSideAfterDrag(
+            center = layoutParams.x + layoutParams.width / 2f,
+            screenW = screen.x,
+            velocityX = velocityX,
+        )
+        if (side != null) {
+            dockTo(side)
+            return
+        }
+        val rect = OverlayGeometry.snapWithinScreen(
+            x = layoutParams.x,
+            y = layoutParams.y,
+            screenW = screen.x,
+            screenH = screen.y,
+            viewW = layoutParams.width,
+            viewH = layoutParams.height,
+            gap = context.dp(Tokens.FloatingEdgeGap.value),
+        )
+        lastPanelY = rect.y
+        animateTo(rect.x, rect.y)
+    }
+
+    /**
+     * Slides the panel out toward [side] and reports where the edge arrow belongs. The window
+     * stays attached but invisible and untouchable; the arrow is the only way back.
+     */
+    private fun dockTo(side: DockSide) {
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val screen = screenSize(context)
+        val rect = OverlayGeometry.dockedRect(
+            side = side,
+            top = layoutParams.y,
+            screenW = screen.x,
+            screenH = screen.y,
+            viewW = layoutParams.width,
+            viewH = layoutParams.height,
+            gap = context.dp(Tokens.FloatingEdgeGap.value),
+        )
+        // `initFloatingDrag(panel, …, { arrowOffset: 110 })`: the arrow hangs 110dp below the top.
+        val arrowTop = OverlayGeometry.edgeArrowTop(
+            windowTop = rect.y,
+            offset = context.dp(PANEL_ARROW_OFFSET_DP),
+            screenH = screen.y,
+            arrowH = context.dp(Tokens.EdgeArrowHeight.value),
+        )
+        docked = true
+        dockedSide = side
+        dockedTop = rect.y
+        lastPanelY = rect.y
+        dismissDragHint()
+        deactivateInputFocus()
+        onPanelVisibleChanged(false)
+        layoutParams.x = rect.x
+        layoutParams.y = rect.y
+        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        cancelEntryAnimation()
+        dockAnimator?.cancel()
+        dockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Tokens.DockDurationMs.toLong()
+            addUpdateListener { animator ->
+                val fraction = animator.animatedFraction
+                val exit = if (side == DockSide.Left) -DOCK_SLIDE_FRACTION else DOCK_SLIDE_FRACTION
+                view.translationX = view.width * exit * fraction
+                view.alpha = 1f - fraction
+            }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        dockAnimator = null
+                        view.translationX = 0f
+                        view.alpha = 1f
+                        view.visibility = View.INVISIBLE
+                        layoutParams.flags =
+                            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        if (attached) {
+                            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                        }
+                        if (docked) onDocked(dockedSide, arrowTop)
+                    }
+                },
+            )
+            start()
+        }
+    }
+
+    /** Animates the panel to ([x], [y]) with the prototype's `.snapping` 220ms ease-out. */
+    private fun animateTo(x: Int, y: Int) {
+        val layoutParams = params ?: return
+        val view = root ?: return
+        val startX = layoutParams.x
+        val startY = layoutParams.y
+        dockAnimator?.cancel()
+        dockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Tokens.DockDurationMs.toLong()
+            addUpdateListener { animator ->
+                val fraction = animator.animatedFraction
+                layoutParams.x = (startX + (x - startX) * fraction).roundToInt()
+                layoutParams.y = (startY + (y - startY) * fraction).roundToInt()
+                if (attached) {
+                    runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                }
+            }
+            start()
+        }
+    }
+
+    /**
+     * Re-anchors the panel or its docked position after a configuration change (Spec §14, I6).
+     * Geometry only: the window, its composition and the running stream are left untouched, and a
+     * window hidden for capture stays hidden.
      */
     fun reanchor() {
         if (!attached || dismissing) return
@@ -307,34 +481,32 @@ class AnswerPanelWindow(
         val view = root ?: return
         val screen = screenSize(context)
         if (screen.x <= 0 || screen.y <= 0) return
-        val previous = lastScreen ?: screen
 
-        val rect = if (minimizedState.value) {
-            OverlayGeometry.minimizedHandle(
-                onLeftEdge = minimizedOnLeft,
-                lastPanelY = lastPanelY,
+        val rect = if (docked) {
+            OverlayGeometry.dockedRect(
+                side = dockedSide,
+                top = dockedTop,
                 screenW = screen.x,
                 screenH = screen.y,
-                handleSize = context.dp(HANDLE_SIZE_DP),
-                edgeInset = context.dp(EDGE_INSET_DP),
-            )
+                viewW = layoutParams.width,
+                viewH = layoutParams.height,
+                gap = context.dp(Tokens.FloatingEdgeGap.value),
+            ).also { dockedTop = it.y }
         } else {
             OverlayGeometry.reanchoredPanel(
                 x = layoutParams.x,
                 y = layoutParams.y,
-                previousHeight = layoutParams.height,
-                previousScreenH = previous.y,
                 screenW = screen.x,
                 screenH = screen.y,
                 horizontalMargin = context.dp(PANEL_HORIZONTAL_MARGIN_DP),
                 fraction = PANEL_HEIGHT_FRACTION,
+                referenceHeight = referenceHeightPx,
             ).also { lastPanelY = it.y }
         }
         layoutParams.x = rect.x
         layoutParams.y = rect.y
         layoutParams.width = rect.width
         layoutParams.height = rect.height
-        lastScreen = screen
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
@@ -359,6 +531,7 @@ class AnswerPanelWindow(
             return
         }
         cancelEntryAnimation()
+        cancelDockAnimation()
         val reducedMotion = !ValueAnimator.areAnimatorsEnabled()
         dismissing = true
         dismissCallback = onDismissed
@@ -400,7 +573,8 @@ class AnswerPanelWindow(
         hidden = false
         hiddenConfirmed = false
         inputFocusable = false
-        minimizedState.value = false
+        docked = false
+        dragHintShowing = false
     }
 
     private fun playEntrance(view: View) {
@@ -451,8 +625,15 @@ class AnswerPanelWindow(
         animator?.cancel()
     }
 
+    private fun cancelDockAnimation() {
+        val animator = dockAnimator
+        dockAnimator = null
+        animator?.cancel()
+    }
+
     private fun cancelAnimations() {
         cancelEntryAnimation()
+        cancelDockAnimation()
         exitAnimator?.cancel()
         exitAnimator = null
     }
@@ -470,10 +651,13 @@ class AnswerPanelWindow(
             hiddenConfirmed = false
             val view = root
             if (view == null || !attached) return true
-            view.visibility = View.VISIBLE
+            // A docked panel was only hidden for the screenshot: it goes back behind its arrow.
+            view.visibility = if (docked) View.INVISIBLE else View.VISIBLE
             val layoutParams = params ?: return false
-            layoutParams.flags =
-                layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (!docked) {
+                layoutParams.flags =
+                    layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
             return runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
         }
 
@@ -516,7 +700,7 @@ class AnswerPanelWindow(
 
     /**
      * Restores the non-focusable, self-contained window after the input loses focus, the panel is
-     * minimized or the panel is closed. Idempotent and never throws.
+     * docked or the panel is closed. Idempotent and never throws.
      */
     fun deactivateInputFocus() {
         if (!inputFocusable) return
@@ -543,47 +727,37 @@ class AnswerPanelWindow(
     }
 
     private fun moveBy(dx: Float, dy: Float) {
-        if (minimizedState.value) return
+        if (docked) return
         val layoutParams = params ?: return
         val view = root ?: return
         val screen = screenSize(context)
-        layoutParams.x = (layoutParams.x + dx).roundToInt()
-            .coerceIn(0, (screen.x - layoutParams.width).coerceAtLeast(0))
-        layoutParams.y = (layoutParams.y + dy).roundToInt()
-            .coerceIn(0, (screen.y - layoutParams.height).coerceAtLeast(0))
+        // The prototype lets a dragged window hang 64px off either side and below the bottom, so
+        // a release past an edge can be told apart from an ordinary drag.
+        val sliver = context.dp(Tokens.FloatingVisibleSliver.value)
+        layoutParams.x = OverlayGeometry.clampDragX(
+            x = (layoutParams.x + dx).roundToInt(),
+            screenW = screen.x,
+            viewW = layoutParams.width,
+            sliver = sliver,
+        )
+        layoutParams.y = OverlayGeometry.clampDragY(
+            y = (layoutParams.y + dy).roundToInt(),
+            screenH = screen.y,
+            viewH = layoutParams.height,
+            sliver = sliver,
+        )
         if (attached) {
             runCatching { windowManager.updateViewLayout(view, layoutParams) }
         }
     }
 
-    /**
-     * Ends a header drag at the finger's screen position. The panel is nearly screen-wide, so
-     * the touch point (not the window box) decides whether the release was near an edge.
-     */
-    private fun endDragAt(touchX: Float, touchY: Float) {
-        if (!attached || minimizedState.value) return
-        val screen = screenSize(context)
-        val threshold = context.dp(MINIMIZE_THRESHOLD_DP)
-        val nearSide = SnapMath.shouldMinimizeAfterDrag(
-            x = touchX,
-            screenW = screen.x,
-            viewW = 0,
-            threshold = threshold,
-        )
-        val nearBottom = SnapMath.isNearBottomEdge(
-            y = touchY,
-            screenH = screen.y,
-            viewH = 0,
-            threshold = threshold,
-        )
-        if (nearSide || nearBottom) {
-            minimize()
-        }
-    }
+    @VisibleForTesting
+    internal val isDocked: Boolean
+        get() = docked
 
     @VisibleForTesting
-    internal val isMinimized: Boolean
-        get() = minimizedState.value
+    internal val dockedEdge: DockSide
+        get() = dockedSide
 
     @VisibleForTesting
     internal val isAttached: Boolean
@@ -627,6 +801,19 @@ class AnswerPanelWindow(
     internal val windowHeight: Int
         get() = params?.height ?: 0
 
+    /** The window's current screen rectangle, or null while it is not attached. */
+    val bounds: OverlayRect?
+        get() {
+            if (!attached) return null
+            val layoutParams = params ?: return null
+            return OverlayRect(
+                x = layoutParams.x,
+                y = layoutParams.y,
+                width = layoutParams.width,
+                height = layoutParams.height,
+            )
+        }
+
     @VisibleForTesting
     internal val isFocusableWindow: Boolean
         get() = params?.let {
@@ -661,18 +848,21 @@ class AnswerPanelWindow(
     @VisibleForTesting
     internal fun dragBy(dx: Float, dy: Float) = moveBy(dx, dy)
 
+    /** Simulates a header-drag release at [velocityX] px/ms, for device verification. */
     @VisibleForTesting
-    internal fun endDragAtForTest(x: Float, y: Float) = endDragAt(x, y)
+    internal fun endDragAtForTest(velocityX: Float = 0f) = settleAfterDrag(velocityX)
 
     private companion object {
         const val PANEL_HORIZONTAL_MARGIN_DP = 24f
-        const val PANEL_BOTTOM_MARGIN_DP = 24f
         const val PANEL_HEIGHT_FRACTION = 0.62f
-        const val HANDLE_SIZE_DP = 44f
-        const val EDGE_INSET_DP = 8f
         const val DRAG_SLOP_DP = 8f
         const val HEADER_DRAG_HEIGHT_DP = 64f
         const val INPUT_TOUCH_ZONE_DP = 96f
-        const val MINIMIZE_THRESHOLD_DP = 24f
+
+        /** `initFloatingDrag(panel, …, { arrowOffset: 110 })`. */
+        const val PANEL_ARROW_OFFSET_DP = 110f
+
+        /** `.panel.docking-left { transform: translateX(-120%) }`. */
+        const val DOCK_SLIDE_FRACTION = 1.2f
     }
 }

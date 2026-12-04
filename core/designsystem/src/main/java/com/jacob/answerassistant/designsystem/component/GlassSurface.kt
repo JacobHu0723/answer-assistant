@@ -14,8 +14,9 @@ import com.jacob.answerassistant.designsystem.theme.Tokens
 
 /**
  * Translucent material approximation for floating surfaces: tinted fill, 1dp edge highlight and
- * a soft drop shadow. Android cannot blur other apps' pixels, so this stands in for real backdrop
- * blur (Spec §12.3).
+ * a soft drop shadow. The fill is the translucent tint because in-app surfaces can have a real
+ * backdrop blur painted under them (Spec §12.3); overlay windows, which cannot, use
+ * [com.jacob.answerassistant.designsystem.theme.GlassColors.opaqueFill] instead.
  *
  * [glassModifier] is a caller-supplied draw modifier (the app passes a real backdrop blur, R67).
  * It is drawn above the fallback fill but below the edge highlight, so a supported device shows
@@ -25,10 +26,10 @@ import com.jacob.answerassistant.designsystem.theme.Tokens
 fun GlassSurface(
     modifier: Modifier = Modifier,
     glassModifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(Tokens.TabBarShapeRadius),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glass = LocalGlassColors.current
-    val shape = RoundedCornerShape(Tokens.TabBarShapeRadius)
 
     Box(
         modifier = modifier

@@ -37,7 +37,7 @@ class LaunchImportScreenTest {
     }
 
     @Test
-    fun capturing_shows_the_status_card_and_exits_from_it() {
+    fun capturing_shows_the_live_status_and_the_run_button_exits() {
         var exits = 0
         composeRule.setContent {
             AnswerTheme {
@@ -48,21 +48,39 @@ class LaunchImportScreenTest {
         composeRule.onNodeWithTag(LAUNCH_STATUS_CARD_TAG).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.launch_status_title)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.launch_status_body)).assertIsDisplayed()
-        composeRule.onNodeWithTag(LAUNCH_EXIT_TAG).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(LAUNCH_RUN_TAG).assertIsDisplayed().performClick()
 
         assertEquals(1, exits)
     }
 
     @Test
-    fun the_status_card_is_gone_when_capture_stopped() {
+    fun idle_shows_the_idle_status_and_the_run_button_starts() {
+        var starts = 0
         composeRule.setContent {
             AnswerTheme {
-                LaunchImportScreen(isCapturing = false)
+                LaunchImportScreen(isCapturing = false, onStartCapture = { starts++ })
             }
         }
 
-        composeRule.onNodeWithTag(LAUNCH_STATUS_CARD_TAG).assertDoesNotExist()
-        composeRule.onNodeWithTag(LAUNCH_EXIT_TAG).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.launch_status_idle_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.launch_status_idle_body)).assertIsDisplayed()
+        composeRule.onNodeWithTag(LAUNCH_RUN_TAG).assertIsDisplayed().performClick()
+
+        assertEquals(1, starts)
+    }
+
+    @Test
+    fun the_permission_strip_opens_the_settings_tab() {
+        var opened = 0
+        composeRule.setContent {
+            AnswerTheme {
+                LaunchImportScreen(onOpenPermissions = { opened++ })
+            }
+        }
+
+        composeRule.onNodeWithTag(LAUNCH_PERMISSION_STRIP_TAG).assertIsDisplayed().performClick()
+
+        assertEquals(1, opened)
     }
 
     @Test

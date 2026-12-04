@@ -24,6 +24,9 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            // MockK attaches its agent in-process; without this, the JVM refuses self-attach
+            // and MockK falls back to a helper process that the sandbox blocks.
+            all { test -> test.jvmArgs("-Djdk.attach.allowAttachSelf=true") }
         }
     }
 
@@ -64,6 +67,12 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockk)
+    // Compose UI tests run on the JVM under Robolectric too, so the overlay's stateless content
+    // can be measured without a device. The `ComponentActivity` host comes from the
+    // `debugImplementation` test manifest below, which is why these live in `src/testDebug`.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)

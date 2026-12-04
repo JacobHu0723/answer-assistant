@@ -1,43 +1,36 @@
 package com.jacob.answerassistant.ui.history
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,26 +41,50 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.isSystemInDarkTheme
 import coil.compose.AsyncImage
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.designsystem.component.AppButton
+import com.jacob.answerassistant.designsystem.component.AppDialog
+import com.jacob.answerassistant.designsystem.component.ButtonTone
+import com.jacob.answerassistant.designsystem.component.CircleIconButton
+import com.jacob.answerassistant.designsystem.component.DialogActionButton
+import com.jacob.answerassistant.designsystem.component.GlassCard
+import com.jacob.answerassistant.designsystem.component.ScreenEnter
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
+import com.jacob.answerassistant.designsystem.icon.AnswerIcons
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
 import com.jacob.answerassistant.session.RecoveryAction
 import com.jacob.answerassistant.session.SessionState
 import java.io.File
+import java.time.ZoneId
 
 /** Test tags used by the detail screen. */
 const val DETAIL_COPY_TAG = "detail_copy"
@@ -83,11 +100,19 @@ const val DETAIL_DELETE_DIALOG_TAG = "detail_delete_dialog"
 const val DETAIL_DELETE_CONFIRM_TAG = "detail_delete_confirm"
 const val DETAIL_DELETE_CANCEL_TAG = "detail_delete_cancel"
 const val DETAIL_IMAGE_MISSING_TAG = "detail_image_missing"
+const val DETAIL_IMAGE_TAG = "detail_image"
+const val DETAIL_IMAGE_ZOOM_TAG = "detail_image_zoom"
+const val DETAIL_IMAGE_PREVIEW_TAG = "detail_image_preview"
+const val DETAIL_META_TAG = "detail_meta"
 
 /**
- * Session detail (R47): a collapsible original screenshot, a header copy-all action, the
- * message list (user bubbles, rendered answers, collapsed thinking), and a bottom input with
- * send, stop and regenerate. Stateless so instrumented tests can render it with sample data.
+ * Session detail, ported from the prototype's `#screen-detail`: a round back button with a 17sp
+ * 「解答详情」 title and a plain delete action, the meta row (timestamp · model chip · turn count),
+ * a 156dp screenshot card with a zoom control, the folded thinking card, and the answer card
+ * whose hairline footer carries 复制全文 / 重新生成. A gradient composer pinned to the bottom
+ * holds the follow-up input.
+ *
+ * Stateless so instrumented tests can render it with sample data.
  */
 @Composable
 fun SessionDetailScreen(
@@ -110,491 +135,797 @@ fun SessionDetailScreen(
     val streaming = streamingState != null && streamingState.sessionId == sessionId
     // Only this session's errors belong here; capture failures carry an empty id and are shown
     // by the overlay instead of every detail screen (R47).
-    val streamError = (state as? SessionState.Error)
-        ?.takeIf { it.sessionId == sessionId }
+    val streamError = (state as? SessionState.Error)?.takeIf { it.sessionId == sessionId }
     val lastMessageIsAssistant = messages.lastOrNull()?.role == ROLE_ASSISTANT
     val questionPrefix = stringResource(R.string.detail_copy_question_prefix)
+    val copyText = remember(messages, questionPrefix) {
+        buildCopyText(messages, questionPrefix)
+    }
+    val clipboard = LocalClipboardManager.current
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        DetailHeader(
-            title = session?.title.orEmpty().ifBlank { stringResource(R.string.detail_title_placeholder) },
-            copyText = remember(messages, questionPrefix) {
-                buildCopyText(messages, questionPrefix)
+    if (showDeleteConfirm) {
+        DeleteSessionDialog(
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                onDelete()
             },
-            canDelete = session != null,
-            onBack = onBack,
-            onDelete = onDelete,
         )
+    }
 
-        if (!isLoaded) {
-            Box(
+    ScreenEnter(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                // The app shell leaves IME insets to the screen (no windowSoftInputMode), so the
+                // composer must lift itself above the keyboard.
+                .imePadding(),
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Tokens.PageHorizontalPadding)
+                    // 96dp clears the floating composer (prototype `padding-bottom:96px`).
+                    .padding(top = 8.dp, bottom = 96.dp),
             ) {
-                CircularProgressIndicator()
-            }
-        } else if (session == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.detail_not_found),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                DetailTopBar(
+                    title = stringResource(R.string.detail_title_placeholder),
+                    canDelete = session != null,
+                    onBack = onBack,
+                    onDelete = { showDeleteConfirm = true },
                 )
-            }
-        } else {
-            CollapsibleImage(session = session)
 
-            if (streaming) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp),
-                )
-            }
+                when {
+                    !isLoaded -> CenteredState { CircularProgressIndicator() }
 
-            if (messages.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.detail_empty_messages),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    session == null -> CenteredState {
+                        Text(
+                            text = stringResource(R.string.detail_not_found),
+                            color = LocalAppColors.current.muted,
+                            fontSize = 15.sp,
+                        )
+                    }
+
+                    messages.isEmpty() -> CenteredState {
+                        Text(
+                            text = stringResource(R.string.detail_empty_messages),
+                            color = LocalAppColors.current.muted,
+                            fontSize = 15.sp,
+                        )
+                    }
+
+                    else -> DetailContent(
+                        session = session,
+                        messages = messages,
+                        streaming = streaming,
+                        streamingState = streamingState,
+                        streamError = streamError,
+                        lastMessageIsAssistant = lastMessageIsAssistant,
+                        darkTheme = darkTheme,
+                        onCopy = { clipboard.setText(AnnotatedString(copyText)) },
+                        onRegenerate = onRegenerate,
+                        onOpenSettings = onOpenSettings,
                     )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
-                        if (message.role == ROLE_USER) {
-                            UserBubble(text = message.content)
-                        } else {
-                            val isLast = index == messages.lastIndex
-                            val streamed = isLast && streaming
-                            AssistantAnswer(
-                                content = if (streamed) streamingState?.answer.orEmpty() else message.content,
-                                reasoning = if (streamed) {
-                                    streamingState?.reasoning.orEmpty()
-                                } else {
-                                    message.reasoning.orEmpty()
-                                },
-                                streaming = streamed,
-                                dark = darkTheme,
-                                stopped = !streamed && message.status == STATUS_STOPPED,
-                            )
-                        }
-                    }
-                }
             }
 
-            if (streamError != null) {
-                // 重试 regenerates the last assistant answer; a setup failure with no
-                // assistant message to replace offers the message and settings only (T18
-                // review F4).
-                StreamErrorActions(
-                    message = streamError.message,
-                    actions = if (lastMessageIsAssistant) {
-                        streamError.actions
-                    } else {
-                        streamError.actions - RecoveryAction.RETRY
-                    },
-                    onRetry = onRegenerate,
-                    onOpenSettings = onOpenSettings,
-                )
-            }
-        }
-
-        // Always present so the first store emission does not flash the input away.
-        if (actionRejected) {
-            Text(
-                text = stringResource(R.string.detail_other_stream_busy),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .testTag(DETAIL_BUSY_TAG),
+            DetailComposer(
+                streaming = streaming,
+                enabled = isLoaded,
+                actionRejected = actionRejected,
+                onSend = onSend,
+                onStop = onStop,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-
-        DetailInputBar(
-            streaming = streaming,
-            enabled = isLoaded,
-            canRegenerate = !streaming && lastMessageIsAssistant,
-            onSend = onSend,
-            onStop = onStop,
-            onRegenerate = onRegenerate,
-        )
     }
 }
 
 @Composable
-private fun DetailHeader(
+private fun DetailTopBar(
     title: String,
-    copyText: String,
     canDelete: Boolean,
     onBack: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
-    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    val colors = LocalAppColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            .padding(top = 6.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.detail_back),
-            )
-        }
+        CircleIconButton(
+            icon = AnswerIcons.ChevronLeft,
+            contentDescription = stringResource(R.string.detail_back),
+            onClick = onBack,
+        )
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight(680),
             maxLines = 1,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 2.dp),
         )
-        IconButton(
-            onClick = { showDeleteConfirm = true },
-            enabled = canDelete,
-            modifier = Modifier.testTag(DETAIL_DELETE_TAG),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
+        if (canDelete) {
+            CircleIconButton(
+                icon = AnswerIcons.Trash,
                 contentDescription = stringResource(R.string.detail_delete),
+                onClick = onDelete,
+                modifier = Modifier.testTag(DETAIL_DELETE_TAG),
+                plain = true,
             )
         }
-        IconButton(
-            onClick = { clipboard.setText(AnnotatedString(copyText)) },
-            enabled = copyText.isNotBlank(),
-            modifier = Modifier.testTag(DETAIL_COPY_TAG),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.ContentCopy,
-                contentDescription = stringResource(R.string.detail_copy),
+    }
+}
+
+@Composable
+private fun CenteredState(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(240.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun DetailContent(
+    session: SessionEntity,
+    messages: List<MessageEntity>,
+    streaming: Boolean,
+    streamingState: SessionState.Streaming?,
+    streamError: SessionState.Error?,
+    lastMessageIsAssistant: Boolean,
+    darkTheme: Boolean,
+    onCopy: () -> Unit,
+    onRegenerate: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        DetailMetaRow(session = session, messages = messages)
+        OriginalImageCard(session = session)
+        Spacer(Modifier.height(12.dp))
+
+        // The capture flow seeds the conversation with a synthetic question; the prototype's
+        // detail page shows the screenshot instead, so that row stays out of the layout.
+        val visible = detailVisibleMessages(messages)
+        visible.forEachIndexed { index, message ->
+            val isLast = index == visible.lastIndex
+            val streamed = isLast && streaming
+            if (message.role == ROLE_USER) {
+                UserBubble(text = message.content)
+                Spacer(Modifier.height(10.dp))
+                return@forEachIndexed
+            }
+
+            val content = if (streamed) streamingState?.answer.orEmpty() else message.content
+            val reasoning = if (streamed) {
+                streamingState?.reasoning.orEmpty()
+            } else {
+                message.reasoning.orEmpty()
+            }
+            // Freeze the elapsed counter once answer text starts: the thinking phase is over
+            // even though the stream continues (T18 review F5).
+            val thinking = streamed && content.isBlank()
+            val stopped = !streamed && message.status == STATUS_STOPPED
+            val showActions = isLast && !streaming && lastMessageIsAssistant
+
+            if (reasoning.isNotBlank() || thinking) {
+                ThinkingSection(
+                    reasoning = reasoning,
+                    streaming = thinking,
+                    showBeforeReasoning = content.isBlank(),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            if (content.isNotBlank() || streamed || stopped || showActions) {
+                AnswerSection(
+                    content = content,
+                    streaming = streamed,
+                    dark = darkTheme,
+                    stopped = stopped,
+                    showActions = showActions,
+                    onCopy = onCopy,
+                    onRegenerate = onRegenerate,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        if (streamError != null) {
+            // 重试 regenerates the last assistant answer; a setup failure with no assistant
+            // message to replace offers the message and settings only (T18 review F4).
+            StreamErrorCard(
+                message = streamError.message,
+                actions = if (lastMessageIsAssistant) {
+                    streamError.actions
+                } else {
+                    streamError.actions - RecoveryAction.RETRY
+                },
+                onRetry = onRegenerate,
+                onOpenSettings = onOpenSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailMetaRow(session: SessionEntity, messages: List<MessageEntity>) {
+    val colors = LocalAppColors.current
+    val todayLabel = stringResource(R.string.history_group_today)
+    val yesterdayLabel = stringResource(R.string.history_group_yesterday)
+    val timestamp = remember(session.updatedAt, todayLabel, yesterdayLabel) {
+        detailTimestamp(
+            millis = session.updatedAt,
+            now = System.currentTimeMillis(),
+            zone = ZoneId.systemDefault(),
+            todayLabel = todayLabel,
+            yesterdayLabel = yesterdayLabel,
+        )
+    }
+    val modelLabel = remember(session.modelId) { detailModelLabel(session.modelId) }
+    val turns = remember(messages) { detailTurnCount(messages) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag(DETAIL_META_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (timestamp.isNotEmpty()) {
+            Text(text = timestamp, color = colors.muted, fontSize = 13.sp)
+        }
+        if (modelLabel.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.accentSoft)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = modelLabel,
+                    color = colors.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight(600),
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.detail_turns, turns),
+            color = colors.muted,
+            fontSize = 13.sp,
+        )
+    }
+}
+
+/**
+ * The prototype's `.image-card`: a 156dp card holding the original screenshot with a zoom control
+ * in the bottom-right corner. A missing file keeps the card's shape and says so (M6).
+ */
+@Composable
+private fun OriginalImageCard(session: SessionEntity) {
+    val colors = LocalAppColors.current
+    val imageExists = remember(session.imagePath) {
+        originalImageExists(session.imagePath) { File(it).exists() }
+    }
+    var previewing by rememberSaveable(session.id) { mutableStateOf(false) }
+
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(156.dp)
+            .testTag(DETAIL_IMAGE_TAG),
+    ) {
+        if (!imageExists) {
+            Text(
+                text = stringResource(R.string.detail_image_missing),
+                color = colors.muted,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .testTag(DETAIL_IMAGE_MISSING_TAG),
+            )
+        } else {
+            AsyncImage(
+                model = remember(session.imagePath) { File(session.imagePath) },
+                contentDescription = stringResource(R.string.detail_original_image),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            CircleIconButton(
+                icon = AnswerIcons.Image,
+                contentDescription = stringResource(R.string.detail_show_image),
+                onClick = { previewing = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .testTag(DETAIL_IMAGE_ZOOM_TAG),
             )
         }
     }
 
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            modifier = Modifier.testTag(DETAIL_DELETE_DIALOG_TAG),
-            title = { Text(stringResource(R.string.detail_delete_title)) },
-            text = { Text(stringResource(R.string.detail_delete_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete()
-                    },
-                    modifier = Modifier.testTag(DETAIL_DELETE_CONFIRM_TAG),
-                ) {
-                    Text(
-                        text = stringResource(R.string.detail_delete_confirm),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteConfirm = false },
-                    modifier = Modifier.testTag(DETAIL_DELETE_CANCEL_TAG),
-                ) {
-                    Text(stringResource(R.string.detail_delete_cancel))
-                }
-            },
+    if (previewing && imageExists) {
+        ImagePreviewDialog(
+            path = session.imagePath,
+            onDismiss = { previewing = false },
+        )
+    }
+}
+
+/** Full-screen view of the original screenshot; a tap anywhere dismisses. */
+@Composable
+private fun ImagePreviewDialog(path: String, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.88f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .testTag(DETAIL_IMAGE_PREVIEW_TAG),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = remember(path) { File(path) },
+                contentDescription = stringResource(R.string.detail_original_image),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThinkingSection(
+    reasoning: String,
+    streaming: Boolean,
+    showBeforeReasoning: Boolean,
+) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        ThinkingCard(
+            reasoning = reasoning,
+            streaming = streaming,
+            showBeforeReasoning = showBeforeReasoning,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         )
     }
 }
 
 @Composable
-private fun CollapsibleImage(session: SessionEntity) {
-    // Cleanup, restore or a manual deletion can remove the screenshot; show a compact row
-    // instead of an expand control that would reveal an empty placeholder (M6).
-    val imageExists = remember(session.imagePath) {
-        originalImageExists(session.imagePath) { File(it).exists() }
-    }
-    if (!imageExists) {
-        Text(
-            text = stringResource(R.string.detail_image_missing),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun AnswerSection(
+    content: String,
+    streaming: Boolean,
+    dark: Boolean,
+    stopped: Boolean,
+    showActions: Boolean,
+    onCopy: () -> Unit,
+    onRegenerate: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag(DETAIL_IMAGE_MISSING_TAG),
-        )
-        return
-    }
-
-    var expanded by rememberSaveable(session.id) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        TextButton(
-            onClick = { expanded = !expanded },
-            modifier = Modifier.padding(start = 8.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp),
         ) {
-            Icon(
-                imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.size(6.dp))
-            Text(
-                text = stringResource(
-                    if (expanded) R.string.detail_hide_image else R.string.detail_show_image,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        if (expanded) {
-            AsyncImage(
-                model = remember(session.imagePath) { File(session.imagePath) },
-                contentDescription = stringResource(R.string.detail_original_image),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 240.dp)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
+            when {
+                content.isNotBlank() -> {
+                    // Single source of truth for the rendered size. Deliberately not keyed on
+                    // content: streaming grows the answer and every report replaces the value.
+                    var measuredPx by remember { mutableIntStateOf(0) }
+                    // Android WebView maps CSS px to density-independent pixels for this page
+                    // (devicePixelRatio == Compose density with width=device-width/initial-scale=1),
+                    // so the reported height is already dp; dividing by density would shrink it.
+                    val answerHeight = if (measuredPx > 0) {
+                        measuredPx.dp
+                    } else {
+                        estimatedAnswerHeight(content)
+                    }
+                    AnswerWebView(
+                        // Transparent: the glass card supplies the surface and the renderer
+                        // switches to the prototype's answer-card typography.
+                        state = AnswerRenderState(
+                            markdown = content,
+                            dark = dark,
+                            transparent = true,
+                            detail = true,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(answerHeight),
+                        onContentHeight = { measuredPx = it },
+                    )
+                }
+
+                streaming -> Text(
+                    text = stringResource(R.string.detail_streaming),
+                    color = colors.muted,
+                    fontSize = 14.sp,
+                )
+
+                else -> Unit
+            }
+
+            // Stopping during the thinking phase leaves no answer text, but the row is still
+            // stopped and must be labelled (Spec §10.5). `stopped` is never true for done/error
+            // or the streaming row itself.
+            if (stopped) {
+                Text(
+                    text = stringResource(R.string.detail_stopped),
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            if (showActions) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 10.dp),
+                    thickness = 1.dp,
+                    color = colors.line,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppButton(
+                        text = stringResource(R.string.detail_copy),
+                        onClick = onCopy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(DETAIL_COPY_TAG),
+                        tone = ButtonTone.Secondary,
+                        icon = AnswerIcons.Copy,
+                        height = 42.dp,
+                        radius = 14.dp,
+                        fontSize = 14.sp,
+                    )
+                    AppButton(
+                        text = stringResource(R.string.detail_regenerate),
+                        onClick = onRegenerate,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(DETAIL_REGENERATE_TAG),
+                        tone = ButtonTone.Secondary,
+                        icon = AnswerIcons.Refresh,
+                        height = 42.dp,
+                        radius = 14.dp,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun UserBubble(text: String) {
+    val colors = LocalAppColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(0.85f),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.85f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.accentSoft)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                color = colors.text,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
             )
         }
     }
 }
 
 @Composable
-private fun AssistantAnswer(
-    content: String,
-    reasoning: String,
-    streaming: Boolean,
-    dark: Boolean,
-    stopped: Boolean,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        ThinkingCard(
-            reasoning = reasoning,
-            // Freeze the elapsed counter once answer text starts: the thinking phase is over
-            // even though the stream continues (T18 review F5).
-            streaming = streaming && content.isBlank(),
-            showBeforeReasoning = content.isBlank(),
-        )
-        when {
-            content.isNotBlank() -> {
-                // Single source of truth for the rendered size. Deliberately not keyed on
-                // content: streaming grows the answer and every report replaces the value.
-                var measuredPx by remember { mutableIntStateOf(0) }
-                // Android WebView maps CSS px to density-independent pixels for this page
-                // (devicePixelRatio == Compose density with width=device-width/initial-scale=1),
-                // so the reported height is already dp; dividing by density would shrink it.
-                val answerHeight = if (measuredPx > 0) {
-                    measuredPx.dp
-                } else {
-                    estimatedAnswerHeight(content)
-                }
-                AnswerWebView(
-                    state = AnswerRenderState(markdown = content, dark = dark),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(answerHeight),
-                    onContentHeight = { measuredPx = it },
-                )
-            }
-
-            streaming -> Text(
-                text = stringResource(R.string.detail_streaming),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            else -> Unit
-        }
-        // Stopping during the thinking phase leaves no answer text, but the row is still
-        // stopped and must be labelled (Spec §10.5). `stopped` is never true for done/error
-        // or the streaming row itself.
-        if (stopped) {
-            Text(
-                text = stringResource(R.string.detail_stopped),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StreamErrorActions(
+private fun StreamErrorCard(
     message: String,
     actions: Set<RecoveryAction>,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            if (RecoveryAction.RETRY in actions) {
-                TextButton(
-                    onClick = onRetry,
-                    modifier = Modifier.testTag(DETAIL_ERROR_RETRY_TAG),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+    val colors = LocalAppColors.current
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = message,
+                color = colors.red,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (RecoveryAction.RETRY in actions) {
+                    AppButton(
+                        text = stringResource(R.string.detail_error_retry),
+                        onClick = onRetry,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(DETAIL_ERROR_RETRY_TAG),
+                        tone = ButtonTone.Secondary,
+                        icon = AnswerIcons.Refresh,
+                        height = 40.dp,
+                        radius = 12.dp,
+                        fontSize = 13.sp,
                     )
-                    Spacer(Modifier.size(4.dp))
-                    Text(stringResource(R.string.detail_error_retry))
                 }
-            }
-            when {
-                RecoveryAction.REENTER_KEY in actions -> TextButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag(DETAIL_ERROR_SETTINGS_TAG),
-                ) {
-                    Text(stringResource(R.string.detail_error_reenter_key))
-                }
+                when {
+                    RecoveryAction.REENTER_KEY in actions -> AppButton(
+                        text = stringResource(R.string.detail_error_reenter_key),
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(DETAIL_ERROR_SETTINGS_TAG),
+                        tone = ButtonTone.Secondary,
+                        icon = AnswerIcons.Key,
+                        height = 40.dp,
+                        radius = 12.dp,
+                        fontSize = 13.sp,
+                    )
 
-                RecoveryAction.SWITCH_MODEL in actions -> TextButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag(DETAIL_ERROR_SETTINGS_TAG),
-                ) {
-                    Text(stringResource(R.string.detail_error_switch_model))
+                    RecoveryAction.SWITCH_MODEL in actions -> AppButton(
+                        text = stringResource(R.string.detail_error_switch_model),
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(DETAIL_ERROR_SETTINGS_TAG),
+                        tone = ButtonTone.Secondary,
+                        icon = AnswerIcons.Gear,
+                        height = 40.dp,
+                        radius = 12.dp,
+                        fontSize = 13.sp,
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * The prototype's `.composer`: a gradient scrim pinned to the bottom, a 50dp pill input and a
+ * 50dp round accent button (the same circle turns into a stop control while streaming).
+ */
 @Composable
-private fun DetailInputBar(
+private fun DetailComposer(
     streaming: Boolean,
     enabled: Boolean,
-    canRegenerate: Boolean,
+    actionRejected: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
-    onRegenerate: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val colors = LocalAppColors.current
     var text by rememberSaveable { mutableStateOf("") }
 
     fun submit() {
-        if (!enabled) return
+        if (!enabled || streaming) return
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || streaming) return
+        if (trimmed.isEmpty()) return
         onSend(trimmed)
         text = ""
     }
 
-    Row(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .background(
+                Brush.verticalGradient(
+                    0f to colors.meshBase.copy(alpha = 0f),
+                    0.4f to colors.meshBase.copy(alpha = 0.96f),
+                    1f to colors.meshBase,
+                ),
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 18.dp),
     ) {
-        IconButton(
-            onClick = onRegenerate,
-            enabled = enabled && canRegenerate,
-            modifier = Modifier.testTag(DETAIL_REGENERATE_TAG),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Refresh,
-                contentDescription = stringResource(R.string.detail_regenerate),
+        if (actionRejected) {
+            Text(
+                text = stringResource(R.string.detail_other_stream_busy),
+                color = colors.red,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .padding(start = 6.dp, bottom = 8.dp)
+                    .testTag(DETAIL_BUSY_TAG),
             )
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier
-                .weight(1f)
-                .testTag(DETAIL_INPUT_TAG),
-            enabled = enabled && !streaming,
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.detail_input_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            maxLines = 3,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { submit() }),
-        )
-        if (streaming) {
-            FilledIconButton(
-                onClick = onStop,
-                modifier = Modifier
-                    .size(52.dp)
-                    .testTag(DETAIL_STOP_TAG),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Stop,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            ComposerInput(
+                value = text,
+                onValueChange = { text = it },
+                enabled = enabled && !streaming,
+                onSend = { submit() },
+                modifier = Modifier.weight(1f),
+            )
+            if (streaming) {
+                RoundComposerButton(
+                    icon = AnswerIcons.Stop,
                     contentDescription = stringResource(R.string.detail_stop),
+                    onClick = onStop,
+                    enabled = true,
+                    stop = true,
+                    modifier = Modifier.testTag(DETAIL_STOP_TAG),
                 )
-            }
-        } else {
-            FilledIconButton(
-                onClick = { submit() },
-                enabled = enabled && text.isNotBlank(),
-                modifier = Modifier
-                    .size(52.dp)
-                    .testTag(DETAIL_SEND_TAG),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
+            } else {
+                RoundComposerButton(
+                    icon = AnswerIcons.Send,
                     contentDescription = stringResource(R.string.detail_send),
+                    onClick = { submit() },
+                    enabled = enabled && text.isNotBlank(),
+                    stop = false,
+                    modifier = Modifier.testTag(DETAIL_SEND_TAG),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAppColors.current
+    Box(
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(25.dp))
+            .background(colors.card)
+            .border(1.dp, colors.line, RoundedCornerShape(25.dp))
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = stringResource(R.string.detail_input_hint),
+                color = colors.muted,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(DETAIL_INPUT_TAG),
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(color = colors.text, fontSize = 15.sp),
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSend() }),
+        )
+    }
+}
+
+/** 50dp round composer action; the accent fill with its glow, or the inverted stop variant. */
+@Composable
+private fun RoundComposerButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    stop: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAppColors.current
+    val reducedMotion = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (!reducedMotion && pressed) 0.94f else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(120),
+        label = "composerPressScale",
+    )
+    val background = if (stop) colors.text else colors.accentFill
+    val contentColor = if (stop) colors.meshBase else colors.onAccent
+
+    Box(
+        modifier = modifier
+            .size(50.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = if (enabled) 1f else 0.5f
+            }
+            .then(
+                if (stop) {
+                    Modifier
+                } else {
+                    // `0 10px 24px rgba(accent, .24)`
+                    Modifier.shadow(
+                        elevation = 10.dp,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = colors.accent.copy(alpha = 0.24f),
+                        spotColor = colors.accent.copy(alpha = 0.24f),
+                    )
+                },
+            )
+            .clip(CircleShape)
+            .background(background)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(21.dp),
+        )
+    }
+}
+
+@Composable
+private fun DeleteSessionDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val colors = LocalAppColors.current
+    AppDialog(
+        title = stringResource(R.string.detail_delete_title),
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag(DETAIL_DELETE_DIALOG_TAG),
+        actions = {
+            DialogActionButton(
+                text = stringResource(R.string.detail_delete_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.testTag(DETAIL_DELETE_CANCEL_TAG),
+            )
+            DialogActionButton(
+                text = stringResource(R.string.detail_delete_confirm),
+                onClick = onConfirm,
+                modifier = Modifier.testTag(DETAIL_DELETE_CONFIRM_TAG),
+                tone = ButtonTone.Danger,
+            )
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.detail_delete_message),
+            modifier = Modifier.padding(top = 8.dp),
+            color = colors.muted,
+            fontSize = 14.sp,
+            lineHeight = 22.sp,
+        )
     }
 }
 
@@ -616,7 +947,7 @@ private fun buildCopyText(messages: List<MessageEntity>, questionPrefix: String)
     .trim()
 
 /**
- * Pure check behind the detail screen's original-image row: a blank path or a predicate that
+ * Pure check behind the detail screen's original-image card: a blank path or a predicate that
  * rejects it means the screenshot is gone (M6).
  */
 internal fun originalImageExists(path: String, exists: (String) -> Boolean): Boolean =

@@ -5,16 +5,15 @@ import android.content.Intent
 import android.media.projection.MediaProjection
 import com.google.common.truth.Truth.assertThat
 import com.jacob.answerassistant.capture.CaptureSessionHolder
-import com.jacob.answerassistant.data.db.MessageEntity
-import com.jacob.answerassistant.data.db.SessionEntity
-import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionStatusProvider
+import com.jacob.answerassistant.permission.PermissionTarget
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -102,14 +101,14 @@ class LaunchImportViewModelTest {
 
     private val captureSessionHolder = CaptureSessionHolder()
     private val projection: MediaProjection = mockk(relaxed = true)
-    private val sessionStore = FakeSessionStore()
+    private val permissionStatusProvider = FakePermissionStatusProvider()
 
     private fun newViewModel(sdkInt: Int = 35): LaunchImportViewModel = LaunchImportViewModel(
         permissionChecker = permissionChecker,
         serviceStarter = serviceStarter,
         overlayController = overlay,
+        permissionStatusProvider = permissionStatusProvider,
         captureSessionHolder = captureSessionHolder,
-        sessionStore = sessionStore,
         sdkInt = sdkInt,
     )
 
@@ -355,14 +354,39 @@ class LaunchImportViewModelTest {
     }
 
     @Test
-    fun recent_session_is_the_newest_session_or_null() = runTest {
+    fun permission_strip_starts_from_the_current_grants() = runTest {
+        permissionStatusProvider.current = PermissionStatus(
+            overlayGranted = false,
+            notificationsEnabled = true,
+            batteryOptimizationIgnored = false,
+        )
+
         val vm = newViewModel()
-        assertThat(vm.recentSession.value).isNull()
 
-        sessionStore.sessionsFlow.value = listOf(session("s2", updatedAt = 20L), session("s1", updatedAt = 10L))
-        runCurrent()
+        assertThat(vm.permissionStatus.value.overlayGranted).isFalse()
+        assertThat(vm.permissionStatus.value.notificationsEnabled).isTrue()
+        assertThat(vm.permissionStatus.value.batteryOptimizationIgnored).isFalse()
+    }
 
-        assertThat(vm.recentSession.value?.id).isEqualTo("s2")
+    @Test
+    fun refreshing_permissions_picks_up_a_new_grant() = runTest {
+        permissionStatusProvider.current = PermissionStatus(
+            overlayGranted = false,
+            notificationsEnabled = false,
+            batteryOptimizationIgnored = false,
+        )
+        val vm = newViewModel()
+
+        permissionStatusProvider.current = PermissionStatus(
+            overlayGranted = true,
+            notificationsEnabled = true,
+            batteryOptimizationIgnored = true,
+        )
+        vm.refreshPermissions()
+
+        assertThat(vm.permissionStatus.value.overlayGranted).isTrue()
+        assertThat(vm.permissionStatus.value.notificationsEnabled).isTrue()
+        assertThat(vm.permissionStatus.value.batteryOptimizationIgnored).isTrue()
     }
 
     @Test
@@ -380,60 +404,16 @@ class LaunchImportViewModelTest {
         assertThat(overlayPermissionLost.value).isFalse()
     }
 
-    private fun session(id: String, updatedAt: Long) = SessionEntity(
-        id = id,
-        createdAt = 0L,
-        updatedAt = updatedAt,
-        source = "screen",
-        imagePath = "history/$id.webp",
-        title = "答案首行",
-        modelId = "model",
-    )
+    private class FakePermissionStatusProvider(
+        var current: PermissionStatus = PermissionStatus(
+            overlayGranted = true,
+            notificationsEnabled = true,
+            batteryOptimizationIgnored = true,
+        ),
+    ) : PermissionStatusProvider {
+        override fun status(): PermissionStatus = current
 
-    private class FakeSessionStore : SessionStore {
-        val sessionsFlow = MutableStateFlow<List<SessionEntity>>(emptyList())
-
-        override fun observeSessions(): Flow<List<SessionEntity>> = sessionsFlow
-
-        override fun search(q: String): Flow<List<SessionEntity>> = sessionsFlow
-
-        override fun observeMessages(sessionId: String): Flow<List<MessageEntity>> =
-            MutableStateFlow(emptyList())
-
-        override suspend fun getSession(id: String): SessionEntity? =
-            sessionsFlow.value.firstOrNull { it.id == id }
-
-        override suspend fun getMessages(id: String): List<MessageEntity> = emptyList()
-
-        override suspend fun createSession(
-            imagePath: String,
-            source: String,
-            modelId: String,
-            title: String,
-        ): SessionEntity = error("not used")
-
-        override suspend fun addMessage(
-            sessionId: String,
-            role: String,
-            content: String,
-            reasoning: String?,
-            modelId: String?,
-            status: String,
-        ): MessageEntity = error("not used")
-
-        override suspend fun updateMessage(
-            id: String,
-            content: String,
-            reasoning: String?,
-            status: String,
-        ) = Unit
-
-        override suspend fun updateSessionTitle(id: String, title: String) = Unit
-
-        override suspend fun markStreamingMessagesStopped(): Int = 0
-
-        override suspend fun deleteSession(id: String) = Unit
-
-        override suspend fun clearAll() = Unit
+        override fun openSettings(target: PermissionTarget) = Unit
     }
+
 }

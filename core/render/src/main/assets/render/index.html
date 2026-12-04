@@ -8,20 +8,34 @@
     <style>
         :root {
             --bg: #ffffff;
-            --fg: #1c1c1e;
-            --muted: #6b6b70;
-            --border: #e5e5ea;
-            --code-bg: #f2f2f7;
-            --link: #0a6cff;
+            --fg: #2b2227;
+            --muted: #7d6a72;
+            --border: rgba(86, 49, 64, 0.09);
+            --code-bg: rgba(86, 49, 64, 0.06);
+            --link: #c9527d;
+            --accent: #c9527d;
+            --accent-soft: rgba(201, 82, 125, 0.11);
         }
 
         html[data-theme="dark"] {
             --bg: #111114;
-            --fg: #f2f2f7;
-            --muted: #a1a1a6;
-            --border: #2c2c2e;
-            --code-bg: #1c1c1f;
-            --link: #64d2ff;
+            --fg: #f8eff3;
+            --muted: #b5a2ab;
+            --border: rgba(255, 240, 246, 0.09);
+            --code-bg: rgba(255, 240, 246, 0.06);
+            --link: #ff9bb8;
+            --accent: #ff9bb8;
+            --accent-soft: rgba(255, 155, 184, 0.14);
+        }
+
+        /* Detail answer card: the page paints no background of its own, the glass card shows. */
+        html[data-transparent="true"],
+        html[data-transparent="true"] body {
+            background: transparent;
+        }
+
+        html[data-transparent="true"] #content {
+            padding: 0;
         }
 
         html {
@@ -40,6 +54,59 @@
             font-size: 15px;
             line-height: 1.65;
             overflow-wrap: anywhere;
+        }
+
+        /*
+         * Detail variant: the prototype's `.answer-card` typography (15.5px/1.75 paragraphs,
+         * 17px/700 headings, a serif centered formula line and the accent-soft result pill).
+         * The floating panel keeps the base scale.
+         */
+        html[data-variant="detail"] body {
+            font-size: 15.5px;
+            line-height: 1.75;
+        }
+
+        html[data-variant="detail"] h1,
+        html[data-variant="detail"] h2,
+        html[data-variant="detail"] h3,
+        html[data-variant="detail"] h4,
+        html[data-variant="detail"] h5,
+        html[data-variant="detail"] h6 {
+            font-size: 17px;
+            font-weight: 700;
+            margin: 0 0 12px;
+        }
+
+        html[data-variant="detail"] p {
+            margin: 0 0 12px;
+        }
+
+        html[data-variant="detail"] ul,
+        html[data-variant="detail"] ol {
+            margin: 0 0 12px;
+            padding-left: 20px;
+        }
+
+        html[data-variant="detail"] li + li {
+            margin-top: 4px;
+        }
+
+        /* A display formula on its own: centered and slightly larger, like the prototype `.math`. */
+        html[data-variant="detail"] .katex-display {
+            margin: 14px 0;
+            font-size: 1.06em;
+        }
+
+        /* `**答案：** …` as the final result: the prototype's `.result` pill. */
+        .result {
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-weight: 680;
+            border-radius: 12px;
+            padding: 11px 14px;
+            font-size: 16px;
+            text-align: center;
+            margin: 12px 0 14px;
         }
 
         #content {

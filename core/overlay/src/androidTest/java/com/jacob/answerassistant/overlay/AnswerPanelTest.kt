@@ -1,20 +1,27 @@
 package com.jacob.answerassistant.overlay
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jacob.answerassistant.ai.AiErrorKind
+import com.jacob.answerassistant.designsystem.component.THINKING_HEADER_TAG
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.overlay.ui.AnswerPanelContent
+import com.jacob.answerassistant.overlay.ui.PANEL_THINKING_TAG
 import com.jacob.answerassistant.render.ANSWER_WEBVIEW_TAG
 import com.jacob.answerassistant.session.SessionState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,7 +108,6 @@ class AnswerPanelTest {
 
         assertEquals(1, settings)
         assertEquals(0, retries)
-        assertTrue(true)
     }
 
     @Test
@@ -125,29 +131,39 @@ class AnswerPanelTest {
     }
 
     @Test
-    fun header_actions_copy_minimize_and_close() {
-        var copies = 0
-        var minimizes = 0
+    fun the_header_offers_capture_and_exit_without_copy_or_minimize() {
+        // The prototype's `.panel-actions` holds exactly 截屏识题 and 退出识屏. Collapsing is the
+        // drag-to-edge gesture and its arrow, not a header button.
+        var captures = 0
         var closes = 0
         compose.setContent {
             AnswerTheme {
                 Panel(
                     state = SessionState.Idle,
                     lastAnswer = "答案",
-                    onCopy = { copies++ },
-                    onMinimize = { minimizes++ },
+                    onCapture = { captures++ },
                     onClose = { closes++ },
                 )
             }
         }
 
-        compose.onNodeWithTag("panel_copy").performClick()
-        compose.onNodeWithTag("panel_minimize").performClick()
+        compose.onNodeWithTag("panel_capture").performClick()
         compose.onNodeWithTag("panel_close").performClick()
 
-        assertEquals(1, copies)
-        assertEquals(1, minimizes)
+        compose.onNodeWithTag("panel_copy").assertDoesNotExist()
+        compose.onNodeWithTag("panel_minimize").assertDoesNotExist()
+        assertEquals(1, captures)
         assertEquals(1, closes)
+    }
+
+    @Test
+    fun the_header_icon_buttons_match_the_prototype_size() {
+        compose.setContent {
+            AnswerTheme { Panel(state = SessionState.Idle) }
+        }
+
+        compose.onNodeWithTag("panel_capture").assertWidthIsEqualTo(34.dp)
+        compose.onNodeWithTag("panel_close").assertWidthIsEqualTo(34.dp)
     }
 
     @Test
@@ -162,27 +178,56 @@ class AnswerPanelTest {
         compose.onNodeWithContentDescription("模型 DeepSeek").assertExists()
     }
 
+    @Test
+    fun the_header_shows_the_current_answer_mode() {
+        // `.overlay-mode` mirrors the 快速模式 / 思考模式 setting next to the model chip.
+        var quick by mutableStateOf(true)
+        compose.setContent {
+            AnswerTheme { Panel(state = SessionState.Idle, quickMode = quick) }
+        }
+        compose.onNodeWithText("快速模式").assertExists()
+
+        quick = false
+        compose.waitForIdle()
+
+        compose.onNodeWithText("思考模式").assertExists()
+        compose.onNodeWithText("快速模式").assertDoesNotExist()
+    }
+
+    @Test
+    fun the_thinking_trace_sits_in_a_hairline_box() {
+        // `.panel .thinking` is a bordered, shadow-less box unlike the detail page's glass card.
+        compose.setContent {
+            AnswerTheme {
+                Panel(state = SessionState.Streaming("s1", "", "先因式分解"), lastAnswer = null)
+            }
+        }
+
+        compose.onNodeWithTag(PANEL_THINKING_TAG).assertExists()
+        compose.onNodeWithTag(THINKING_HEADER_TAG).assertExists()
+    }
+
     @androidx.compose.runtime.Composable
     private fun Panel(
         state: SessionState,
         lastAnswer: String? = null,
         modelName: String = "DeepSeek",
+        quickMode: Boolean = true,
         onSend: (String) -> Unit = {},
         onStop: () -> Unit = {},
-        onCopy: () -> Unit = {},
+        onCapture: () -> Unit = {},
         onRetry: () -> Unit = {},
-        onMinimize: () -> Unit = {},
         onClose: () -> Unit = {},
         onOpenSettings: () -> Unit = {},
     ) {
         AnswerPanelContent(
             state = state,
             modelName = modelName,
+            quickMode = quickMode,
             onSend = onSend,
             onStop = onStop,
-            onCopy = onCopy,
+            onCapture = onCapture,
             onRetry = onRetry,
-            onMinimize = onMinimize,
             onClose = onClose,
             lastAnswer = lastAnswer,
             onOpenSettings = onOpenSettings,

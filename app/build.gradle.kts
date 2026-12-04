@@ -94,6 +94,10 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
+    // Compose UI tests also run on the JVM under Robolectric, so the device is not the only
+    // place the stateless screens can be exercised.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)

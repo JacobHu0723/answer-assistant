@@ -52,8 +52,8 @@ fun NavHostController.navigateToTab(route: String) {
 }
 
 /**
- * App routes: launch (with the recent-session card), history, settings, and the session detail
- * screen opened from history or the recent card. Detail back returns to the previous tab.
+ * App routes: launch, history, settings, and the session detail screen opened from history or
+ * the overlay. Detail back returns to the previous tab.
  */
 @Composable
 fun AppNavHost(
@@ -70,20 +70,20 @@ fun AppNavHost(
         composable(AppRoutes.LAUNCH) {
             val isCapturing by launchViewModel.isCapturing.collectAsStateWithLifecycle()
             val error by launchViewModel.error.collectAsStateWithLifecycle()
-            val recentSession by launchViewModel.recentSession.collectAsStateWithLifecycle()
+            val permissionStatus by
+                launchViewModel.permissionStatus.collectAsStateWithLifecycle()
             val showFullScreenHint by
                 launchViewModel.showFullScreenHint.collectAsStateWithLifecycle()
             LaunchImportScreen(
                 isCapturing = isCapturing,
                 error = error,
-                recentSession = recentSession,
+                permissionStatus = permissionStatus,
                 showFullScreenHint = showFullScreenHint,
                 onStartCapture = launchViewModel::onCapturePressed,
                 onRetry = launchViewModel::onCapturePressed,
                 onImportAlbum = { navController.navigate(AppRoutes.ALBUM) },
-                onOpenRecent = { sessionId ->
-                    navController.navigate(AppRoutes.session(sessionId))
-                },
+                onOpenPermissions = { navController.navigateToTab(AppRoutes.SETTINGS) },
+                onRefreshPermissions = launchViewModel::refreshPermissions,
                 onExit = launchViewModel::onExitPressed,
                 onConfirmFullScreenHint = launchViewModel::confirmFullScreenHint,
                 onDismissFullScreenHint = launchViewModel::dismissFullScreenHint,
@@ -130,6 +130,9 @@ fun AppNavHost(
             val viewModel: HistoryViewModel = hiltViewModel()
             val sessions by viewModel.sessions.collectAsStateWithLifecycle()
             val query by viewModel.query.collectAsStateWithLifecycle()
+            val usage by viewModel.usage.collectAsStateWithLifecycle()
+            val isClearing by viewModel.isClearing.collectAsStateWithLifecycle()
+            val clearFailed by viewModel.clearFailed.collectAsStateWithLifecycle()
             HistoryScreen(
                 sessions = sessions,
                 query = query,
@@ -139,6 +142,11 @@ fun AppNavHost(
                     navController.navigate(AppRoutes.session(sessionId))
                 },
                 onGoCapture = { navController.navigateToTab(AppRoutes.LAUNCH) },
+                usage = usage,
+                isClearing = isClearing,
+                clearFailed = clearFailed,
+                onClearAll = viewModel::clearAll,
+                onRefreshUsage = viewModel::refreshUsage,
             )
         }
 
@@ -148,29 +156,21 @@ fun AppNavHost(
             val testResult by viewModel.testResult.collectAsStateWithLifecycle()
             val keyHints by viewModel.keyHints.collectAsStateWithLifecycle()
             val customError by viewModel.customError.collectAsStateWithLifecycle()
-            val historyUsage by viewModel.historyUsage.collectAsStateWithLifecycle()
-            val isClearingHistory by viewModel.isClearingHistory.collectAsStateWithLifecycle()
-            val clearHistoryFailed by viewModel.clearHistoryFailed.collectAsStateWithLifecycle()
             val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             SettingsScreen(
-                providers = viewModel.providers,
+                builtInProvider = viewModel.builtInProvider,
                 settings = settings,
                 testResult = testResult,
                 keyHints = keyHints,
                 customError = customError,
                 onSaveKey = viewModel::saveKey,
-                onClearKey = viewModel::clearKey,
                 onSaveCustom = viewModel::saveCustom,
                 onTestConnection = viewModel::testConnection,
                 onSelectProvider = viewModel::selectProvider,
                 onSetQuickMode = viewModel::setQuickMode,
                 onSetTheme = viewModel::setTheme,
                 onClearAllKeys = viewModel::clearAllKeys,
-                historyUsage = historyUsage,
-                isClearingHistory = isClearingHistory,
-                clearHistoryFailed = clearHistoryFailed,
-                onClearAllHistory = viewModel::clearAllHistory,
                 permissionStatus = permissionStatus,
                 onRefreshPermissions = viewModel::refreshPermissions,
                 onOpenPermission = viewModel::openPermissionSettings,

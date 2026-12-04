@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="panel_context_compressed">上下文已压缩</string>
+    <string name="panel_drag_hint">按住顶部拖动，拖到边缘即可隐藏</string>
+    <string name="panel_mode_quick">快速模式</string>
+    <string name="panel_mode_thinking">思考模式</string>
+    <string name="panel_input_streaming">作答中，可先停止再追问</string>
+    <string name="panel_input_hint">追问…</string>
+    <string name="panel_stop">停止</string>
+    <string name="panel_send">发送</string>
 </resources>

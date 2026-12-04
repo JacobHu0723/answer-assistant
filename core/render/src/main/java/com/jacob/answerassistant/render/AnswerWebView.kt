@@ -40,6 +40,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 data class AnswerRenderState(
     val markdown: String,
     val dark: Boolean,
+    /** Drops the page's own background so a host glass surface shows through. */
+    val transparent: Boolean = false,
+    /**
+     * Uses the prototype's `.answer-card` typography. The history detail page sets this together
+     * with [transparent]; the floating panel is transparent too but keeps the panel scale.
+     */
+    val detail: Boolean = false,
 )
 
 /**
@@ -82,7 +89,7 @@ fun AnswerWebView(
                     )
                     isVerticalScrollBarEnabled = false
                     overScrollMode = View.OVER_SCROLL_NEVER
-                    setBackgroundColor(backgroundFor(state.dark))
+                    setBackgroundColor(backgroundFor(state.dark, state.transparent))
                     val bridge = RenderBridge(
                         webView = this,
                         onContentHeight = if (onContentHeight != null) {
@@ -101,9 +108,13 @@ fun AnswerWebView(
                     )
                     bridge.setDocument(state.markdown, follow = followOutput)
                     bridge.setDark(state.dark)
+                    bridge.setTransparent(state.transparent)
+                    bridge.setVariant(state.detail)
                     holder.bridge = bridge
                     holder.markdown = state.markdown
                     holder.dark = state.dark
+                    holder.transparent = state.transparent
+                    holder.detail = state.detail
                 }
             },
             update = { webView ->
@@ -121,8 +132,17 @@ fun AnswerWebView(
                 }
                 if (state.dark != holder.dark) {
                     holder.dark = state.dark
-                    webView.setBackgroundColor(backgroundFor(state.dark))
+                    webView.setBackgroundColor(backgroundFor(state.dark, state.transparent))
                     bridge.setDark(state.dark)
+                }
+                if (state.transparent != holder.transparent) {
+                    holder.transparent = state.transparent
+                    webView.setBackgroundColor(backgroundFor(state.dark, state.transparent))
+                    bridge.setTransparent(state.transparent)
+                }
+                if (state.detail != holder.detail) {
+                    holder.detail = state.detail
+                    bridge.setVariant(state.detail)
                 }
             },
             onRelease = { webView ->
@@ -187,10 +207,22 @@ private class RenderHolder {
     var bridge: RenderBridge? = null
     var markdown: String = ""
     var dark: Boolean = false
+    var transparent: Boolean = false
+    var detail: Boolean = false
 }
 
-private fun backgroundFor(dark: Boolean): Int =
-    if (dark) Color.rgb(0x11, 0x11, 0x14) else Color.WHITE
+/**
+ * The WebView's own backdrop. Transparent whenever the host supplies the surface (the detail glass
+ * card and the floating panel); the page body is transparent there too.
+ */
+internal fun backgroundFor(dark: Boolean, transparent: Boolean): Int = when {
+    transparent -> Color.TRANSPARENT
+    dark -> DARK_BACKGROUND
+    else -> Color.WHITE
+}
+
+/** `#111114`, the dark page background. Spelled as a literal so it is testable off-device. */
+private const val DARK_BACKGROUND = 0xFF111114.toInt()
 
 /** Copies a code block's text; the same label as the copy-all action. */
 private fun copyTextToClipboard(context: Context, text: String) {

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -122,7 +123,7 @@ class SessionDetailScreenTest {
     fun copy_all_contains_the_markdown_conversation() {
         setDetail()
 
-        composeRule.onNodeWithTag(DETAIL_COPY_TAG).performClick()
+        composeRule.onNodeWithTag(DETAIL_COPY_TAG).performScrollTo().performClick()
         composeRule.waitForIdle()
 
         val clipboard = InstrumentationRegistry.getInstrumentation()
@@ -195,7 +196,7 @@ class SessionDetailScreenTest {
             )
         }
 
-        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).performClick()
+        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).performScrollTo().performClick()
 
         assertEquals(1, regenerations)
     }
@@ -206,7 +207,7 @@ class SessionDetailScreenTest {
 
         composeRule.onNodeWithText("利用勾股定理").assertDoesNotExist()
 
-        composeRule.onNodeWithText("思考过程").performClick()
+        composeRule.onNodeWithText("思考过程").performScrollTo().performClick()
 
         composeRule.onNodeWithText("利用勾股定理").assertIsDisplayed()
     }
@@ -282,7 +283,8 @@ class SessionDetailScreenTest {
 
         composeRule.onNodeWithTag(DETAIL_INPUT_TAG).assertIsNotEnabled()
         composeRule.onNodeWithTag(DETAIL_SEND_TAG).assertIsNotEnabled()
-        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).assertIsNotEnabled()
+        // Regenerate lives in the answer card's footer, so a session with no messages has none.
+        composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -299,7 +301,7 @@ class SessionDetailScreenTest {
 
         composeRule.onNodeWithTag(DETAIL_IMAGE_MISSING_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("原图已删除").assertIsDisplayed()
-        composeRule.onNodeWithText("展开原图").assertDoesNotExist()
+        composeRule.onNodeWithTag(DETAIL_IMAGE_ZOOM_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -313,7 +315,7 @@ class SessionDetailScreenTest {
             setDetail(session = session().copy(imagePath = image.absolutePath))
 
             composeRule.onNodeWithTag(DETAIL_IMAGE_MISSING_TAG).assertDoesNotExist()
-            composeRule.onNodeWithText("展开原图").assertIsDisplayed()
+            composeRule.onNodeWithTag(DETAIL_IMAGE_ZOOM_TAG).assertIsDisplayed()
         } finally {
             image.delete()
         }
@@ -325,5 +327,14 @@ class SessionDetailScreenTest {
 
         composeRule.onNodeWithTag(DETAIL_SEND_TAG).assertExists()
         composeRule.onNodeWithTag(DETAIL_REGENERATE_TAG).assertExists()
+    }
+
+    @Test
+    fun the_meta_row_shows_the_turn_count_and_the_provider_name() {
+        setDetail(session = session().copy(modelId = "deepseek-flash"))
+
+        composeRule.onNodeWithTag(DETAIL_META_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("· 1 轮对话").assertIsDisplayed()
+        composeRule.onNodeWithText("DeepSeek").assertIsDisplayed()
     }
 }

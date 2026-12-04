@@ -12,3 +12,8 @@ captures/
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+# Local scratch (device dumps, dex extracts, browser logs)
+build-tmp/
+.playwright-mcp/
+design/screenshots/

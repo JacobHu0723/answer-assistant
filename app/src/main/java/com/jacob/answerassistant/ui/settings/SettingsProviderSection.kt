@@ -1,26 +1,23 @@
 package com.jacob.answerassistant.ui.settings
 
-import androidx.compose.foundation.BorderStroke
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,284 +25,445 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.annotation.StringRes
+import androidx.compose.ui.unit.sp
 import com.jacob.answerassistant.R
+import com.jacob.answerassistant.ai.ProviderConfig
+import com.jacob.answerassistant.designsystem.component.AppButton
+import com.jacob.answerassistant.designsystem.component.ButtonTone
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.Tokens
 
+/**
+ * The prototype's `.provider-grid`: two equal tiles. The built-in tile shows the provider's
+ * model, the custom tile a 自定义 / OpenAI 兼容 pair. The selected tile takes the accent border
+ * and the accent-soft fill; its logo chip switches to the accent fill.
+ */
 @Composable
-internal fun ProviderCard(
-    providerId: String,
-    providerName: String,
-    modelName: String,
-    selected: Boolean,
-    keyHint: String?,
-    testResult: TestResult,
-    onSelect: () -> Unit,
-    onSaveKey: (String) -> Unit,
-    onClearKey: () -> Unit,
-    onTest: (String) -> Unit,
+internal fun ProviderGrid(
+    builtIn: ProviderConfig,
+    builtInSelected: Boolean,
+    customSelected: Boolean,
+    onSelectBuiltIn: () -> Unit,
+    onSelectCustom: () -> Unit,
 ) {
-    SettingsCard(selected = selected) {
-        ProviderHeader(
-            providerId = providerId,
-            providerName = providerName,
-            modelName = modelName,
-            selected = selected,
-            onSelect = onSelect,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        ProviderTile(
+            logo = builtInLogo(builtIn),
+            name = builtIn.name,
+            sub = builtIn.model,
+            selected = builtInSelected,
+            tag = settingsProviderTag(builtIn.id),
+            onClick = onSelectBuiltIn,
+            modifier = Modifier.weight(1f),
         )
-        KeyEditor(
-            providerId = providerId,
-            keyHint = keyHint,
-            onSaveKey = onSaveKey,
-            onClearKey = onClearKey,
-            onTest = onTest,
+        ProviderTile(
+            logo = "＋",
+            name = stringResource(R.string.settings_provider_custom),
+            sub = stringResource(R.string.settings_custom_desc_short),
+            selected = customSelected,
+            tag = settingsProviderTag(CUSTOM_PROVIDER_ID),
+            onClick = onSelectCustom,
+            modifier = Modifier.weight(1f),
         )
-        TestStatus(testResult)
     }
 }
 
+/** Short logo text for a built-in provider: the prototype shows `DS` for DeepSeek. */
+private fun builtInLogo(provider: ProviderConfig): String = when (provider.id) {
+    "deepseek" -> "DS"
+    "zhipu" -> "GLM"
+    "bailian" -> "QW"
+    else -> provider.name.take(2).uppercase()
+}
+
 @Composable
-internal fun CustomProviderCard(
+private fun ProviderTile(
+    logo: String,
+    name: String,
+    sub: String,
     selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = modifier
+            .testTag(tag)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent else colors.line,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (selected) colors.accentFill else colors.chip),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = logo,
+                color = if (selected) colors.onAccent else colors.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight(720),
+                maxLines = 1,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = colors.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight(620),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = sub,
+                color = colors.muted,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(top = 1.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * The prototype's `.custom-fields`: 模型地址 / 模型名称 / API Key stacked with a 10dp gap. Values
+ * commit on the keyboard's Done action or when the field loses focus, so the card has no save
+ * button of its own.
+ */
+@Composable
+internal fun CustomFields(
     baseUrl: String,
     model: String,
-    keyHint: String?,
-    @StringRes errorRes: Int? = null,
-    testResult: TestResult,
-    onSelect: () -> Unit,
-    onSaveCustom: (String, String) -> Unit,
-    onSaveKey: (String) -> Unit,
-    onClearKey: () -> Unit,
-    onTest: (String) -> Unit,
+    @StringRes errorRes: Int?,
+    onCommit: (String, String) -> Unit,
 ) {
     var baseUrlInput by remember(baseUrl) { mutableStateOf(baseUrl) }
     var modelInput by remember(model) { mutableStateOf(model) }
+    var baseUrlFocused by remember { mutableStateOf(false) }
+    var modelFocused by remember { mutableStateOf(false) }
 
-    SettingsCard(selected = selected) {
-        ProviderHeader(
-            providerId = CUSTOM_PROVIDER_ID,
-            providerName = stringResource(R.string.settings_provider_custom),
-            modelName = model.ifBlank { stringResource(R.string.settings_custom_desc) },
-            selected = selected,
-            onSelect = onSelect,
-        )
-        OutlinedTextField(
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LabeledInput(
+            label = stringResource(R.string.settings_custom_base_url),
             value = baseUrlInput,
             onValueChange = { baseUrlInput = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(SETTINGS_CUSTOM_BASE_URL_TAG),
-            label = { Text(stringResource(R.string.settings_custom_base_url)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            placeholder = "https://api.example.com/v1",
+            keyboardType = KeyboardType.Uri,
+            tag = SETTINGS_CUSTOM_BASE_URL_TAG,
+            onFocusChanged = { focused ->
+                if (baseUrlFocused && !focused) onCommit(baseUrlInput.trim(), modelInput.trim())
+                baseUrlFocused = focused
+            },
+            onDone = { onCommit(baseUrlInput.trim(), modelInput.trim()) },
         )
-        OutlinedTextField(
+        LabeledInput(
+            label = stringResource(R.string.settings_custom_model),
             value = modelInput,
             onValueChange = { modelInput = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(SETTINGS_CUSTOM_MODEL_TAG),
-            label = { Text(stringResource(R.string.settings_custom_model)) },
-            singleLine = true,
+            placeholder = "deepseek-chat",
+            keyboardType = KeyboardType.Text,
+            tag = SETTINGS_CUSTOM_MODEL_TAG,
+            onFocusChanged = { focused ->
+                if (modelFocused && !focused) onCommit(baseUrlInput.trim(), modelInput.trim())
+                modelFocused = focused
+            },
+            onDone = { onCommit(baseUrlInput.trim(), modelInput.trim()) },
         )
         if (errorRes != null) {
             Text(
                 text = stringResource(errorRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.testTag(SETTINGS_CUSTOM_ERROR_TAG),
+                color = LocalAppColors.current.red,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .testTag(SETTINGS_CUSTOM_ERROR_TAG),
             )
         }
-        TextButton(
-            onClick = { onSaveCustom(baseUrlInput.trim(), modelInput.trim()) },
-            modifier = Modifier.testTag(SETTINGS_CUSTOM_SAVE_TAG),
-        ) {
-            Text(stringResource(R.string.settings_custom_save))
-        }
-        KeyEditor(
-            providerId = CUSTOM_PROVIDER_ID,
-            keyHint = keyHint,
-            onSaveKey = onSaveKey,
-            onClearKey = onClearKey,
-            onTest = onTest,
-        )
-        TestStatus(testResult)
     }
 }
 
 @Composable
-private fun SettingsCard(selected: Boolean, content: @Composable () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = if (selected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ProviderHeader(
-    providerId: String,
-    providerName: String,
-    modelName: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
+private fun LabeledInput(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType,
+    tag: String,
+    onFocusChanged: (Boolean) -> Unit,
+    onDone: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(settingsProviderTag(providerId))
-            .clickable(role = Role.RadioButton, onClick = onSelect)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RadioButton(selected = selected, onClick = onSelect)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = providerName,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = modelName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (selected) {
-            Text(
-                text = stringResource(R.string.settings_current_default),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+    val colors = LocalAppColors.current
+    var focused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FieldLabel(label)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(FieldHeight)
+                .clip(FieldShape)
+                .background(colors.card)
+                .border(
+                    width = 1.dp,
+                    color = if (focused) colors.accent else colors.line,
+                    shape = FieldShape,
+                )
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = colors.text, fontSize = 14.sp),
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboardType,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { onDone() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(tag)
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        onFocusChanged(it.isFocused)
+                    },
+                decorationBox = { inner ->
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = colors.muted.copy(alpha = 0.7f),
+                            fontSize = 14.sp,
+                        )
+                    }
+                    inner()
+                },
             )
         }
     }
 }
 
+/**
+ * The prototype's `.key-field`: a 48dp monospace box with a green 已保存 tail. The box is
+ * editable in place, so a new key is typed straight into it; [onSave] runs from the second
+ * inline button, which reads 保存 while text is present and 更换 Key otherwise.
+ */
 @Composable
-private fun KeyEditor(
+internal fun KeyField(
     providerId: String,
     keyHint: String?,
-    onSaveKey: (String) -> Unit,
-    onClearKey: () -> Unit,
+    testResult: TestResult,
+    onSave: (String) -> Unit,
     onTest: (String) -> Unit,
 ) {
     var keyInput by remember(providerId) { mutableStateOf("") }
 
-    OutlinedTextField(
-        value = keyInput,
-        onValueChange = { keyInput = it },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(settingsKeyFieldTag(providerId)),
-        label = { Text(stringResource(R.string.settings_key_label)) },
-        placeholder = { Text(stringResource(R.string.settings_key_input_hint)) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 14.dp)
+                .height(KeyFieldHeight)
+                .clip(RoundedCornerShape(14.dp))
+                .background(LocalAppColors.current.chip)
+                .border(
+                    width = 1.dp,
+                    color = LocalAppColors.current.line,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .padding(horizontal = 15.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = LocalAppColors.current.text,
+                    fontSize = 14.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.5.sp,
+                ),
+                cursorBrush = SolidColor(LocalAppColors.current.accent),
+                visualTransformation = if (keyInput.isEmpty()) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (keyInput.isNotBlank()) {
+                            onSave(keyInput)
+                            keyInput = ""
+                        }
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(settingsKeyFieldTag(providerId)),
+                decorationBox = { inner ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (keyInput.isEmpty()) {
+                                Text(
+                                    text = keyHint?.let { maskedKeyHint(it) }
+                                        ?: stringResource(R.string.settings_key_input_hint),
+                                    color = if (keyHint != null) {
+                                        LocalAppColors.current.text
+                                    } else {
+                                        LocalAppColors.current.muted
+                                    },
+                                    fontSize = 14.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag(settingsKeyHintTag(providerId)),
+                                )
+                            }
+                            inner()
+                        }
+                        if (keyInput.isEmpty() && keyHint != null) {
+                            Text(
+                                text = stringResource(R.string.settings_key_saved),
+                                color = LocalAppColors.current.green,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight(600),
+                            )
+                        }
+                    }
+                },
+            )
+        }
 
-    if (keyHint != null) {
-        Text(
-            text = stringResource(R.string.settings_key_saved_hint, maskedKeyHint(keyHint)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag(settingsKeyHintTag(providerId)),
-        )
-    } else {
-        Text(
-            text = stringResource(R.string.settings_key_none),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(InlineActionGap),
+        ) {
+            AppButton(
+                // The prototype's button always reads 测试连接; progress and the outcome are
+                // reported on the status line below, so the label must not duplicate them.
+                text = stringResource(R.string.settings_test_connection),
+                onClick = { onTest(keyInput) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(settingsTestTag(providerId)),
+                tone = ButtonTone.Secondary,
+                enabled = testResult != TestResult.Testing,
+                height = Tokens.SmallButtonHeight,
+                radius = Tokens.SmallButtonRadius,
+                fontSize = 14.sp,
+            )
+            if (keyInput.isNotBlank()) {
+                AppButton(
+                    text = stringResource(R.string.settings_key_save),
+                    onClick = {
+                        onSave(keyInput)
+                        keyInput = ""
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(settingsSaveKeyTag(providerId)),
+                    tone = ButtonTone.Secondary,
+                    height = Tokens.SmallButtonHeight,
+                    radius = Tokens.SmallButtonRadius,
+                    fontSize = 14.sp,
+                )
+            } else {
+                AppButton(
+                    text = stringResource(R.string.settings_key_replace),
+                    onClick = {},
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(settingsSaveKeyTag(providerId)),
+                    tone = ButtonTone.Secondary,
+                    enabled = false,
+                    height = Tokens.SmallButtonHeight,
+                    radius = Tokens.SmallButtonRadius,
+                    fontSize = 14.sp,
+                )
+            }
+        }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        TextButton(
-            onClick = {
-                onSaveKey(keyInput)
-                keyInput = ""
-            },
-            enabled = keyInput.isNotBlank(),
-            modifier = Modifier.testTag(settingsSaveKeyTag(providerId)),
-        ) {
-            Text(stringResource(R.string.settings_key_save))
-        }
-        TextButton(
-            onClick = onClearKey,
-            enabled = keyHint != null,
-            modifier = Modifier.testTag(settingsClearKeyTag(providerId)),
-        ) {
-            Text(stringResource(R.string.settings_key_clear))
-        }
-        Spacer(Modifier.weight(1f))
-        TextButton(
-            onClick = { onTest(keyInput) },
-            modifier = Modifier.testTag(settingsTestTag(providerId)),
-        ) {
-            Text(stringResource(R.string.settings_test_connection))
-        }
+        TestStatus(testResult)
     }
 }
 
 @Composable
 private fun TestStatus(result: TestResult) {
+    val colors = LocalAppColors.current
     when (result) {
         TestResult.Idle -> Unit
 
-        TestResult.Testing -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-            Text(
-                text = stringResource(R.string.settings_testing),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        TestResult.Testing -> StatusLine(stringResource(R.string.settings_testing), colors.muted)
 
-        TestResult.Ok -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = stringResource(R.string.settings_test_ok),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        TestResult.Ok -> StatusLine(stringResource(R.string.settings_test_ok), colors.green)
 
-        is TestResult.Failed -> Text(
-            text = stringResource(result.messageRes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
+        is TestResult.Failed -> StatusLine(stringResource(result.messageRes), colors.red)
+    }
+}
+
+@Composable
+private fun StatusLine(text: String, color: androidx.compose.ui.graphics.Color) {
+    Row(
+        modifier = Modifier.padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
         )
+        Text(text = text, color = color, fontSize = 13.sp)
     }
 }

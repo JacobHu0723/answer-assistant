@@ -8,6 +8,7 @@ import android.view.inputmethod.InputMethodManager
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.session.SessionState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,7 +18,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.roundToInt
 
 /**
  * Device verification for the real WindowManager windows (R34). These tests need
@@ -49,7 +49,7 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
-    fun pill_drag_snaps_to_left_edge_and_hides_for_capture() {
+    fun pill_slow_drag_rebounds_to_the_edge_gap_and_hides_for_capture() {
         val window = ControlPillWindow(context, onCapture = {}, onExit = {})
         pill = window
         onMain { window.show() }
@@ -57,17 +57,19 @@ class OverlayWindowDeviceTest {
         settle()
 
         assertTrue(window.isAttached)
-        val startX = window.contentX + window.windowWidth / 2f
-        val startY = window.contentY + window.windowHeight / 2f
-        val accepted = swipe(startX, startY, 10f, startY)
+        // A slow drag left that is not thrown: it rebounds to the prototype's 14px edge gap.
+        onMain {
+            window.dragBy(-10_000f, 0f)
+            window.endDrag(velocityX = 0f)
+        }
         settle()
 
         assertEquals(
-            "pill should snap to the left margin; started at $startX,$startY " +
-                "accepted=$accepted presses=${window.observedPresses}",
-            context.dp(12f),
+            "a released window must settle 14dp inside the left edge",
+            context.dp(Tokens.FloatingEdgeGap.value),
             window.windowX,
         )
+        assertFalse(window.isDocked)
 
         onMain { window.setHidden(true) }
         assertTrue(window.isHiddenForCapture)
@@ -78,6 +80,33 @@ class OverlayWindowDeviceTest {
         assertFalse(window.isHiddenForCapture)
         assertTrue(window.isTouchable)
         assertTrue(window.isViewVisible)
+    }
+
+    @Test
+    fun pill_flung_past_the_left_edge_docks_and_undock_restores_it() {
+        val window = ControlPillWindow(context, onCapture = {}, onExit = {})
+        pill = window
+        onMain { window.show() }
+        awaitLaidOut(window)
+        settle()
+
+        onMain {
+            window.dragBy(-10_000f, 0f)
+            window.endDrag(velocityX = -1.5f)
+        }
+        settle()
+
+        assertTrue(window.isDocked)
+        assertEquals(DockSide.Left, window.dockedEdge)
+        assertFalse("a docked pill leaves only its edge arrow", window.isViewVisible)
+        assertFalse(window.isTouchable)
+
+        onMain { window.undock() }
+        settle()
+
+        assertFalse(window.isDocked)
+        assertTrue(window.isViewVisible)
+        assertTrue(window.isTouchable)
     }
 
     @Test
@@ -116,14 +145,14 @@ class OverlayWindowDeviceTest {
 
         val startX = (window.contentX + context.dp(28f)).toFloat()
         val startY = (window.contentY + context.dp(28f)).toFloat()
+        val initialX = window.windowX
         val accepted = swipe(startX, startY, context.dp(56f).toFloat(), startY, steps = 1000)
         settle()
 
         assertTrue(accepted)
-        assertEquals(
+        assertTrue(
             "drag from the capture button must move the pill; started at $startX,$startY",
-            context.dp(12f),
-            window.windowX,
+            window.windowX < initialX,
         )
         assertEquals("capture must not fire on release", 0, captures)
         assertEquals(0, exits)
@@ -141,14 +170,14 @@ class OverlayWindowDeviceTest {
 
         val startX = (window.contentX + context.dp(84f)).toFloat()
         val startY = (window.contentY + context.dp(28f)).toFloat()
+        val initialX = window.windowX
         val accepted = swipe(startX, startY, context.dp(56f).toFloat(), startY, steps = 1000)
         settle()
 
         assertTrue(accepted)
-        assertEquals(
+        assertTrue(
             "drag from the exit button must move the pill; started at $startX,$startY",
-            context.dp(12f),
-            window.windowX,
+            window.windowX < initialX,
         )
         assertEquals("exit must not fire on release", 0, exits)
         assertEquals(0, captures)
@@ -162,10 +191,20 @@ class OverlayWindowDeviceTest {
         onMain { window.show(PanelUiState()) }
         settle()
 
+        // `.panel { height: 526px }`, capped at 62% of the screen.
+        val expectedHeight = OverlayGeometry.panelHeight(
+            screenH = screen.y,
+            fraction = 0.62f,
+            referenceHeight = context.dp(Tokens.PanelReferenceHeight.value),
+        )
         assertEquals(screen.x - context.dp(24f), window.windowWidth)
-        assertEquals((screen.y * 0.62f).roundToInt(), window.windowHeight)
+        assertEquals(expectedHeight, window.windowHeight)
         assertEquals(context.dp(12f), window.windowX)
-        assertEquals(screen.y - window.windowHeight - context.dp(24f), window.windowY)
+        // `.panel { top: 120px }`, clamped so the window stays on screen.
+        assertEquals(
+            OverlayGeometry.clampY(context.dp(Tokens.PanelTopMargin.value), screen.y, expectedHeight),
+            window.windowY,
+        )
         assertFalse(window.isFocusableWindow)
 
         onMain { window.setHidden(true) }
@@ -180,56 +219,60 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
-    fun dragging_panel_to_bottom_minimizes_to_handle_and_tap_restores() {
-        val screen = screenSize(context)
+    fun flinging_the_panel_to_an_edge_docks_it_and_undock_restores_it() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
         onMain { window.show(PanelUiState()) }
+        awaitLaidOut(window)
         settle()
 
         val startX = window.contentX + window.windowWidth / 2f
         val startY = (window.contentY + context.dp(24f)).toFloat()
-        swipe(startX, startY, startX, (screen.y - context.dp(12f)).toFloat())
+        swipe(startX, startY, 4f, startY)
         settle()
 
-        assertTrue(window.isMinimized)
-        assertEquals(context.dp(44f), window.windowWidth)
-        assertEquals(context.dp(44f), window.windowHeight)
+        assertTrue("a fast throw past the left edge must dock the panel", window.isDocked)
+        assertEquals(DockSide.Left, window.dockedEdge)
+        assertFalse("a docked panel leaves only its edge arrow", window.isViewVisible)
+        assertFalse(window.isTouchable)
+        assertFalse(window.isFocusableWindow)
 
-        val handleX = window.contentX + window.windowWidth / 2f
-        val handleY = window.contentY + window.windowHeight / 2f
-        tap(handleX, handleY)
+        onMain { window.undock() }
         settle()
 
-        assertFalse(window.isMinimized)
-        assertEquals(screen.x - context.dp(24f), window.windowWidth)
-        assertEquals(window.lastRestoreY, window.windowY)
+        assertFalse(window.isDocked)
+        assertTrue(window.isViewVisible)
+        assertTrue(window.isTouchable)
+        assertEquals(screenSize(context).x - context.dp(24f), window.windowWidth)
     }
 
     @Test
-    fun tapping_copy_button_fires_copy() {
-        var copies = 0
-        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks(onCopy = { copies++ }))
+    fun tapping_capture_button_fires_capture() {
+        var captures = 0
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks(onCapture = { captures++ }))
         panel = window
         onMain { window.show(PanelUiState(lastAnswer = "答案", modelName = "DeepSeek")) }
         awaitLaidOut(window)
         settle()
 
-        val x = (window.contentX + window.windowWidth - context.dp(124f)).toFloat()
-        val y = (window.contentY + context.dp(36f)).toFloat()
+        // Capture icon center: 12dp end padding + a 34dp exit button + an 8dp gap + half a 34dp
+        // button = 71dp from the window's right edge, and 40dp from its top (10dp header padding
+        // + 4dp grab + 9dp gap + half a 34dp row).
+        val x = (window.contentX + window.windowWidth - context.dp(71f)).toFloat()
+        val y = (window.contentY + context.dp(40f)).toFloat()
         tap(x, y)
         settle()
 
-        assertEquals(1, copies)
+        assertEquals(1, captures)
     }
 
     @Test
     fun swiping_from_panel_header_button_moves_window_without_clicking_it() {
-        var copies = 0
+        var captures = 0
         var closes = 0
         val window = AnswerPanelWindow(
             context,
-            AnswerPanelWindow.Callbacks(onCopy = { copies++ }, onClose = { closes++ }),
+            AnswerPanelWindow.Callbacks(onCapture = { captures++ }, onClose = { closes++ }),
         )
         panel = window
         onMain {
@@ -244,20 +287,20 @@ class OverlayWindowDeviceTest {
         awaitLaidOut(window)
         settle()
 
-        // Copy icon center: 124dp from the window's right edge (row start 12dp, end 4dp,
-        // three 48dp icon buttons) and 36dp from its top (12dp drag bar + half a 48dp row).
+        // Capture icon center: 12dp end padding + a 34dp exit button + an 8dp gap + half a 34dp
+        // button = 71dp from the window's right edge, and 40dp from its top.
         // Drag upward: the panel is nearly screen-wide, so only a vertical drag gives the
         // window enough room to follow the finger and keep the button press alive without the
         // explicit ACTION_CANCEL.
-        val startX = (window.contentX + window.windowWidth - context.dp(124f)).toFloat()
-        val startY = (window.contentY + context.dp(36f)).toFloat()
+        val startX = (window.contentX + window.windowWidth - context.dp(71f)).toFloat()
+        val startY = (window.contentY + context.dp(40f)).toFloat()
         val initialY = window.windowY
         val accepted = swipe(startX, startY, startX, startY - context.dp(200f), steps = 700)
         settle()
 
         assertTrue(accepted)
-        assertFalse("header drag must not minimize", window.isMinimized)
-        assertEquals("copy must not fire on release", 0, copies)
+        assertFalse("a slow vertical drag must not dock the panel", window.isDocked)
+        assertEquals("capture must not fire on release", 0, captures)
         assertEquals(0, closes)
         assertTrue(
             "header drag must move the panel; started at $startX,$startY",
@@ -330,7 +373,7 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
-    fun minimizing_while_input_focused_restores_not_focusable_flags() {
+    fun docking_while_input_focused_restores_not_focusable_flags() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
         onMain {
@@ -351,10 +394,10 @@ class OverlayWindowDeviceTest {
         settle(1200)
         assertTrue(window.isFocusableWindow)
 
-        onMain { window.minimize() }
+        onMain { window.dock() }
         settle()
 
-        assertTrue(window.isMinimized)
+        assertTrue(window.isDocked)
         assertFalse(window.isFocusableWindow)
         assertFalse(window.passesOutsideTouches)
     }

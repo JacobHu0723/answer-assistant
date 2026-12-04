@@ -1,18 +1,18 @@
 package com.jacob.answerassistant.overlay
 
 import android.app.AppOpsManager
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.annotation.VisibleForTesting
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.capture.CaptureBlocker
 import com.jacob.answerassistant.capture.CaptureService
 import com.jacob.answerassistant.capture.CaptureSessionHolder
+import com.jacob.answerassistant.data.onboarding.DragHintSeenStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.session.SessionManager
@@ -47,6 +47,7 @@ class OverlayController @Inject constructor(
     private val settingsSource: SettingsSource,
     private val captureSessionHolder: CaptureSessionHolder,
     @ApplicationScope private val scope: CoroutineScope,
+    dragHintSeenStore: DragHintSeenStore,
 ) : CaptureBlocker {
 
     private class Actions(
@@ -59,8 +60,21 @@ class OverlayController @Inject constructor(
 
     private var actions = Actions({}, {}, {})
 
+    /** Which floating window a docked edge arrow stands in for (prototype `hiddenFloat`). */
+    private enum class DockTarget { Pill, Panel }
+
     private var pill: ControlPillWindow? = null
     private var panel: AnswerPanelWindow? = null
+    private var dragHint: DragHintWindow? = null
+
+    /**
+     * The single `.edge-arrow` tab. The pill and the panel each dock to their own edge, but they
+     * are never on screen together, so one window is enough (prototype `initFloatingDrags`).
+     */
+    private var edgeArrow: EdgeArrowWindow? = null
+
+    /** The window currently hidden behind [edgeArrow], or null when nothing is docked. */
+    private var dockedTarget: DockTarget? = null
     private var stateJob: Job? = null
     private var settingsJob: Job? = null
 
@@ -89,6 +103,17 @@ class OverlayController @Inject constructor(
     @Volatile
     private var followSystemTheme: Boolean = false
 
+    /** Mirrors the 快速模式 setting in the panel header (prototype `.overlay-mode`). */
+    @Volatile
+    private var quickMode: Boolean = true
+
+    /**
+     * The 按住顶部拖动 hint is an onboarding affordance: once per installation, on the first
+     * panel that really opens. The latch is persisted, so stopping a capture session (which
+     * resets every in-memory field in [removeAll]) cannot bring the bubble back.
+     */
+    private val dragHintGate = DragHintGate(dragHintSeenStore)
+
     /**
      * App-scoped configuration observer. It re-themes an open panel when the system light/dark
      * choice follows the system, and re-anchors both windows on every configuration change while
@@ -103,6 +128,8 @@ class OverlayController @Inject constructor(
                     darkTheme = systemDark
                     mainHandler.post {
                         pill?.setDarkTheme(darkTheme)
+                        dragHint?.setDarkTheme(darkTheme)
+                        edgeArrow?.setDarkTheme(darkTheme)
                         renderPanel()
                     }
                 }
@@ -111,6 +138,9 @@ class OverlayController @Inject constructor(
             mainHandler.post {
                 pill?.reanchor()
                 panel?.reanchor()
+                edgeArrow?.reanchor()
+                // The bubble hangs off the panel's top edge, so it has to follow the panel.
+                panel?.bounds?.let { dragHint?.reposition(it) }
             }
         }
 
@@ -148,6 +178,10 @@ class OverlayController @Inject constructor(
             context.packageName,
             overlayOpListener,
         )
+        // Settings feed the theme, the model name and 快速模式 of every overlay window, so they
+        // are collected for the controller's whole life. Starting this with the panel left the
+        // pill stuck in the old theme once the panel was closed (found on device).
+        startSettingsObserver()
         // Process-scoped: stopping the service from the notification (or a projection revoke)
         // must also end the model request and persist its partial answer, even when no Activity
         // is alive to observe the holder.
@@ -201,12 +235,13 @@ class OverlayController @Inject constructor(
         }
         pill = window
         if (hiddenForCapture) window.setHidden(true)
+        if (panel != null) window.setSuppressed(true)
     }
 
-    /** Opens the answer panel, or restores it when it is minimized. */
+    /** Opens the answer panel, or restores it when it is docked behind its edge arrow. */
     fun showAnswerPanel() = onMain {
         localError = null
-        openPanel()
+        openPanel(showDragHint = true)
         // MainActivity calls this only after a good frame, so this is the single capture-success
         // signal: flash the panel edge instead of showing a toast (Spec §8.1, §12.5).
         panel?.flashEdgeHighlight()
@@ -218,14 +253,18 @@ class OverlayController @Inject constructor(
      */
     fun showError(message: String) = onMain {
         localError = message
-        openPanel()
+        // The prototype only offers the drag hint on the successful expand (expandOverlay), not
+        // on an error the user has to read and dismiss.
+        openPanel(showDragHint = false)
     }
 
-    private fun openPanel() {
+    private fun openPanel(showDragHint: Boolean) {
         val existing = panel
         if (existing != null) {
-            // show() cancels an in-flight animated dismissal and restores a minimized panel.
+            // show() cancels an in-flight animated dismissal and restores a docked panel.
             existing.show(panelUiState())
+            // The arrow has done its job once the panel is a panel again.
+            clearEdgeArrow()
             // hidePanel() stops the observers when a dismissal starts, so a reopen during the
             // exit must start them again. Calling it while they run is a no-op.
             startObservers()
@@ -234,35 +273,122 @@ class OverlayController @Inject constructor(
         sessionState = sessionManager.state.value
         answerSessionId = (sessionState as? SessionState.Streaming)?.sessionId
         lastAnswer = (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
-        val window = AnswerPanelWindow(context = context, callbacks = panelCallbacks())
+        val window = AnswerPanelWindow(
+            context = context,
+            callbacks = panelCallbacks(),
+            onPanelVisibleChanged = { visible ->
+                // A docked panel keeps the pill suppressed: the edge arrow is the way back, and
+                // the prototype leaves `scanPill` at `display: none` until the panel really closes.
+                if (visible) hidePillForPanel()
+            },
+            onDragHintDismissed = { hideDragHint() },
+            onDocked = { side, arrowTop -> showEdgeArrow(DockTarget.Panel, side, arrowTop) },
+        )
         panel = window
+        // The bubble is drawn by its own window, so the panel only needs to know it is up there
+        // in order to drop it when a drag starts or the panel collapses.
         window.show(panelUiState())
         if (hiddenForCapture) window.setHidden(true)
-        bringPillAbovePanel()
+        // The hint is a once-per-installation affordance, consumed only when it really appears:
+        // a panel opened during a capture is hidden, and a bubble whose window could not be added
+        // must not spend the latch either, so the next real open still deserves it.
+        if (showDragHint && dragHintGate.shouldOffer(hiddenForCapture)) {
+            dragHintGate.markShown(showDragHint(window))
+        }
         startObservers()
     }
 
-    /** Collapses the answer panel into its edge handle. */
-    fun minimizePanel() = onMain {
-        panel?.minimize()
+    /**
+     * Shows the 按住顶部拖动 bubble in its own non-touchable window above the panel. The prototype
+     * draws it outside the panel's box (`.drag-hint { top: 74px }` against `.panel { top: 120px }`),
+     * so it cannot live inside the panel window.
+     *
+     * @return whether the bubble is actually up, so the caller only spends the once-per-session
+     *   latch on a hint the user can see.
+     */
+    private fun showDragHint(panelWindow: AnswerPanelWindow): Boolean {
+        val rect = panelWindow.bounds ?: return false
+        val hint = dragHint ?: DragHintWindow(context, darkTheme).also { dragHint = it }
+        if (!hint.show(rect)) return false
+        panelWindow.markDragHintShown()
+        return true
     }
 
     /**
-     * Closes the answer panel with its normal exit animation while keeping the pill (and the
+     * Fades the hint out the way the prototype does (`opacity .2s`). The window object is kept
+     * for reuse; it removes its own view once the fade has played. Safe when it was never shown.
+     */
+    private fun hideDragHint() {
+        dragHint?.hide()
+    }
+
+    /**
+     * The prototype hides the pill while the panel is open (`scanPill.style.display = 'none'`)
+     * and brings it back when the panel collapses to its edge handle or closes. The pill is
+     * suppressed rather than removed, so a capture taken meanwhile still has a window to hide.
+     */
+    private fun hidePillForPanel() {
+        pill?.setSuppressed(true)
+    }
+
+    private fun showPillForPanel() {
+        pill?.setSuppressed(false)
+    }
+
+    /**
+     * Puts the `.edge-arrow` tab on screen for a window that just docked (prototype `hideTo`'s
+     * 220ms timeout). Only one window can be docked at a time, so a newer dock replaces the
+     * remembered target.
+     */
+    private fun showEdgeArrow(target: DockTarget, side: DockSide, arrowTop: Int) {
+        dockedTarget = target
+        val arrow = edgeArrow ?: EdgeArrowWindow(
+            context = context,
+            darkTheme = darkTheme,
+            onExpand = { restoreDockedWindow() },
+        ).also { edgeArrow = it }
+        arrow.show(side, arrowTop)
+    }
+
+    /**
+     * Prototype `restoreHiddenFloat`: the arrow slides away and the docked window comes back at the
+     * position it docked from.
+     */
+    private fun restoreDockedWindow() {
+        val target = dockedTarget
+        dockedTarget = null
+        edgeArrow?.hide()
+        when (target) {
+            DockTarget.Pill -> pill?.undock()
+            DockTarget.Panel -> panel?.undock()
+            null -> Unit
+        }
+    }
+
+    /** Takes the arrow down without restoring anything, for when its window is gone. */
+    private fun clearEdgeArrow() {
+        dockedTarget = null
+        edgeArrow?.hide()
+    }
+
+    /** Closes the answer panel with its normal exit animation while keeping the pill (and the
      * capture session) available. Used when the displayed session is stopped or deleted.
      */
     fun dismissPanel() = onMain { hidePanel() }
 
-    /** Removes both windows and stops observing the session. */
+    /** Removes every window. The settings stream keeps running: the controller outlives them. */
     fun removeAll() = onMain {
         stateJob?.cancel()
         stateJob = null
-        settingsJob?.cancel()
-        settingsJob = null
         pill?.remove()
         pill = null
+        dragHint?.destroy()
+        dragHint = null
         panel?.remove()
         panel = null
+        edgeArrow?.remove()
+        edgeArrow = null
+        dockedTarget = null
         hiddenForCapture = false
         hideConfirmed = false
         lastAnswer = null
@@ -294,6 +420,7 @@ class OverlayController @Inject constructor(
             hideConfirmed = false
             pill?.setHidden(false)
             panel?.setHidden(false)
+            edgeArrow?.setHidden(false)
         }
     }
 
@@ -301,34 +428,23 @@ class OverlayController @Inject constructor(
         context = context,
         darkTheme = darkTheme,
         onCapture = { actions.onCapture() },
-        onExit = {
-            actions.onExit()
-            removeAll()
-        },
+        onExit = { exitOverlay() },
+        onDocked = { side, arrowTop -> showEdgeArrow(DockTarget.Pill, side, arrowTop) },
     )
-
-    /**
-     * Same-type overlay windows stack in add order, so a newly added panel would cover the pill.
-     * Re-add the pill at its current position to keep it on top (Spec §8.1).
-     */
-    private fun bringPillAbovePanel() {
-        val current = pill ?: return
-        val x = current.windowX
-        val y = current.windowY
-        current.remove()
-        val replacement = createPill()
-        pill = replacement
-        replacement.show(initialX = x, initialY = y)
-        if (hiddenForCapture) replacement.setHidden(true)
-    }
 
     private fun hideWindows(): Boolean {
         hiddenForCapture = true
+        // The hint is part of the overlay chrome: a screenshot must not contain it either. The
+        // capture hide is immediate rather than a fade, otherwise the bubble would still be on
+        // screen when the frame is grabbed. The same goes for the edge arrow a docked window
+        // leaves behind: it is on screen while the window it stands for is not.
+        dragHint?.remove()
         // Re-verify on every capture: a repeated hide returns the earlier confirmation, and a
         // window added while hidden updates it. One unconfirmed window makes the whole hide fail.
         val pillHidden = pill?.setHidden(true) ?: true
         val panelHidden = panel?.setHidden(true) ?: true
-        hideConfirmed = pillHidden && panelHidden
+        val arrowHidden = edgeArrow?.setHidden(true) ?: true
+        hideConfirmed = pillHidden && panelHidden && arrowHidden
         return hideConfirmed
     }
 
@@ -344,21 +460,33 @@ class OverlayController @Inject constructor(
                 }
             }
         }
-        if (settingsJob == null) {
-            settingsJob = scope.launch {
-                settingsSource.settings.collect { settings ->
-                    modelName = ProviderPresets.all
-                        .firstOrNull { it.id == settings.defaultProviderId }
-                        ?.name
-                        ?: FALLBACK_MODEL_NAME
-                    followSystemTheme = settings.followSystemTheme
-                    darkTheme = resolvePanelDarkTheme(settings, isSystemDark(context))
-                    // The pill uses the same resolved flag as the panel, including when the
-                    // user stops following the system theme (T16 Minor 5).
-                    mainHandler.post {
-                        pill?.setDarkTheme(darkTheme)
-                        renderPanel()
-                    }
+    }
+
+    /**
+     * Collects the settings for the lifetime of the controller, not for the lifetime of the panel.
+     *
+     * The pill, the drag hint and the edge arrow all paint with the resolved dark flag, and they
+     * are on screen while the panel is closed. Tying this stream to [startObservers] left a pill
+     * that was already on screen in the old theme after the user switched (found on device).
+     */
+    private fun startSettingsObserver() {
+        if (settingsJob != null) return
+        settingsJob = scope.launch {
+            settingsSource.settings.collect { settings ->
+                modelName = ProviderPresets.all
+                    .firstOrNull { it.id == settings.defaultProviderId }
+                    ?.name
+                    ?: FALLBACK_MODEL_NAME
+                followSystemTheme = settings.followSystemTheme
+                quickMode = settings.quickMode
+                darkTheme = resolvePanelDarkTheme(settings, isSystemDark(context))
+                // The pill uses the same resolved flag as the panel, including when the
+                // user stops following the system theme (T16 Minor 5).
+                mainHandler.post {
+                    pill?.setDarkTheme(darkTheme)
+                    dragHint?.setDarkTheme(darkTheme)
+                    edgeArrow?.setDarkTheme(darkTheme)
+                    renderPanel()
                 }
             }
         }
@@ -395,8 +523,14 @@ class OverlayController @Inject constructor(
         panel?.render(panelUiState())
     }
 
-    private fun panelUiState() =
-        PanelUiState(sessionState, lastAnswer, modelName, localError, darkTheme)
+    private fun panelUiState() = PanelUiState(
+        session = sessionState,
+        lastAnswer = lastAnswer,
+        modelName = modelName,
+        localError = localError,
+        darkTheme = darkTheme,
+        quickMode = quickMode,
+    )
 
     private fun isSystemDark(context: Context): Boolean =
         isSystemDark(context.resources.configuration)
@@ -404,9 +538,15 @@ class OverlayController @Inject constructor(
     private fun isSystemDark(config: Configuration): Boolean =
         config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-    private fun closePanel() {
-        sessionManager.closePanel()
-        hidePanel()
+    /**
+     * The prototype's `exitOverlay()`: 退出 on either the pill or the panel stops capture and
+     * removes both windows. On the panel it is not a plain dismissal — falling back to the pill
+     * is what the edge-handle collapse is for. `actions.onExit` stops the service and persists a
+     * partial answer, so the panel's content is not lost.
+     */
+    private fun exitOverlay() {
+        actions.onExit()
+        removeAll()
     }
 
     /**
@@ -417,11 +557,13 @@ class OverlayController @Inject constructor(
     private fun hidePanel() {
         stateJob?.cancel()
         stateJob = null
-        settingsJob?.cancel()
-        settingsJob = null
+        hideDragHint()
+        // A docked panel is behind the arrow; closing it must take the arrow with it.
+        if (dockedTarget == DockTarget.Panel) clearEdgeArrow()
         val window = panel
         if (window == null) {
             clearPanelState()
+            showPillForPanel()
             return
         }
         window.dismiss {
@@ -430,6 +572,7 @@ class OverlayController @Inject constructor(
             if (panel === window) {
                 panel = null
                 clearPanelState()
+                showPillForPanel()
             }
         }
     }
@@ -439,14 +582,6 @@ class OverlayController @Inject constructor(
         lastAnswer = null
         localError = null
         sessionState = SessionState.Idle
-    }
-
-    private fun copyAnswer() {
-        val text = lastAnswer
-            ?: (sessionState as? SessionState.Streaming)?.answer?.takeIf { it.isNotEmpty() }
-            ?: return
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
     }
 
     private fun panelCallbacks() = AnswerPanelWindow.Callbacks(
@@ -459,9 +594,9 @@ class OverlayController @Inject constructor(
             }
         },
         onStop = { sessionManager.stop() },
-        onCopy = { copyAnswer() },
+        onCapture = { actions.onCapture() },
         onRetry = { retryPanelRequest() },
-        onClose = { closePanel() },
+        onClose = { exitOverlay() },
         onOpenSettings = { actions.onOpenSettings() },
     )
 
@@ -494,9 +629,20 @@ class OverlayController @Inject constructor(
         }
     }
 
+    @VisibleForTesting
+    internal val darkThemeForTest: Boolean
+        get() = darkTheme
+
+    @VisibleForTesting
+    internal val modelNameForTest: String
+        get() = modelName
+
+    @VisibleForTesting
+    internal val quickModeForTest: Boolean
+        get() = quickMode
+
     private companion object {
         const val FALLBACK_MODEL_NAME = "自定义"
-        const val CLIP_LABEL = "answer"
     }
 }
 

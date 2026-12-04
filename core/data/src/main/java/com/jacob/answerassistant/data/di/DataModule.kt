@@ -7,6 +7,8 @@ import com.jacob.answerassistant.data.db.MessageDao
 import com.jacob.answerassistant.data.db.SessionDao
 import com.jacob.answerassistant.data.image.FileImageStore
 import com.jacob.answerassistant.data.image.ImageStore
+import com.jacob.answerassistant.data.onboarding.DragHintSeenStore
+import com.jacob.answerassistant.data.onboarding.SharedPreferencesDragHintSeenStore
 import com.jacob.answerassistant.data.repository.SessionRepository
 import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
@@ -64,6 +66,12 @@ object DataModule {
     @Provides
     @Singleton
     fun provideSettingsSource(settingsStore: SettingsStore): SettingsSource = settingsStore
+
+    @Provides
+    @Singleton
+    fun provideDragHintSeenStore(
+        @ApplicationContext context: Context,
+    ): DragHintSeenStore = SharedPreferencesDragHintSeenStore(context)
 
     private const val DATABASE_NAME = "answer_assistant.db"
 }

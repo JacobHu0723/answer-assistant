@@ -249,12 +249,36 @@
         }
     }
 
+    /**
+     * Marks the final 「答案：…」 paragraph as the result pill (the prototype's `.result`),
+     * so the conclusion reads as a highlighted block instead of body text. Only the last
+     * such paragraph qualifies; earlier ones are usually section headings.
+     */
+    function decorateResult() {
+        var paragraphs = content.querySelectorAll('p');
+        var last = null;
+        for (var i = 0; i < paragraphs.length; i += 1) {
+            var strong = paragraphs[i].firstElementChild;
+            if (!strong || strong.tagName !== 'STRONG') {
+                continue;
+            }
+            var label = strong.textContent.replace(/[：:\s]/g, '');
+            if (label === '答案' || label === '最终答案' || label === '结果') {
+                last = paragraphs[i];
+            }
+        }
+        if (last) {
+            last.classList.add('result');
+        }
+    }
+
     function render() {
         var extracted = extractDisplayMath(markdown);
         content.innerHTML = renderer.render(extracted.text);
         renderDisplayMath(extracted.blocks);
         renderMath();
         decorateCodeBlocks();
+        decorateResult();
         scheduleContentHeightReport();
     }
 
@@ -285,6 +309,20 @@
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     }
 
+    /**
+     * Typography only: the detail page uses the prototype's `.answer-card` scale, the floating
+     * panel keeps the base scale.
+     */
+    function setVariant(detail) {
+        document.documentElement.setAttribute('data-variant', detail ? 'detail' : 'panel');
+    }
+
+    /** Background only: drops the page's own fill so the host's glass surface shows through. */
+    function setTransparent(transparent) {
+        document.documentElement.setAttribute(
+            'data-transparent', transparent ? 'true' : 'false');
+    }
+
     window.addEventListener('scroll', function () {
         var next = isNearBottom();
         if (next !== stickToBottom) {
@@ -297,6 +335,8 @@
         setMarkdown: setMarkdown,
         appendChunk: appendChunk,
         setTheme: setTheme,
+        setVariant: setVariant,
+        setTransparent: setTransparent,
         scrollToBottom: scrollToBottom,
         getMarkdown: function () { return markdown; },
         stats: stats

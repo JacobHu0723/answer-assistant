@@ -1,14 +1,9 @@
 package com.jacob.answerassistant.designsystem.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,7 +37,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 
@@ -54,10 +52,11 @@ data class TabItem(
 )
 
 /**
- * Bottom floating capsule tab bar. Sits 16dp above the bottom edge, centered, with a 56dp tall
- * glass surface.
+ * Bottom floating capsule tab bar, matching the prototype: 60dp tall, 30dp radius, 6dp inset,
+ * 82x48dp items, 21dp icons and 11sp labels. The selected item gets a solid card fill, a soft
+ * shadow and a 1.06 icon scale.
  *
- * [collapsed] hides the labels and narrows each item to an icon while the page scrolls (R68).
+ * The bar keeps its size while the page scrolls (the prototype's collapse animation was removed).
  * [glassModifier] is appended to the glass surface by the app so it can draw a real backdrop
  * blur (R67) without :core:designsystem depending on the blur library.
  */
@@ -67,7 +66,6 @@ fun FloatingTabBar(
     selectedRoute: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    collapsed: Boolean = false,
     glassModifier: Modifier = Modifier,
 ) {
     // Read once for the whole bar: each read registers a system-setting observer (R69).
@@ -82,18 +80,19 @@ fun FloatingTabBar(
         GlassSurface(
             modifier = Modifier.height(Tokens.TabBarHeight),
             glassModifier = glassModifier,
+            shape = RoundedCornerShape(Tokens.TabBarShapeRadius),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(horizontal = 8.dp),
+                    .padding(Tokens.TabBarPadding),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items.forEach { item ->
                     TabBarItem(
                         item = item,
                         selected = item.route == selectedRoute,
-                        collapsed = collapsed,
                         reducedMotion = reducedMotion,
                         onClick = { onSelect(item.route) },
                     )
@@ -107,10 +106,10 @@ fun FloatingTabBar(
 private fun TabBarItem(
     item: TabItem,
     selected: Boolean,
-    collapsed: Boolean,
     reducedMotion: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -124,37 +123,17 @@ private fun TabBarItem(
         label = "tabSelectionScale",
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (!reducedMotion && pressed) Tokens.PressedScale else 1f,
+        targetValue = if (!reducedMotion && pressed) 0.95f else 1f,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = Tokens.PressDurationMs),
         label = "tabPressScale",
     )
-    // R68 / Spec §12.2: this is the single, documented exception to the transform/opacity-only
-    // motion rule. The item width may animate because the tab bar is one low-frequency element
-    // and the spec mandates a 180ms narrow/expand on scroll.
-    val itemWidth by animateDpAsState(
-        targetValue = if (collapsed) Tokens.TabBarCollapsedItemWidth else Tokens.TabBarItemWidth,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = Tokens.SelectionDurationMs, easing = Tokens.EaseOut)
-        },
-        label = "tabItemWidth",
-    )
     val highlightColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        } else {
-            Color.Transparent
-        },
+        targetValue = if (selected) colors.tabActive else Color.Transparent,
         animationSpec = tween(durationMillis = Tokens.SelectionDurationMs),
         label = "tabHighlight",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        targetValue = if (selected) colors.text else colors.muted,
         animationSpec = tween(durationMillis = Tokens.SelectionDurationMs),
         label = "tabContentColor",
     )
@@ -162,18 +141,24 @@ private fun TabBarItem(
     Column(
         modifier = Modifier
             .testTag("tab_${item.route}")
-            .width(itemWidth)
-            .fillMaxHeight()
-            // Press feedback only shrinks, so it never overflows the 56dp pill.
+            .width(Tokens.TabBarItemWidth)
+            .height(Tokens.TabBarItemHeight)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
+            .shadow(
+                elevation = if (selected) 4.dp else 0.dp,
+                shape = RoundedCornerShape(Tokens.TabBarHighlightRadius),
+                clip = false,
+                ambientColor = colors.shadowSoft,
+                spotColor = colors.shadowSoft,
+            )
             .clip(RoundedCornerShape(Tokens.TabBarHighlightRadius))
             .background(highlightColor)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
@@ -181,47 +166,25 @@ private fun TabBarItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // Scale the icon and label only, so the selected 1.05 scale is not
-        // clipped by the capsule's 56dp height.
-        Column(
-            modifier = Modifier.graphicsLayer {
-                scaleX = selectionScale
-                scaleY = selectionScale
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = item.icon,
-                // Keep accessibility alive when the label is hidden (R68).
-                contentDescription = if (collapsed) item.label else null,
-                tint = contentColor,
-                modifier = Modifier.size(Tokens.TabBarIconSize),
-            )
-            AnimatedVisibility(
-                visible = !collapsed,
-                enter = fadeIn(
-                    animationSpec = tween(
-                        durationMillis = Tokens.SelectionDurationMs,
-                        easing = Tokens.EaseOut,
-                    ),
-                ),
-                exit = fadeOut(
-                    animationSpec = tween(
-                        durationMillis = Tokens.SelectionDurationMs,
-                        easing = Tokens.EaseOut,
-                    ),
-                ),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = item.label,
-                        color = contentColor,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier
+                .size(Tokens.TabBarIconSize)
+                .graphicsLayer {
+                    scaleX = selectionScale
+                    scaleY = selectionScale
+                },
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = item.label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight(600),
+            letterSpacing = 0.1.sp,
+            maxLines = 1,
+        )
     }
 }

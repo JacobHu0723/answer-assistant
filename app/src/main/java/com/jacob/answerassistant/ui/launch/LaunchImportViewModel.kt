@@ -8,23 +8,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.capture.CaptureSessionHolder
-import com.jacob.answerassistant.data.db.SessionEntity
-import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.di.SdkInt
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
+import com.jacob.answerassistant.permission.PermissionStatus
+import com.jacob.answerassistant.permission.PermissionStatusProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** One-shot requests the launch screen needs the Activity to perform (R42). */
@@ -69,8 +66,8 @@ class LaunchImportViewModel @Inject constructor(
     private val permissionChecker: PermissionChecker,
     private val serviceStarter: CaptureServiceStarter,
     private val overlayController: OverlayController,
+    private val permissionStatusProvider: PermissionStatusProvider,
     captureSessionHolder: CaptureSessionHolder,
-    sessionStore: SessionStore,
     @SdkInt private val sdkInt: Int,
 ) : ViewModel() {
 
@@ -84,10 +81,9 @@ class LaunchImportViewModel @Inject constructor(
     /** Android 15's chooser defaults to one app; the hint has been read once per ViewModel. */
     private var fullScreenHintAcknowledged = false
 
-    /** The most recently updated session, shown as the launch screen's recent card (R48). */
-    val recentSession: StateFlow<SessionEntity?> = sessionStore.observeSessions()
-        .map { sessions -> sessions.firstOrNull() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** The permission strip on the launch screen; refreshed whenever the screen resumes (I10). */
+    private val _permissionStatus = MutableStateFlow(permissionStatusProvider.status())
+    val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
 
     private val _events = MutableSharedFlow<LaunchEvent>(extraBufferCapacity = EVENTS_BUFFER)
     val events: SharedFlow<LaunchEvent> = _events.asSharedFlow()
@@ -191,6 +187,11 @@ class LaunchImportViewModel @Inject constructor(
         overlayController.removeAll()
         _isCapturing.value = false
         _error.value = null
+    }
+
+    /** Re-reads the three system grants after returning from a permission page (I10). */
+    fun refreshPermissions() {
+        _permissionStatus.value = permissionStatusProvider.status()
     }
 
     private companion object {

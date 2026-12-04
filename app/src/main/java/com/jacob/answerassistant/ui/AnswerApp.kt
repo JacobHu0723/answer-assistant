@@ -4,18 +4,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,9 +22,11 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.designsystem.component.FloatingTabBar
+import com.jacob.answerassistant.designsystem.component.MeshBackground
 import com.jacob.answerassistant.designsystem.component.TabItem
+import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
-import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.nav.AppNavHost
 import com.jacob.answerassistant.nav.AppRoutes
 import com.jacob.answerassistant.nav.navigateToTab
@@ -39,17 +35,15 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 
 private enum class TopLevelDestination(
     val route: String,
     val labelRes: Int,
     val icon: ImageVector,
 ) {
-    Launch(AppRoutes.LAUNCH, R.string.tab_launch, Icons.Filled.Search),
-    History(AppRoutes.HISTORY, R.string.tab_history, Icons.Filled.DateRange),
-    Settings(AppRoutes.SETTINGS, R.string.tab_settings, Icons.Filled.Settings),
+    Launch(AppRoutes.LAUNCH, R.string.tab_launch, AnswerIcons.Scan),
+    History(AppRoutes.HISTORY, R.string.tab_history, AnswerIcons.Clock),
+    Settings(AppRoutes.SETTINGS, R.string.tab_settings, AnswerIcons.Gear),
 }
 
 /**
@@ -60,9 +54,9 @@ internal fun resolveDarkTheme(settings: AppSettings, systemInDarkTheme: Boolean)
     if (settings.followSystemTheme) systemInDarkTheme else settings.darkTheme
 
 /**
- * App shell: bottom tabs, the launch screen wired to [LaunchImportViewModel], the history and
- * session detail routes, and routing for a `route` intent extra sent when the overlay settings
- * shortcut asks for the settings tab.
+ * App shell: the warm mesh background, the floating tab bar, the launch screen wired to
+ * [LaunchImportViewModel], the history and session detail routes, and routing for a `route`
+ * intent extra sent when the overlay settings shortcut asks for the settings tab.
  */
 @Composable
 fun AnswerApp(
@@ -82,28 +76,15 @@ fun AnswerApp(
 
         // R67: the app module owns Haze; designsystem only receives the resulting Modifier.
         val hazeState = remember { HazeState() }
-        val glassFill = LocalGlassColors.current.fill
+        val glassFill = LocalAppColors.current.glass
         val tabBarHaze = Modifier.hazeChild(state = hazeState) {
             backgroundColor = Color.Transparent
-            blurRadius = 20.dp
+            blurRadius = 28.dp
             noiseFactor = 0.03f
-            tints = listOf(HazeTint(glassFill.copy(alpha = 0.45f)))
+            tints = listOf(HazeTint(glassFill.copy(alpha = 0.55f)))
             // GlassSurface already draws the translucent fill used when blur is unavailable
             // (API 29-30), so the fallback must not tint the surface a second time (R67).
             fallbackTint = HazeTint(Color.Transparent)
-        }
-
-        // R68: scrolling collapses the bar immediately; this delayed expansion is cancelled by
-        // the next scroll because collectLatest restarts on the isScrolling change.
-        val collapseState = remember { TabBarCollapseState() }
-        LaunchedEffect(collapseState) {
-            snapshotFlow { collapseState.isScrolling }
-                .collectLatest { scrolling ->
-                    if (!scrolling) {
-                        delay(TabBarExpandDelayMs)
-                        collapseState.expandIfIdle()
-                    }
-                }
         }
 
         LaunchedEffect(pendingRoute) {
@@ -133,33 +114,31 @@ fun AnswerApp(
         // The detail screen is not a tab; hiding the bar keeps it out of the answer content.
         val showTabBar = tabs.any { it.route == currentRoute }
 
-        CompositionLocalProvider(LocalTabBarCollapseState provides collapseState) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Scaffold(
+        MeshBackground {
+            Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .haze(hazeState),
+                containerColor = Color.Transparent,
+            ) { innerPadding ->
+                AppNavHost(
+                    navController = navController,
+                    launchViewModel = viewModel,
+                    darkTheme = darkTheme,
                     modifier = Modifier
                         .fillMaxSize()
-                        .haze(hazeState),
-                ) { innerPadding ->
-                    AppNavHost(
-                        navController = navController,
-                        launchViewModel = viewModel,
-                        darkTheme = darkTheme,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    )
-                }
+                        .padding(innerPadding),
+                )
+            }
 
-                if (showTabBar) {
-                    FloatingTabBar(
-                        items = tabs,
-                        selectedRoute = currentRoute,
-                        onSelect = navController::navigateToTab,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        collapsed = collapseState.collapsed,
-                        glassModifier = tabBarHaze,
-                    )
-                }
+            if (showTabBar) {
+                FloatingTabBar(
+                    items = tabs,
+                    selectedRoute = currentRoute,
+                    onSelect = navController::navigateToTab,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    glassModifier = tabBarHaze,
+                )
             }
         }
     }

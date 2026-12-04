@@ -1,6 +1,5 @@
 package com.jacob.answerassistant.ui.settings
 
-import android.text.format.Formatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,7 +7,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -17,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
@@ -46,20 +45,15 @@ class SettingsScreenTest {
         settings: AppSettings = AppSettings(),
         testResult: TestResult = TestResult.Idle,
         keyHints: Map<String, String?> = emptyMap(),
+        customError: Int? = null,
         onSaveKey: (String, String) -> Unit = { _, _ -> },
-        onClearKey: (String) -> Unit = {},
         onSaveCustom: (String, String) -> Unit = { _, _ -> },
         onTestConnection: (String, String) -> Unit = { _, _ -> },
         onSelectProvider: (String, String) -> Unit = { _, _ -> },
         onSetQuickMode: (Boolean) -> Unit = {},
         onSetTheme: (Boolean, Boolean) -> Unit = { _, _ -> },
         onClearAllKeys: () -> Unit = {},
-        historyUsage: HistoryUsage = HistoryUsage(0, 0),
-        isClearingHistory: Boolean = false,
-        clearHistoryFailed: Boolean = false,
-        onClearAllHistory: () -> Unit = {},
         permissionStatus: PermissionStatus = PermissionStatus(false, false, false),
-        onRefreshPermissions: () -> Unit = {},
         onOpenPermission: (PermissionTarget) -> Unit = {},
         appVersion: String = "0.1.0",
         updateState: UpdateUiState = UpdateUiState.Idle,
@@ -69,24 +63,20 @@ class SettingsScreenTest {
         composeRule.setContent {
             AnswerTheme {
                 SettingsScreen(
-                    providers = ProviderPresets.all,
+                    builtInProvider = ProviderPresets.deepSeek,
                     settings = settings,
                     testResult = testResult,
                     keyHints = keyHints,
+                    customError = customError,
                     onSaveKey = onSaveKey,
-                    onClearKey = onClearKey,
                     onSaveCustom = onSaveCustom,
                     onTestConnection = onTestConnection,
                     onSelectProvider = onSelectProvider,
                     onSetQuickMode = onSetQuickMode,
                     onSetTheme = onSetTheme,
                     onClearAllKeys = onClearAllKeys,
-                    historyUsage = historyUsage,
-                    isClearingHistory = isClearingHistory,
-                    clearHistoryFailed = clearHistoryFailed,
-                    onClearAllHistory = onClearAllHistory,
                     permissionStatus = permissionStatus,
-                    onRefreshPermissions = onRefreshPermissions,
+                    onRefreshPermissions = {},
                     onOpenPermission = onOpenPermission,
                     appVersion = appVersion,
                     updateState = updateState,
@@ -102,9 +92,12 @@ class SettingsScreenTest {
         // A full key handed to the screen simulates a caller bug; it must never reach the UI.
         setSettingsContent(keyHints = mapOf("deepseek" to "sk-secret-value"))
 
-        composeRule.onNodeWithTag(settingsKeyHintTag("deepseek"))
+        // The hint sits in the text field's `decorationBox`, so `BasicTextField` merges it into
+        // its own semantics node; only the unmerged tree keeps it addressable by tag.
+        composeRule.onNodeWithTag(settingsKeyHintTag("deepseek"), useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNodeWithText("••••alue", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("••••alue", substring = true, useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithText("sk-secret-value").assertDoesNotExist()
     }
 
@@ -114,7 +107,7 @@ class SettingsScreenTest {
         composeRule.setContent {
             AnswerTheme {
                 SettingsScreen(
-                    providers = ProviderPresets.all,
+                    builtInProvider = ProviderPresets.deepSeek,
                     settings = AppSettings(),
                     testResult = result,
                 )
@@ -133,16 +126,16 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun testing_a_provider_reports_the_provider_and_the_typed_key() {
+    fun testing_reports_the_provider_and_the_typed_key() {
         var tested: Pair<String, String>? = null
         setSettingsContent(onTestConnection = { providerId, key -> tested = providerId to key })
 
-        composeRule.onNodeWithTag(settingsKeyFieldTag("zhipu"))
+        composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
             .performScrollTo()
             .performTextInput("sk-typed")
-        composeRule.onNodeWithTag(settingsTestTag("zhipu")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(settingsTestTag("deepseek")).performScrollTo().performClick()
 
-        assertEquals("zhipu" to "sk-typed", tested)
+        assertEquals("deepseek" to "sk-typed", tested)
     }
 
     @Test
@@ -150,32 +143,19 @@ class SettingsScreenTest {
         var saved: Pair<String, String>? = null
         setSettingsContent(onSaveKey = { providerId, key -> saved = providerId to key })
 
-        composeRule.onNodeWithTag(settingsKeyFieldTag("bailian"))
+        composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
             .performScrollTo()
-            .performTextInput("sk-bailian")
-        composeRule.onNodeWithTag(settingsSaveKeyTag("bailian")).performScrollTo().performClick()
+            .performTextInput("sk-deepseek")
+        composeRule.onNodeWithTag(settingsSaveKeyTag("deepseek")).performScrollTo().performClick()
 
-        assertEquals("bailian" to "sk-bailian", saved)
-        composeRule.onNodeWithTag(settingsKeyFieldTag("bailian"))
+        assertEquals("deepseek" to "sk-deepseek", saved)
+        composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.EditableText,
                     AnnotatedString(""),
                 ),
             )
-    }
-
-    @Test
-    fun clearing_a_key_reports_the_provider() {
-        var cleared: String? = null
-        setSettingsContent(
-            keyHints = mapOf("deepseek" to "••••1234"),
-            onClearKey = { cleared = it },
-        )
-
-        composeRule.onNodeWithTag(settingsClearKeyTag("deepseek")).performScrollTo().performClick()
-
-        assertEquals("deepseek", cleared)
     }
 
     @Test
@@ -201,9 +181,29 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun custom_fields_report_the_base_url_and_model_on_save() {
+    fun selecting_the_custom_tile_expands_the_endpoint_fields() {
+        setSettingsContent()
+
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG).assertDoesNotExist()
+
+        composeRule.onNodeWithTag(settingsProviderTag(CUSTOM_PROVIDER_ID))
+            .performScrollTo()
+            .performClick()
+
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG).assertIsDisplayed()
+        // The custom tile replaces the built-in key row instead of stacking under it.
+        composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek")).assertDoesNotExist()
+        composeRule.onNodeWithTag(settingsKeyFieldTag(CUSTOM_PROVIDER_ID)).assertIsDisplayed()
+    }
+
+    @Test
+    fun custom_fields_commit_the_base_url_and_model_on_done() {
         var custom: Pair<String, String>? = null
-        setSettingsContent(onSaveCustom = { baseUrl, model -> custom = baseUrl to model })
+        setSettingsContent(
+            settings = AppSettings(defaultProviderId = CUSTOM_PROVIDER_ID),
+            onSaveCustom = { baseUrl, model -> custom = baseUrl to model },
+        )
 
         composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
             .performScrollTo()
@@ -211,19 +211,38 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG)
             .performScrollTo()
             .performTextInput("qwen4-max")
-        composeRule.onNodeWithTag(SETTINGS_CUSTOM_SAVE_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG).performImeAction()
 
         assertEquals("https://ws.example.com/v1" to "qwen4-max", custom)
     }
 
     @Test
-    fun provider_cards_report_the_selected_model() {
-        var selected: Pair<String, String>? = null
-        setSettingsContent(onSelectProvider = { providerId, modelId -> selected = providerId to modelId })
+    fun a_custom_endpoint_error_is_shown_inline() {
+        setSettingsContent(
+            settings = AppSettings(defaultProviderId = CUSTOM_PROVIDER_ID),
+            customError = R.string.settings_custom_error_https_required,
+        )
 
-        composeRule.onNodeWithTag(settingsProviderTag("bailian")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_ERROR_TAG).performScrollTo().assertIsDisplayed()
+    }
 
-        assertEquals("bailian" to ProviderPresets.bailian.model, selected)
+    @Test
+    fun provider_tiles_report_the_selected_model() {
+        val selected = mutableListOf<Pair<String, String>>()
+        setSettingsContent(
+            settings = AppSettings(customBaseUrl = "https://ws.example.com/v1", customModel = "qwen4-max"),
+            onSelectProvider = { providerId, modelId -> selected += providerId to modelId },
+        )
+
+        composeRule.onNodeWithTag(settingsProviderTag("deepseek")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(settingsProviderTag(CUSTOM_PROVIDER_ID))
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(
+            listOf("deepseek" to ProviderPresets.deepSeek.model, "custom" to "qwen4-max"),
+            selected,
+        )
     }
 
     @Test
@@ -245,107 +264,6 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun clear_history_row_shows_the_record_count_and_usage() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        setSettingsContent(historyUsage = HistoryUsage(3, 2_400_000L))
-        val usage = context.getString(
-            R.string.settings_clear_history_usage,
-            3,
-            Formatter.formatShortFileSize(context, 2_400_000L),
-        )
-
-        composeRule.onNodeWithText(usage).performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun clear_history_dialog_shows_the_count_and_confirming_clears() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        var cleared = 0
-        setSettingsContent(
-            historyUsage = HistoryUsage(3, 2_400_000L),
-            onClearAllHistory = { cleared++ },
-        )
-
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
-
-        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message, 3))
-            .assertIsDisplayed()
-        assertEquals(0, cleared)
-
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).performClick()
-
-        assertEquals(1, cleared)
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
-    }
-
-    @Test
-    fun clear_history_cancel_does_not_clear() {
-        var cleared = 0
-        setSettingsContent(
-            historyUsage = HistoryUsage(1, 1024L),
-            onClearAllHistory = { cleared++ },
-        )
-
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CANCEL_TAG).performClick()
-
-        assertEquals(0, cleared)
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
-    }
-
-    @Test
-    fun clear_history_with_no_records_does_not_open_the_dialog() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        setSettingsContent(historyUsage = HistoryUsage(0, 0))
-
-        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_empty))
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).assertIsNotEnabled()
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).assertDoesNotExist()
-    }
-
-    @Test
-    fun clear_history_with_only_screenshots_stays_tappable_and_uses_the_orphan_copy() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        var cleared = 0
-        setSettingsContent(
-            historyUsage = HistoryUsage(0, 2_400_000L),
-            onClearAllHistory = { cleared++ },
-        )
-        val usage = context.getString(
-            R.string.settings_clear_history_orphans,
-            Formatter.formatShortFileSize(context, 2_400_000L),
-        )
-
-        composeRule.onNodeWithText(usage).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_TAG).performScrollTo().performClick()
-
-        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message_orphans))
-            .assertIsDisplayed()
-        // The orphan case must never claim that zero records will be deleted.
-        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_message, 0))
-            .assertDoesNotExist()
-
-        composeRule.onNodeWithTag(SETTINGS_CLEAR_HISTORY_CONFIRM_TAG).performClick()
-
-        assertEquals(1, cleared)
-    }
-
-    @Test
-    fun clear_history_failure_is_shown_inline() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        setSettingsContent(
-            historyUsage = HistoryUsage(2, 2048L),
-            clearHistoryFailed = true,
-        )
-
-        composeRule.onNodeWithText(context.getString(R.string.settings_clear_history_failed))
-            .performScrollTo()
-            .assertIsDisplayed()
-    }
-
-    @Test
     fun permission_rows_show_the_status_and_open_the_matching_page() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val opened = mutableListOf<PermissionTarget>()
@@ -358,8 +276,7 @@ class SettingsScreenTest {
             onOpenPermission = { opened += it },
         )
 
-        // The status Text is merged into its clickable row, so assert it through the row
-        // node; addressing the child tag directly fails on device without an unmerged tree.
+        // The status text is merged into its clickable row, so assert it through the row node.
         composeRule.onNodeWithTag(SETTINGS_PERMISSION_OVERLAY_TAG)
             .performScrollTo()
             .assertTextContains(context.getString(R.string.settings_permission_granted))
@@ -391,14 +308,13 @@ class SettingsScreenTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         setSettingsContent(appVersion = "9.9.9")
 
-        composeRule.onNodeWithText(context.getString(R.string.settings_about_version, "9.9.9"))
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_ROW_TAG)
             .performScrollTo()
-            .assertIsDisplayed()
+            .assertTextContains("9.9.9", substring = true)
         composeRule.onNodeWithTag(SETTINGS_ABOUT_LICENSES_TAG).performScrollTo().performClick()
 
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_TAG).assertIsDisplayed()
-        // The row and the dialog title share the same text ("开源许可与隐私"), so scope the
-        // title assertion to the dialog instead of matching by text alone.
+        // The row and the dialog title share the same text, so scope the title to the dialog.
         composeRule.onNode(
             hasText(context.getString(R.string.settings_about_licenses_title)) and
                 hasAnyAncestor(hasTestTag(SETTINGS_ABOUT_DIALOG_TAG)),
@@ -452,6 +368,46 @@ class SettingsScreenTest {
         composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG).performClick()
 
         assertEquals(1, installs)
+    }
+
+    @Test
+    fun the_update_dialog_reports_the_percentage_completion_and_handoff() {
+        var state by mutableStateOf<UpdateUiState>(
+            UpdateUiState.Available(
+                UpdateInfo(
+                    versionName = "0.2.0",
+                    releaseNotes = "修复一些问题",
+                    apkUrl = "https://github.com/JacobHu0723/answer-assistant/releases/download/v0.2.0/app.apk",
+                    apkSize = 100L,
+                ),
+            ),
+        )
+        composeRule.setContent {
+            AnswerTheme {
+                SettingsScreen(
+                    builtInProvider = ProviderPresets.deepSeek,
+                    settings = AppSettings(),
+                    updateState = state,
+                    onDownloadAndInstall = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG).performClick()
+        composeRule.runOnIdle { state = UpdateUiState.Downloading(42) }
+        composeRule.onNodeWithText("正在下载 42%").assertIsDisplayed()
+
+        composeRule.runOnIdle { state = UpdateUiState.Downloading(100) }
+        composeRule.onNodeWithText("下载完成，等待系统安装确认…").assertIsDisplayed()
+
+        // The handoff note lingers 900ms and then closes the dialog, so drive the clock by hand.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { state = UpdateUiState.Installing }
+        composeRule.mainClock.advanceTimeBy(200)
+        composeRule.onNodeWithText("已交给系统安装").assertIsDisplayed()
+
+        composeRule.mainClock.advanceTimeBy(1000)
+        composeRule.onNodeWithTag(SETTINGS_UPDATE_DIALOG_TAG).assertDoesNotExist()
     }
 
     @Test

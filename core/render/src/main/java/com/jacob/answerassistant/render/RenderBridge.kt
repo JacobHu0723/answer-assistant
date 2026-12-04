@@ -95,6 +95,20 @@ class RenderBridge(
         emit("window.AnswerRender.setTheme($dark)")
     }
 
+    /**
+     * Switches the page typography between the floating panel's base scale and the detail page's
+     * `.answer-card` scale. Independent of [setTransparent]: the panel sits on glass too, but keeps
+     * the panel scale.
+     */
+    fun setVariant(detail: Boolean) = runOnMain {
+        emit(variantScript(detail))
+    }
+
+    /** Drops the page's own background so the host's glass surface shows through. */
+    fun setTransparent(transparent: Boolean) = runOnMain {
+        emit(transparentScript(transparent))
+    }
+
     /** Scrolls the page to the end of the rendered document. */
     fun scrollToBottom() = runOnMain {
         emit("window.AnswerRender.scrollToBottom()")
@@ -245,3 +259,11 @@ internal fun isAllowedRenderNavigation(url: String): Boolean {
         uri.authority.isNullOrEmpty() &&
         uri.path == RENDER_ASSET_PATH
 }
+
+/** The one script that flips the page's detail/panel typography. */
+internal fun variantScript(detail: Boolean): String =
+    "window.AnswerRender.setVariant($detail)"
+
+/** The one script that flips the page's own background on or off. */
+internal fun transparentScript(transparent: Boolean): String =
+    "window.AnswerRender.setTransparent($transparent)"

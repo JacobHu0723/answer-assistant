@@ -21,7 +21,7 @@ internal class OverlayDragInterceptor(
     private val onDown: (localX: Float, localY: Float) -> Unit = { _, _ -> },
     private val onDragStart: () -> Unit = {},
     private val onDrag: (dx: Float, dy: Float) -> Unit,
-    private val onDragEnd: (screenX: Float, screenY: Float) -> Unit,
+    private val onDragEnd: (screenX: Float, screenY: Float, velocityX: Float) -> Unit,
 ) {
 
     private var tracking = false
@@ -30,6 +30,13 @@ internal class OverlayDragInterceptor(
     private var downScreenY = 0f
     private var lastScreenX = 0f
     private var lastScreenY = 0f
+    private var lastMoveTime = 0L
+
+    /**
+     * Smoothed horizontal velocity in px/ms, the prototype's `vx`. Updated on every move with the
+     * same exponential average (`vx * 0.7 + delta / dt * 0.3`) so the dock decision can fling.
+     */
+    private var velocityX = 0f
 
     /** True while the window is being dragged; the host consumes the stream meanwhile. */
     val isDragging: Boolean
@@ -46,6 +53,8 @@ internal class OverlayDragInterceptor(
                     downScreenY = event.rawY
                     lastScreenX = event.rawX
                     lastScreenY = event.rawY
+                    lastMoveTime = event.eventTime
+                    velocityX = 0f
                 }
             }
 
@@ -58,9 +67,16 @@ internal class OverlayDragInterceptor(
                     dragging = true
                     lastScreenX = event.rawX
                     lastScreenY = event.rawY
+                    lastMoveTime = event.eventTime
                     onDragStart()
                     return
                 }
+                velocityX = OverlayGeometry.smoothedVelocity(
+                    previous = velocityX,
+                    deltaX = event.rawX - lastScreenX,
+                    dtMs = (event.eventTime - lastMoveTime).toFloat(),
+                )
+                lastMoveTime = event.eventTime
                 onDrag(event.rawX - lastScreenX, event.rawY - lastScreenY)
                 lastScreenX = event.rawX
                 lastScreenY = event.rawY
@@ -68,7 +84,7 @@ internal class OverlayDragInterceptor(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (tracking && dragging) {
-                    onDragEnd(event.rawX, event.rawY)
+                    onDragEnd(event.rawX, event.rawY, velocityX)
                 }
                 tracking = false
                 dragging = false

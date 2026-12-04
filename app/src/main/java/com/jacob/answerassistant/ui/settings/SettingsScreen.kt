@@ -1,26 +1,22 @@
 package com.jacob.answerassistant.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,9 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.jacob.answerassistant.BuildConfig
@@ -39,10 +42,15 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.settings.AppSettings
+import com.jacob.answerassistant.designsystem.component.GlassCard
+import com.jacob.answerassistant.designsystem.component.PageTitle
+import com.jacob.answerassistant.designsystem.component.ScreenEnter
+import com.jacob.answerassistant.designsystem.component.SectionTitle
+import com.jacob.answerassistant.designsystem.component.TabBarSpacer
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
-import com.jacob.answerassistant.ui.ReportTabBarScrolling
 import com.jacob.answerassistant.update.UpdateUiState
 
 /** Test tags used by [SettingsScreen]; the settings screen is stateless so tests need no Hilt. */
@@ -52,14 +60,10 @@ const val SETTINGS_THEME_LIGHT_TAG = "settings_theme_light"
 const val SETTINGS_THEME_DARK_TAG = "settings_theme_dark"
 const val SETTINGS_CUSTOM_BASE_URL_TAG = "settings_custom_base_url"
 const val SETTINGS_CUSTOM_MODEL_TAG = "settings_custom_model"
-const val SETTINGS_CUSTOM_SAVE_TAG = "settings_custom_save"
 const val SETTINGS_CUSTOM_ERROR_TAG = "settings_custom_error"
 const val SETTINGS_CLEAR_ALL_KEYS_TAG = "settings_clear_all_keys"
 const val SETTINGS_CLEAR_ALL_CONFIRM_TAG = "settings_clear_all_confirm"
 const val SETTINGS_CLEAR_ALL_CANCEL_TAG = "settings_clear_all_cancel"
-const val SETTINGS_CLEAR_HISTORY_TAG = "settings_clear_history"
-const val SETTINGS_CLEAR_HISTORY_CONFIRM_TAG = "settings_clear_history_confirm"
-const val SETTINGS_CLEAR_HISTORY_CANCEL_TAG = "settings_clear_history_cancel"
 const val SETTINGS_PERMISSION_OVERLAY_TAG = "settings_permission_overlay"
 const val SETTINGS_PERMISSION_OVERLAY_STATUS_TAG = "settings_permission_overlay_status"
 const val SETTINGS_PERMISSION_NOTIFICATIONS_TAG = "settings_permission_notifications"
@@ -86,9 +90,8 @@ fun settingsProviderTag(providerId: String): String = "settings_provider_$provid
 
 fun settingsKeyFieldTag(providerId: String): String = "settings_key_$providerId"
 
+/** The 更换 Key / 保存 Key action beside the key field. */
 fun settingsSaveKeyTag(providerId: String): String = "settings_save_key_$providerId"
-
-fun settingsClearKeyTag(providerId: String): String = "settings_clear_key_$providerId"
 
 fun settingsTestTag(providerId: String): String = "settings_test_$providerId"
 
@@ -110,32 +113,29 @@ internal fun maskedKeyHint(hint: String): String =
 internal const val CUSTOM_PROVIDER_ID = "custom"
 
 /**
- * Settings screen (R52, R55, R58): provider cards and per-provider keys, the custom provider,
- * quick mode, appearance and data management. Stateless: all state arrives as parameters, so the
- * instrumented test renders it without Hilt.
+ * Settings screen (R52, R55, R58), ported from the prototype's `#screen-settings`: the 模型与 Key
+ * card with a two-column provider grid (DeepSeek / 自定义) that expands the custom endpoint and
+ * key fields inline, the 快速模式 switch, the appearance segmented control, the permission
+ * check rows, 关于 and the closing privacy note. Stateless: all state arrives as parameters, so
+ * the instrumented test renders it without Hilt.
  *
  * A key is only ever shown as the masked hint from [keyHints]; the input field uses a password
  * transformation and is cleared locally after save.
  */
 @Composable
 fun SettingsScreen(
-    providers: List<ProviderConfig> = ProviderPresets.all,
+    builtInProvider: ProviderConfig = ProviderPresets.deepSeek,
     settings: AppSettings = AppSettings(),
     testResult: TestResult = TestResult.Idle,
     keyHints: Map<String, String?> = emptyMap(),
     customError: Int? = null,
     onSaveKey: (String, String) -> Unit = { _, _ -> },
-    onClearKey: (String) -> Unit = {},
     onSaveCustom: (String, String) -> Unit = { _, _ -> },
     onTestConnection: (String, String) -> Unit = { _, _ -> },
     onSelectProvider: (String, String) -> Unit = { _, _ -> },
     onSetQuickMode: (Boolean) -> Unit = {},
     onSetTheme: (Boolean, Boolean) -> Unit = { _, _ -> },
     onClearAllKeys: () -> Unit = {},
-    historyUsage: HistoryUsage = HistoryUsage(0, 0),
-    isClearingHistory: Boolean = false,
-    clearHistoryFailed: Boolean = false,
-    onClearAllHistory: () -> Unit = {},
     permissionStatus: PermissionStatus = PermissionStatus(false, false, false),
     onRefreshPermissions: () -> Unit = {},
     onOpenPermission: (PermissionTarget) -> Unit = {},
@@ -151,113 +151,279 @@ fun SettingsScreen(
     // Returning from a system permission page must show the new grant without a restart (I10).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
 
-    // Hoisted so the tab bar can follow scrolling (R68).
-    val scrollState = rememberScrollState()
-    ReportTabBarScrolling { scrollState.isScrollInProgress }
+    val customConfigured = settings.customBaseUrl.isNotBlank() && settings.customModel.isNotBlank()
+    val customSelected = settings.defaultProviderId == CUSTOM_PROVIDER_ID
+    // The custom tile expands on tap even before its endpoint is configured.
+    var customExpanded by remember { mutableStateOf(customSelected) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-
-        SectionHeader(Icons.Filled.Key, stringResource(R.string.settings_section_models))
-        providers.filter { it.id != CUSTOM_PROVIDER_ID }.forEach { provider ->
-            ProviderCard(
-                providerId = provider.id,
-                providerName = provider.name,
-                modelName = provider.model,
-                selected = settings.defaultProviderId == provider.id,
-                keyHint = keyHints[provider.id],
-                testResult = if (lastTestedProvider == provider.id) testResult else TestResult.Idle,
-                onSelect = { onSelectProvider(provider.id, provider.model) },
-                onSaveKey = { key -> onSaveKey(provider.id, key) },
-                onClearKey = { onClearKey(provider.id) },
-                onTest = { key ->
-                    lastTestedProvider = provider.id
-                    onTestConnection(provider.id, key)
-                },
+    ScreenEnter(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Tokens.PageHorizontalPadding),
+        ) {
+            PageTitle(
+                text = stringResource(R.string.settings_title),
+                modifier = Modifier.padding(top = 8.dp),
             )
+
+            SectionTitle(stringResource(R.string.settings_section_models))
+            GlassCard {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    ProviderGrid(
+                        builtIn = builtInProvider,
+                        builtInSelected = settings.defaultProviderId == builtInProvider.id,
+                        customSelected = customSelected,
+                        onSelectBuiltIn = {
+                            customExpanded = false
+                            onSelectProvider(builtInProvider.id, builtInProvider.model)
+                        },
+                        onSelectCustom = {
+                            customExpanded = true
+                            if (customConfigured) {
+                                onSelectProvider(CUSTOM_PROVIDER_ID, settings.customModel)
+                            }
+                        },
+                    )
+
+                    if (customExpanded) {
+                        CustomFields(
+                            baseUrl = settings.customBaseUrl,
+                            model = settings.customModel,
+                            errorRes = customError,
+                            onCommit = onSaveCustom,
+                        )
+                        KeyField(
+                            providerId = CUSTOM_PROVIDER_ID,
+                            keyHint = keyHints[CUSTOM_PROVIDER_ID],
+                            testResult = if (lastTestedProvider == CUSTOM_PROVIDER_ID) {
+                                testResult
+                            } else {
+                                TestResult.Idle
+                            },
+                            onSave = { key -> onSaveKey(CUSTOM_PROVIDER_ID, key) },
+                            onTest = { key ->
+                                lastTestedProvider = CUSTOM_PROVIDER_ID
+                                onSaveCustom(settings.customBaseUrl, settings.customModel)
+                                onTestConnection(CUSTOM_PROVIDER_ID, key)
+                            },
+                        )
+                    } else {
+                        KeyField(
+                            providerId = builtInProvider.id,
+                            keyHint = keyHints[builtInProvider.id],
+                            testResult = if (lastTestedProvider == builtInProvider.id) {
+                                testResult
+                            } else {
+                                TestResult.Idle
+                            },
+                            onSave = { key -> onSaveKey(builtInProvider.id, key) },
+                            onTest = { key ->
+                                lastTestedProvider = builtInProvider.id
+                                onTestConnection(builtInProvider.id, key)
+                            },
+                        )
+                    }
+
+                    ClearAllKeysRow(onClearAllKeys = onClearAllKeys)
+                }
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_thinking))
+            SettingsGroupCard {
+                QuickModeRow(enabled = settings.quickMode, onToggle = onSetQuickMode)
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_appearance))
+            SettingsGroupCard(topPadding = 12.dp, bottomPadding = 14.dp) {
+                ThemeSelector(settings = settings, onSetTheme = onSetTheme)
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_permissions))
+            SettingsGroupCard {
+                PermissionCheckRows(status = permissionStatus, onOpenPermission = onOpenPermission)
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_about))
+            SettingsGroupCard {
+                AboutRows(
+                    appVersion = appVersion,
+                    updateState = updateState,
+                    onCheckUpdates = onCheckUpdates,
+                    onDownloadAndInstall = onDownloadAndInstall,
+                )
+            }
+
+            PrivacyNotice()
+
+            // Reserve the floating tab bar's footprint so it cannot cover the last rows.
+            TabBarSpacer()
         }
-
-        CustomProviderCard(
-            selected = settings.defaultProviderId == CUSTOM_PROVIDER_ID,
-            baseUrl = settings.customBaseUrl,
-            model = settings.customModel,
-            keyHint = keyHints[CUSTOM_PROVIDER_ID],
-            errorRes = customError,
-            testResult = if (lastTestedProvider == CUSTOM_PROVIDER_ID) testResult else TestResult.Idle,
-            onSelect = { onSelectProvider(CUSTOM_PROVIDER_ID, settings.customModel) },
-            onSaveCustom = onSaveCustom,
-            onSaveKey = { key -> onSaveKey(CUSTOM_PROVIDER_ID, key) },
-            onClearKey = { onClearKey(CUSTOM_PROVIDER_ID) },
-            onTest = { key ->
-                lastTestedProvider = CUSTOM_PROVIDER_ID
-                onTestConnection(CUSTOM_PROVIDER_ID, key)
-            },
-        )
-
-        SectionHeader(Icons.Filled.FlashOn, stringResource(R.string.settings_section_thinking))
-        QuickModeRow(enabled = settings.quickMode, onToggle = onSetQuickMode)
-
-        SectionHeader(Icons.Filled.Palette, stringResource(R.string.settings_section_appearance))
-        ThemeSelector(settings = settings, onSetTheme = onSetTheme)
-
-        SectionHeader(Icons.Filled.Storage, stringResource(R.string.settings_section_data))
-        ClearAllKeysRow(onClearAllKeys = onClearAllKeys)
-        ClearHistoryRow(
-            usage = historyUsage,
-            isClearing = isClearingHistory,
-            failed = clearHistoryFailed,
-            onClearAllHistory = onClearAllHistory,
-        )
-
-        SectionHeader(
-            Icons.Filled.VerifiedUser,
-            stringResource(R.string.settings_section_permissions),
-        )
-        PermissionCheckRows(status = permissionStatus, onOpenPermission = onOpenPermission)
-
-        SectionHeader(Icons.Filled.Security, stringResource(R.string.settings_section_privacy))
-        PrivacyNotice()
-
-        SectionHeader(Icons.Filled.Info, stringResource(R.string.settings_section_about))
-        AboutRows(
-            appVersion = appVersion,
-            updateState = updateState,
-            onCheckUpdates = onCheckUpdates,
-            onDownloadAndInstall = onDownloadAndInstall,
-        )
-
-        // Reserve the floating tab bar's footprint so it cannot cover the last rows.
-        Spacer(Modifier.height(Tokens.TabBarHeight + Tokens.TabBarBottomMargin))
     }
 }
 
+/** The prototype's `.settings-group`: a card with 6dp vertical and 16dp horizontal padding. */
 @Composable
-private fun SectionHeader(icon: ImageVector, title: String) {
+internal fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    topPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    bottomPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlassCard(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = topPadding,
+                bottom = bottomPadding,
+            ),
+            content = content,
+        )
+    }
+}
+
+/**
+ * The prototype's `.row`: a 34dp icon chip, a 15sp title with an optional 13sp subtitle, and a
+ * right-aligned tail. A hairline separates rows; the last row in a group drops it.
+ */
+@Composable
+internal fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    divider: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    tail: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .drawBehind {
+                if (divider) {
+                    drawLine(
+                        color = colors.line,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            }
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        RowIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.text,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight(620),
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = colors.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+        }
+        tail()
+    }
+}
+
+/** The prototype's `.row-icon`: a 34dp chip square with an 18dp glyph. */
+@Composable
+internal fun RowIcon(icon: ImageVector) {
+    val colors = LocalAppColors.current
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
+            .size(34.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(colors.chip),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
+            tint = colors.text,
+            modifier = Modifier.size(18.dp),
         )
     }
 }
+
+/** The prototype's `.row-tail`: 14sp, green when ok, orange when a warning, with an optional icon. */
+@Composable
+internal fun RowTail(
+    text: String,
+    tone: TailTone = TailTone.Muted,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val colors = LocalAppColors.current
+    val color = when (tone) {
+        TailTone.Muted -> colors.muted
+        TailTone.Ok -> colors.green
+        TailTone.Warn -> colors.orange
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (text.isNotEmpty()) {
+            Text(
+                text = text,
+                color = color,
+                fontSize = 14.sp,
+                fontWeight = if (tone == TailTone.Muted) FontWeight.Normal else FontWeight(560),
+            )
+        }
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+/** Color role of a row tail. */
+internal enum class TailTone { Muted, Ok, Warn }
+
+/** The prototype's `.field`: a 13sp muted label above a 44dp rounded input. */
+@Composable
+internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = LocalAppColors.current.muted,
+        fontSize = 13.sp,
+        fontWeight = FontWeight(560),
+    )
+}
+
+/** 48dp hairline box used by the custom endpoint inputs and the key field. */
+internal val FieldShape = RoundedCornerShape(13.dp)
+
+/** Height of the custom endpoint inputs (`.field input`). */
+internal val FieldHeight = 44.dp
+
+/** 8dp gap between the two inline action buttons. */
+internal val InlineActionGap = 8.dp
+
+/** 48dp monospace key box height (`.key-field`). */
+internal val KeyFieldHeight = 48.dp

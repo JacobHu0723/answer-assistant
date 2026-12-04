@@ -54,7 +54,7 @@ class AnswerPanelDismissTest {
         window.remove()
 
         assertThat(window.isAttached).isFalse()
-        assertThat(window.isMinimized).isFalse()
+        assertThat(window.isDocked).isFalse()
         assertThat(window.isHiddenForCapture).isFalse()
     }
 

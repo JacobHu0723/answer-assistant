@@ -7,18 +7,12 @@ import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.ai.ChatMessage
 import com.jacob.answerassistant.ai.ChatStreamEvent
 import com.jacob.answerassistant.ai.ProviderConfig
-import com.jacob.answerassistant.data.db.SessionEntity
-import com.jacob.answerassistant.data.image.ImageStore
-import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
-import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionStatusProvider
 import com.jacob.answerassistant.permission.PermissionTarget
-import com.jacob.answerassistant.session.SessionManager
-import com.jacob.answerassistant.session.SessionState
 import com.jacob.answerassistant.update.ApkInstaller
 import com.jacob.answerassistant.update.InstallResult
 import com.jacob.answerassistant.update.UpdateCheckStore
@@ -30,9 +24,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import java.time.Clock
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -44,7 +36,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -84,18 +75,7 @@ class SettingsViewModelTest {
     private val keyStore = FakeApiKeyStore()
     private val settingsStore = fakeSettingsStore()
 
-    private val sessions = MutableStateFlow<List<SessionEntity>>(emptyList())
-    private var screenshotBytes = 0L
-    private val sessionStore: SessionStore = mockk<SessionStore>(relaxed = true).also { store ->
-        every { store.observeSessions() } returns sessions
-    }
-    private val imageStore: ImageStore = mockk<ImageStore>(relaxed = true).also { store ->
-        coEvery { store.totalBytes() } answers { screenshotBytes }
-    }
-    private val sessionManager = mockk<SessionManager>(relaxed = true)
-    private val overlay = mockk<OverlayController>(relaxed = true)
     private val permissionProvider = FakePermissionStatusProvider()
-    private val sessionState = MutableStateFlow<SessionState>(SessionState.Idle)
 
     private val updateChecker = mockk<UpdateChecker>(relaxed = true)
     private val updateCheckStore = FakeUpdateCheckStore()
@@ -114,18 +94,8 @@ class SettingsViewModelTest {
     )
 
     init {
-        every { sessionManager.state } returns sessionState
+        // Nothing to stub: the ViewModel reads only the settings and permission providers.
     }
-
-    private fun session(id: String) = SessionEntity(
-        id = id,
-        createdAt = 0,
-        updatedAt = 0,
-        source = "screen",
-        imagePath = "history/$id.webp",
-        title = id,
-        modelId = "deepseek",
-    )
 
     private fun fakeSettingsStore(): SettingsStore {
         val store = mockk<SettingsStore>(relaxed = true)
@@ -156,8 +126,6 @@ class SettingsViewModelTest {
 
     private fun newViewModel(
         client: AiClient = FakeAiClient(),
-        imageStore: ImageStore = this.imageStore,
-        sessionStore: SessionStore = this.sessionStore,
         permissionProvider: FakePermissionStatusProvider = this.permissionProvider,
         updateController: UpdateController = this.updateController,
     ): SettingsViewModel =
@@ -165,10 +133,6 @@ class SettingsViewModelTest {
             keyStore = keyStore,
             settingsStore = settingsStore,
             aiClient = client,
-            sessionStore = sessionStore,
-            imageStore = imageStore,
-            sessionManager = sessionManager,
-            overlayController = overlay,
             permissionStatusProvider = permissionProvider,
             ioDispatcher = mainDispatcherRule.dispatcher,
             updateController = updateController,
@@ -206,27 +170,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun clearing_a_key_removes_it_and_its_hint() = runTest {
-        val vm = newViewModel()
-        vm.saveKey("deepseek", "sk-secret-1234")
-
-        vm.clearKey("deepseek")
-
-        assertThat(keyStore.getKey("deepseek")).isNull()
-        assertThat(vm.keyHints.value["deepseek"]).isNull()
-    }
-
-    @Test
     fun clear_all_keys_removes_every_key() = runTest {
         keyStore.putKey("deepseek", "sk-a")
-        keyStore.putKey("zhipu", "sk-b")
+        keyStore.putKey("custom", "sk-b")
         val vm = newViewModel()
 
         vm.clearAllKeys()
 
         assertThat(keyStore.getKey("deepseek")).isNull()
-        assertThat(keyStore.getKey("zhipu")).isNull()
-        assertThat(vm.keyHints.value.values).containsExactly(null, null, null, null)
+        assertThat(keyStore.getKey("custom")).isNull()
+        assertThat(vm.keyHints.value.values).containsExactly(null, null)
     }
 
     @Test
@@ -322,11 +275,11 @@ class SettingsViewModelTest {
 
     @Test
     fun test_connection_uses_the_saved_key_when_the_field_is_blank() = runTest {
-        keyStore.putKey("zhipu", "sk-saved")
+        keyStore.putKey("deepseek", "sk-saved")
         val client = FakeAiClient()
         val vm = newViewModel(client)
 
-        vm.testConnection("zhipu", "   ")
+        vm.testConnection("deepseek", "   ")
 
         assertThat(vm.testResult.value).isEqualTo(TestResult.Ok)
         assertThat(client.lastApiKey).isEqualTo("sk-saved")
@@ -337,7 +290,7 @@ class SettingsViewModelTest {
         val client = FakeAiClient()
         val vm = newViewModel(client)
 
-        vm.testConnection("bailian", "")
+        vm.testConnection("deepseek", "")
 
         assertThat(vm.testResult.value)
             .isEqualTo(TestResult.Failed(R.string.settings_test_missing_key))
@@ -398,7 +351,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun saving_custom_provider_persists_normalized_values_and_exposes_it() = runTest {
+    fun saving_custom_provider_persists_normalized_values() = runTest {
         val vm = newViewModel()
 
         vm.saveCustom("  https://ws.example.com/v1/  ", "  qwen4-max  ")
@@ -406,7 +359,6 @@ class SettingsViewModelTest {
         val settings = settingsStore.settings.first()
         assertThat(settings.customBaseUrl).isEqualTo("https://ws.example.com/v1")
         assertThat(settings.customModel).isEqualTo("qwen4-max")
-        assertThat(vm.providers.map { it.id }).contains("custom")
     }
 
     @Test
@@ -460,24 +412,13 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun providers_omit_custom_until_it_is_fully_configured() = runTest {
-        val vm = newViewModel()
-
-        assertThat(vm.providers.map { it.id }).containsExactly("deepseek", "zhipu", "bailian")
-
-        vm.saveCustom("https://ws.example.com/v1", "")
-
-        assertThat(vm.providers.map { it.id }).containsExactly("deepseek", "zhipu", "bailian")
-    }
-
-    @Test
     fun select_provider_persists_the_provider_and_model() = runTest {
         val vm = newViewModel()
 
-        vm.selectProvider("bailian", "qwen4-max")
+        vm.selectProvider("custom", "qwen4-max")
 
         val settings = settingsStore.settings.first()
-        assertThat(settings.defaultProviderId).isEqualTo("bailian")
+        assertThat(settings.defaultProviderId).isEqualTo("custom")
         assertThat(settings.defaultModelId).isEqualTo("qwen4-max")
     }
 
@@ -546,149 +487,6 @@ class SettingsViewModelTest {
                 PermissionTarget.BATTERY,
             )
             .inOrder()
-    }
-
-    @Test
-    fun history_usage_reflects_session_count_and_screenshot_bytes() = runTest {
-        sessions.value = listOf(session("a"), session("b"))
-        screenshotBytes = 2_400_000L
-
-        val vm = newViewModel()
-        advanceUntilIdle()
-
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(2, 2_400_000L))
-    }
-
-    @Test
-    fun clear_all_history_runs_once_and_resets_usage() = runTest {
-        sessions.value = listOf(session("a"), session("b"), session("c"))
-        screenshotBytes = 2_400_000L
-        var calls = 0
-        val gate = CompletableDeferred<Unit>()
-        coEvery { sessionStore.clearAll() } coAnswers {
-            calls++
-            sessions.value = emptyList()
-            screenshotBytes = 0L
-            gate.await()
-        }
-        val vm = newViewModel()
-        advanceUntilIdle()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(3, 2_400_000L))
-
-        vm.clearAllHistory()
-        vm.clearAllHistory()
-
-        assertThat(calls).isEqualTo(1)
-        assertThat(vm.isClearingHistory.value).isTrue()
-
-        gate.complete(Unit)
-        advanceUntilIdle()
-
-        assertThat(vm.isClearingHistory.value).isFalse()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0))
-    }
-
-    @Test
-    fun clear_all_history_stops_an_active_stream_and_dismisses_the_panel_first() = runTest {
-        sessions.value = listOf(session("a"))
-        // The manager flag is set before the first Streaming state is published; clear-all must
-        // key off it so that window is not missed (T18 review F8).
-        every { sessionManager.isStreaming } returns true
-
-        val vm = newViewModel()
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        verify { sessionManager.exitAll() }
-        verify { overlay.dismissPanel() }
-        coVerify { sessionStore.clearAll() }
-        assertThat(vm.clearHistoryFailed.value).isFalse()
-    }
-
-    @Test
-    fun clear_all_history_failure_is_reported_without_crashing() = runTest {
-        sessions.value = listOf(session("a"))
-        coEvery { sessionStore.clearAll() } throws IllegalStateException("boom")
-        val vm = newViewModel()
-
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        assertThat(vm.clearHistoryFailed.value).isTrue()
-        assertThat(vm.isClearingHistory.value).isFalse()
-
-        coEvery { sessionStore.clearAll() } returns Unit
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        assertThat(vm.clearHistoryFailed.value).isFalse()
-    }
-
-    @Test
-    fun history_usage_degrades_to_zero_bytes_when_the_screenshot_measurement_fails() = runTest {
-        sessions.value = listOf(session("a"), session("b"))
-        val failingImageStore = mockk<ImageStore>(relaxed = true)
-        coEvery { failingImageStore.totalBytes() } throws IllegalStateException("boom")
-
-        val vm = newViewModel(imageStore = failingImageStore)
-        advanceUntilIdle()
-
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(2, 0L))
-
-        // The flow keeps collecting after the failure instead of completing with a stale count.
-        sessions.value = listOf(session("c"))
-        advanceUntilIdle()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(1, 0L))
-    }
-
-    @Test
-    fun history_usage_degrades_to_zero_when_the_sessions_flow_fails() = runTest {
-        val failingStore = mockk<SessionStore>(relaxed = true)
-        every { failingStore.observeSessions() } returns flow {
-            throw IllegalStateException("room closed")
-        }
-
-        val vm = newViewModel(sessionStore = failingStore)
-        advanceUntilIdle()
-
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0))
-
-        // The ViewModel must stay alive after the flow failure: a later clear still works.
-        coEvery { failingStore.clearAll() } returns Unit
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        coVerify { failingStore.clearAll() }
-        assertThat(vm.clearHistoryFailed.value).isFalse()
-        assertThat(vm.isClearingHistory.value).isFalse()
-    }
-
-    @Test
-    fun a_partial_clear_that_left_screenshots_can_be_retried() = runTest {
-        sessions.value = listOf(session("a"))
-        screenshotBytes = 4_096L
-        // The first attempt deletes the rows and then fails while deleting screenshots.
-        coEvery { sessionStore.clearAll() } coAnswers {
-            sessions.value = emptyList()
-            throw IllegalStateException("screenshots")
-        }
-        val vm = newViewModel()
-        advanceUntilIdle()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(1, 4_096L))
-
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        assertThat(vm.clearHistoryFailed.value).isTrue()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 4_096L))
-
-        // The orphaned screenshots remain, so a retry can still clear them.
-        coEvery { sessionStore.clearAll() } coAnswers { screenshotBytes = 0L }
-        vm.clearAllHistory()
-        advanceUntilIdle()
-
-        assertThat(vm.clearHistoryFailed.value).isFalse()
-        assertThat(vm.historyUsage.value).isEqualTo(HistoryUsage(0, 0L))
     }
 
     @Test

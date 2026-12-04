@@ -1,7 +1,9 @@
 package com.jacob.answerassistant.ui.history
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -104,7 +106,9 @@ class HistoryScreenTest {
     }
 
     @Test
-    fun swiping_a_card_left_deletes_it() {
+    fun swiping_a_card_left_reveals_the_delete_action() {
+        // The prototype's `initHistoryGestures`: a left swipe only slides the content aside and
+        // uncovers `.swipe-delete`; the record goes away when that action is tapped.
         val deleted = mutableListOf<String>()
         composeRule.setContent {
             HistoryScreen(
@@ -116,6 +120,83 @@ class HistoryScreenTest {
         composeRule.onNodeWithTag(historyCardTag("s1")).performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
 
+        assertEquals("a swipe must not delete on its own", emptyList<String>(), deleted)
+        composeRule.onNodeWithTag(historyDeleteTag("s1")).performClick()
+        composeRule.waitForIdle()
+
         assertEquals(listOf("s1"), deleted)
+    }
+
+    @Test
+    fun the_revealed_delete_action_spans_the_full_card_height() {
+        // The prototype's `.swipe-delete` is `top: 0; bottom: 0` inside the card's `overflow:
+        // hidden`, so it is as tall as the row and inherits the card's 24px radius on its right
+        // corners. `fillMaxHeight()` inside the row's wrap-content Box resolves against the
+        // incoming max constraint instead, which left a short, square-cornered red block.
+        composeRule.setContent {
+            HistoryScreen(sessions = listOf(session("s1", "答案：A")))
+        }
+
+        composeRule.onNodeWithTag(historyCardTag("s1")).performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+
+        val card = composeRule.onNodeWithTag(historyCardTag("s1")).getUnclippedBoundsInRoot()
+        val action = composeRule.onNodeWithTag(historyDeleteTag("s1")).getUnclippedBoundsInRoot()
+
+        assertEquals(
+            "the delete action must reach the card's top edge",
+            card.top.value,
+            action.top.value,
+            0.5f,
+        )
+        assertEquals(
+            "the delete action must reach the card's bottom edge",
+            card.bottom.value,
+            action.bottom.value,
+            0.5f,
+        )
+    }
+
+    @Test
+    fun the_clear_button_asks_for_confirmation_before_clearing() {
+        // The prototype puts 「清空历史记录」 behind a scrim dialog that names the count and size,
+        // so a stray tap can never wipe the history.
+        var clears = 0
+        composeRule.setContent {
+            HistoryScreen(
+                sessions = listOf(session("s1", "答案：A")),
+                usage = HistoryUsage(sessionCount = 1, bytes = 8_400_000L),
+                onClearAll = { clears++ },
+            )
+        }
+
+        composeRule.onNodeWithTag(HISTORY_CLEAR_TAG).performClick()
+        composeRule.onNodeWithTag(HISTORY_CLEAR_DIALOG_TAG).assertIsDisplayed()
+        assertEquals("opening the dialog must not clear anything", 0, clears)
+
+        composeRule.onNodeWithText("清空", substring = false).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, clears)
+        composeRule.onNodeWithTag(HISTORY_CLEAR_DIALOG_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun cancelling_the_clear_dialog_keeps_the_history() {
+        var clears = 0
+        composeRule.setContent {
+            HistoryScreen(
+                sessions = listOf(session("s1", "答案：A")),
+                onClearAll = { clears++ },
+            )
+        }
+
+        composeRule.onNodeWithTag(HISTORY_CLEAR_TAG).performClick()
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0, clears)
+        composeRule.onNodeWithTag(HISTORY_CLEAR_DIALOG_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(historyCardTag("s1")).assertIsDisplayed()
     }
 }

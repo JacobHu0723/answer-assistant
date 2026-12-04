@@ -1,0 +1,1766 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>识题助手 UI 原型</title>
+<style>
+  :root {
+    --bg: #FBF4F1;
+    --bg-image:
+      radial-gradient(120% 90% at 8% 0%, rgba(255, 255, 255, .92) 0%, rgba(255, 255, 255, 0) 48%),
+      radial-gradient(95% 75% at 88% 10%, rgba(255, 213, 224, .85) 0%, rgba(255, 213, 224, 0) 56%),
+      radial-gradient(85% 80% at 8% 85%, rgba(255, 235, 219, .92) 0%, rgba(255, 235, 219, 0) 60%),
+      radial-gradient(90% 80% at 95% 92%, rgba(236, 222, 255, .72) 0%, rgba(236, 222, 255, 0) 58%),
+      linear-gradient(160deg, #FFF9F4 0%, #FCEDF1 52%, #F7E9F4 100%);
+    --text: #2B2227;
+    --muted: #7D6A72;
+    --accent: #C9527D;
+    --accent-fill: #C9527D;
+    --on-accent: #FFFFFF;
+    --accent-soft: rgba(201, 82, 125, .11);
+    --accent-shadow: 0 10px 24px rgba(201, 82, 125, .24);
+    --card: rgba(255, 252, 250, .64);
+    --card-solid: #FFFBF9;
+    --glass: rgba(255, 250, 248, .58);
+    --line: rgba(86, 49, 64, .09);
+    --shadow: 0 12px 34px rgba(120, 66, 86, .10);
+    --shadow-soft: 0 4px 16px rgba(120, 66, 86, .07);
+    --green: #4CAF83;
+    --red: #E5484D;
+    --orange: #D98A3D;
+    --thumb1: linear-gradient(135deg, #FFE6ED 0%, #FFD3E0 100%);
+    --thumb2: linear-gradient(135deg, #F1E8FF 0%, #E4D7FA 100%);
+    --thumb3: linear-gradient(135deg, #FFF1DE 0%, #FBE0D0 100%);
+    --bezel: #241C20;
+    --chip: rgba(160, 110, 130, .12);
+    --tab-active: rgba(255, 252, 250, .90);
+    --edge: inset 0 1px 0 rgba(255, 255, 255, .78);
+    --status-bg: linear-gradient(to bottom, rgba(255, 248, 244, .78) 0%, rgba(255, 248, 244, 0) 100%);
+    --composer-bg: linear-gradient(to top, rgba(251, 244, 241, .96) 60%, rgba(251, 244, 241, 0));
+    --ease-out: cubic-bezier(.23, 1, .32, 1);
+    --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+    --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+  }
+  [data-theme="dark"] {
+    --bg: #171114;
+    --bg-image:
+      radial-gradient(100% 80% at 10% 0%, rgba(96, 46, 68, .55) 0%, rgba(96, 46, 68, 0) 55%),
+      radial-gradient(80% 70% at 92% 14%, rgba(73, 42, 79, .48) 0%, rgba(73, 42, 79, 0) 60%),
+      radial-gradient(80% 70% at 8% 90%, rgba(90, 55, 46, .40) 0%, rgba(90, 55, 46, 0) 60%),
+      radial-gradient(90% 80% at 95% 96%, rgba(54, 44, 80, .46) 0%, rgba(54, 44, 80, 0) 58%),
+      linear-gradient(165deg, #1C1318 0%, #1A1217 50%, #160F14 100%);
+    --text: #F8EFF3;
+    --muted: #B5A2AB;
+    --accent: #FF9BB8;
+    --accent-fill: #F08AAC;
+    --on-accent: #2B111B;
+    --accent-soft: rgba(255, 155, 184, .14);
+    --accent-shadow: 0 10px 24px rgba(240, 138, 172, .16);
+    --card: rgba(42, 31, 38, .58);
+    --card-solid: #241A20;
+    --glass: rgba(38, 27, 34, .56);
+    --line: rgba(255, 240, 246, .09);
+    --shadow: 0 14px 38px rgba(0, 0, 0, .50);
+    --shadow-soft: 0 4px 18px rgba(0, 0, 0, .32);
+    --green: #6FD3A2;
+    --red: #FF6B6B;
+    --orange: #F0AE63;
+    --thumb1: linear-gradient(135deg, #4A2533 0%, #3A1F2B 100%);
+    --thumb2: linear-gradient(135deg, #33254A 0%, #2A203D 100%);
+    --thumb3: linear-gradient(135deg, #3B2A24 0%, #2E211D 100%);
+    --bezel: #0D090B;
+    --chip: rgba(255, 255, 255, .10);
+    --tab-active: rgba(255, 255, 255, .10);
+    --edge: inset 0 1px 0 rgba(255, 255, 255, .09);
+    --status-bg: linear-gradient(to bottom, rgba(23, 17, 20, .82) 0%, rgba(23, 17, 20, 0) 100%);
+    --composer-bg: linear-gradient(to top, rgba(23, 17, 20, .96) 60%, rgba(23, 17, 20, 0));
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+    background-color: var(--bg);
+    background-image: var(--bg-image);
+    background-attachment: fixed;
+    color: var(--text);
+    transition: background-color .2s ease, color .2s ease;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 20px 64px;
+  }
+  .toolbar {
+    width: 100%;
+    max-width: 1080px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 26px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-right: auto;
+  }
+  .brand-mark {
+    width: 38px; height: 38px; border-radius: 12px;
+    background: var(--text); color: var(--bg);
+    display: grid; place-items: center;
+  }
+  .brand-name { font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+  .brand-sub { font-size: 13px; color: var(--muted); margin-top: 1px; }
+  .tool-btn {
+    height: 38px; padding: 0 16px; border-radius: 19px;
+    border: 1px solid var(--line); background: var(--card);
+    color: var(--text); font-size: 14px; font-weight: 550; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+    transition: transform .12s ease, background .18s ease, border-color .18s ease;
+  }
+  .tool-btn:hover { background: var(--card-solid); }
+  .tool-btn:active { transform: scale(.96); }
+  .tool-btn.active { background: var(--text); color: var(--bg); border-color: transparent; }
+  .tool-btn svg { width: 16px; height: 16px; }
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .phone {
+    position: relative;
+    width: 390px; height: 844px;
+    border-radius: 54px;
+    background: var(--bezel);
+    padding: 10px;
+    box-shadow: 0 40px 90px rgba(0,0,0,.22), inset 0 0 0 1px rgba(255,255,255,.08);
+    flex: 0 0 auto;
+  }
+  .screen-surface {
+    position: relative;
+    width: 100%; height: 100%;
+    border-radius: 45px;
+    overflow: hidden;
+    background-color: var(--bg);
+    background-image: var(--bg-image);
+  }
+  .island {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    width: 118px; height: 33px; border-radius: 20px; background: #000;
+    z-index: 60;
+  }
+  .statusbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 56px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 30px; z-index: 55; pointer-events: none;
+    font-size: 14px; font-weight: 620; letter-spacing: .2px;
+    background: var(--status-bg);
+  }
+  .status-icons { display: flex; align-items: center; gap: 6px; }
+  .status-icons svg { width: 17px; height: 12px; }
+  .screen {
+    position: absolute; inset: 0;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 66px 20px 112px;
+    display: none;
+    scrollbar-width: none;
+  }
+  .screen::-webkit-scrollbar { display: none; }
+  .screen.active { display: block; animation: screenIn .2s var(--ease-out) both; }
+  @keyframes screenIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .screen.active { animation: screenInReduced .16s ease both; }
+    .tabbar, .tab, .tab svg, .tab span, .history-card, .switch::after,
+    .btn, .tool-btn, .icon-btn, .provider, .panel, .dialog {
+      transition: none !important; animation: none !important;
+    }
+    .scrim.show, .composer.show { animation: fadeIn .16s ease both; }
+  }
+  @keyframes screenInReduced {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .page-title { font-size: 32px; font-weight: 730; letter-spacing: -.6px; margin: 4px 0 6px; }
+  .page-sub { font-size: 15px; color: var(--muted); line-height: 1.5; margin: 0 0 22px; }
+  .history-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
+  .history-head .page-title { margin: 0; }
+  .history-head .icon-btn { width: 44px; height: 44px; border-radius: 22px; position: relative; top: 3px; }
+  .history-head .icon-btn svg { width: 21px; height: 21px; }
+  .section-title {
+    font-size: 15px; font-weight: 650; color: var(--text);
+    margin: 26px 0 10px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .section-title .aside { font-size: 14px; color: var(--accent); font-weight: 550; cursor: pointer; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: var(--shadow-soft), var(--edge);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+  }
+  .btn {
+    border: none; cursor: pointer; font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border-radius: 18px; font-size: 16px; font-weight: 620;
+    height: 56px; padding: 0 22px;
+    transition: transform .12s ease, opacity .18s ease, background .18s ease;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--accent-shadow); }
+  .btn-danger { background: var(--red); color: #fff; box-shadow: 0 10px 24px rgba(229, 72, 77, .22); }
+  .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  .btn-ghost { background: transparent; color: var(--accent); }
+  .btn-block { width: 100%; }
+  .btn-sm { height: 40px; border-radius: 14px; font-size: 14px; padding: 0 16px; }
+  .btn svg { width: 20px; height: 20px; }
+
+  /* Launch */
+  .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .app-mark {
+    width: 44px; height: 44px; border-radius: 14px; background: var(--text); color: var(--bg);
+    display: grid; place-items: center; box-shadow: var(--shadow-soft);
+  }
+  .app-name { font-size: 20px; font-weight: 700; }
+  .status-card { padding: 18px; display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  #screen-launch .status-card { margin-top: 16px; }
+  .status-dot {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: 0 0 auto;
+    box-shadow: 0 0 0 6px var(--chip);
+  }
+  .status-dot.live { background: var(--green); box-shadow: 0 0 0 6px rgba(52,199,89,.14); }
+  .status-title { font-size: 16px; font-weight: 640; }
+  .status-body { font-size: 14px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .hero-actions { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
+  .permission-strip {
+    display: flex; gap: 8px; padding: 12px 14px; margin-top: 14px;
+    align-items: center; cursor: pointer;
+  }
+  .permission-strip .perm-label { font-size: 13px; font-weight: 560; color: var(--text); }
+  .perm {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--chip); border-radius: 10px; padding: 5px 9px;
+    font-size: 12.5px; font-weight: 560; color: var(--text);
+  }
+  .perm svg { width: 13px; height: 13px; }
+  .perm.ok svg { color: var(--green); }
+  .perm.warn svg { color: var(--orange); }
+  .recent-card { padding: 14px; display: flex; gap: 14px; align-items: center; cursor: pointer; }
+  .thumb {
+    width: 64px; height: 64px; border-radius: 16px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    color: var(--text); font-size: 22px; font-weight: 700;
+    font-family: "Times New Roman", "Songti SC", serif;
+  }
+  .thumb.t1 { background: var(--thumb1); }
+  .thumb.t2 { background: var(--thumb2); }
+  .thumb.t3 { background: var(--thumb3); }
+  .recent-body { min-width: 0; flex: 1; }
+  .recent-q { font-size: 15px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent-a { font-size: 14px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent-time { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .chev { color: var(--muted); flex: 0 0 auto; }
+  .chev svg { width: 18px; height: 18px; }
+
+  /* Tab bar */
+  .tabbar {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+    height: 60px; padding: 6px; display: flex; gap: 2px;
+    border-radius: 30px; background: var(--glass);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow), var(--edge);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    z-index: 40;
+  }
+  .tab {
+    width: 82px; height: 48px; border: none; background: transparent; cursor: pointer;
+    border-radius: 24px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 2px; color: var(--muted); font-family: inherit;
+    transition: color .18s ease, background-color .18s ease, transform .18s var(--ease-out);
+  }
+  .tabbar { transition: transform .18s var(--ease-out); transform-origin: bottom center; }
+  .tab svg { width: 21px; height: 21px; transition: transform .18s var(--ease-out); }
+  .tab span { font-size: 11px; font-weight: 600; letter-spacing: .1px; transition: opacity .12s ease; }
+  .tab.active { color: var(--text); background: var(--tab-active); box-shadow: var(--shadow-soft), var(--edge); }
+  .tab.active svg { transform: scale(1.06); }
+  .tab:active { transform: scale(.95); }
+
+  /* History */
+  .search {
+    display: flex; align-items: center; gap: 9px;
+    height: 48px; padding: 0 16px; margin: 4px 0 8px;
+    border-radius: 16px; background: var(--card); border: 1px solid var(--line);
+  }
+  .search svg { width: 18px; height: 18px; color: var(--muted); }
+  #screen-history .search { margin-top: 16px; }
+  .search input {
+    border: none; background: transparent; outline: none; flex: 1;
+    font-family: inherit; font-size: 15px; color: var(--text);
+  }
+  .search input::placeholder { color: var(--muted); }
+  .group-label { font-size: 14px; font-weight: 620; color: var(--muted); margin: 22px 4px 9px; }
+  .history-card { display: flex; gap: 0; padding: 0; margin-bottom: 10px; align-items: stretch; cursor: pointer; }
+  .history-card .thumb { width: 58px; height: 58px; border-radius: 15px; font-size: 20px; }
+  .h-title { font-size: 15px; font-weight: 620; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .h-meta { font-size: 13px; color: var(--muted); margin-top: 5px; display: flex; gap: 8px; align-items: center; }
+  .history-card { position: relative; overflow: hidden; }
+  .history-card .swipe-delete {
+    position: absolute; top: 0; bottom: 0; left: auto; right: -1px; width: 92px; border: none;
+    transform: translateX(100%);
+    background: var(--red); color: #fff; font-family: inherit; font-size: 14px; font-weight: 600;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  }
+  .history-card .swipe-delete svg { width: 18px; height: 18px; }
+  .history-card .swipe-delete { z-index: 0; }
+  .history-card .history-content {
+    position: relative; z-index: 1; display: flex; flex: 0 0 100%; width: 100%; min-width: 0;
+    gap: 13px; align-items: center; padding: 13px;
+    background: var(--card-solid); border-radius: 24px; box-shadow: var(--shadow-soft);
+    transition: transform .2s var(--ease-out);
+  }
+  .history-card .history-card-inner { flex: 1; min-width: 0; display: flex; align-items: center; gap: 13px; }
+  .history-card.deleted .history-content { transform: translateX(-100%); }
+  .empty[hidden] { display: none; }
+  .empty {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    padding: 70px 24px; gap: 10px;
+  }
+  .empty-icon {
+    width: 76px; height: 76px; border-radius: 24px; background: var(--card);
+    border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .empty-icon svg { width: 32px; height: 32px; }
+  .empty-title { font-size: 18px; font-weight: 650; }
+  .empty-sub { font-size: 14px; color: var(--muted); max-width: 240px; line-height: 1.5; }
+
+  /* Detail */
+  .detail-top { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 20px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); display: grid; place-items: center;
+    cursor: pointer; flex: 0 0 auto; transition: transform .12s ease;
+  }
+  .icon-btn:active { transform: scale(.94); }
+  .icon-btn svg { width: 19px; height: 19px; }
+  .icon-btn.plain { border-color: transparent; background: transparent; }
+  .detail-title { font-size: 17px; font-weight: 680; margin: 0 auto 0 2px; }
+  .meta-row { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 12px; flex-wrap: wrap; }
+  .model-chip { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-radius: 9px; padding: 4px 9px; font-size: 12.5px; }
+  .image-card { height: 156px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; position: relative; overflow: hidden; }
+  .image-card .eq { font-family: "Times New Roman", "Songti SC", serif; font-size: 27px; color: var(--text); }
+  .image-card .zoom { position: absolute; right: 12px; bottom: 12px; }
+  .thinking { padding: 14px 16px; margin-bottom: 12px; }
+  .thinking-head { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+  .thinking-head svg.spark { width: 18px; height: 18px; color: var(--accent); }
+  .thinking-title { font-size: 15px; font-weight: 620; }
+  .thinking-meta { font-size: 13px; color: var(--muted); margin-left: auto; }
+  .thinking-body { font-size: 14px; color: var(--muted); line-height: 1.6; margin-top: 10px; display: none; }
+  .thinking.open .thinking-body { display: block; }
+  .thinking.open .thinking-meta svg { transform: rotate(180deg); }
+  .answer-card { padding: 18px 18px 8px; }
+  .answer-card h3 { font-size: 17px; margin: 0 0 12px; font-weight: 700; }
+  .answer-card p { font-size: 15.5px; line-height: 1.75; margin: 0 0 12px; }
+  .answer-card ul { margin: 0 0 12px; padding-left: 20px; font-size: 15.5px; line-height: 1.75; }
+  .answer-card li { margin-bottom: 4px; }
+  .answer-card .math {
+    font-family: "Times New Roman", "Songti SC", serif;
+    font-size: 19px; text-align: center; margin: 14px 0; letter-spacing: .3px;
+  }
+  .answer-card .result {
+    background: var(--accent-soft); color: var(--accent); font-weight: 680;
+    border-radius: 12px; padding: 11px 14px; font-size: 16px; text-align: center; margin: 12px 0 14px;
+  }
+  .answer-card .fade {
+    display: block; height: 22px; margin-top: -8px;
+    background: linear-gradient(to bottom, transparent, var(--card-solid));
+  }
+  .answer-actions { display: flex; gap: 8px; padding: 10px 0 6px; border-top: 1px solid var(--line); margin-top: 8px; }
+  .answer-actions .btn { height: 42px; border-radius: 14px; font-size: 14px; }
+  .composer {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 38;
+    padding: 10px 16px 18px;
+    display: none; align-items: center; gap: 9px;
+    background: var(--composer-bg);
+  }
+  .composer.show { display: flex; }
+  .composer .input {
+    flex: 1; height: 50px; border-radius: 25px; background: var(--card);
+    border: 1px solid var(--line); display: flex; align-items: center; padding: 0 18px;
+    font-size: 15px; color: var(--muted);
+  }
+  .composer .round {
+    width: 50px; height: 50px; border-radius: 25px; border: none; cursor: pointer;
+    background: var(--accent-fill); color: var(--on-accent); display: grid; place-items: center;
+    box-shadow: var(--accent-shadow); flex: 0 0 auto;
+  }
+  .composer .round.stop { background: var(--text); color: var(--bg); box-shadow: none; }
+  .composer .round svg { width: 21px; height: 21px; }
+
+  /* Settings */
+  .settings-group { padding: 6px 16px; }
+  .row { display: flex; align-items: center; gap: 13px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: none; }
+  .row-icon {
+    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+    background: var(--chip); color: var(--text); flex: 0 0 auto;
+  }
+  .row-icon svg { width: 18px; height: 18px; }
+  .row-main { flex: 1; min-width: 0; }
+  .row-title { font-size: 15px; font-weight: 620; }
+  .row-sub { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .row-tail { font-size: 14px; color: var(--muted); flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+  .row-tail.ok { color: var(--green); font-weight: 560; }
+  .row-tail.warn { color: var(--orange); font-weight: 560; }
+  .row-tail svg { width: 17px; height: 17px; }
+  .row.action { cursor: pointer; }
+  .row.action:active { opacity: .7; }
+  .provider-card { padding: 0 16px; }
+  .provider-select {
+    border: 0; background: transparent; font: inherit; color: var(--accent);
+    cursor: pointer; min-height: 32px; padding: 4px 0 4px 8px;
+  }
+  .provider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 12px 0 14px; }
+  .provider {
+    border: 1px solid var(--line); border-radius: 16px; padding: 13px;
+    display: flex; align-items: center; gap: 10px; cursor: pointer; background: transparent;
+    font-family: inherit; color: var(--text); text-align: left; min-width: 0;
+  }
+  .provider.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .provider-logo {
+    width: 30px; height: 30px; border-radius: 9px; background: var(--chip);
+    display: grid; place-items: center; font-size: 13px; font-weight: 720; flex: 0 0 auto;
+  }
+  .provider.selected .provider-logo { background: var(--accent-fill); color: var(--on-accent); }
+  .provider > span:last-child { min-width: 0; overflow: hidden; }
+  .provider-name {
+    display: block; font-size: 14px; font-weight: 620;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .provider-sub {
+    display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .segmented {
+    display: flex; gap: 4px; background: var(--chip); padding: 4px; border-radius: 14px; margin: 6px 0 4px;
+  }
+  .segmented button {
+    flex: 1; height: 36px; border: none; border-radius: 11px; background: transparent;
+    font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+  }
+  .segmented button.active { background: var(--card-solid); color: var(--text); box-shadow: var(--shadow-soft), var(--edge); }
+  .appearance-card { padding-top: 12px; padding-bottom: 14px; }
+  .switch {
+    width: 50px; height: 30px; border-radius: 15px; background: var(--chip);
+    position: relative; flex: 0 0 auto; cursor: pointer;
+    padding: 0; border: 0; appearance: none; -webkit-appearance: none;
+    transition: background .2s ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2);
+    transition: transform .22s cubic-bezier(.23,1,.32,1);
+  }
+  .switch.on { background: var(--green); }
+  .switch.on::after { transform: translateX(20px); }
+  .key-field {
+    margin: 4px 0 14px; height: 48px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--chip); display: flex; align-items: center; padding: 0 15px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; color: var(--text);
+    letter-spacing: .5px;
+  }
+  .custom-fields { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 14px; }
+  .custom-fields[hidden] { display: none; }
+  .custom-fields:not([hidden]) { animation: fadeIn .16s ease both; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field-label { font-size: 13px; font-weight: 560; color: var(--muted); }
+  .field input {
+    height: 44px; border-radius: 13px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); padding: 0 13px;
+    font-family: inherit; font-size: 14px; outline: none;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field input::placeholder { color: var(--muted); opacity: .7; }
+  .key-field .tail { margin-left: auto; font-family: inherit; font-size: 13px; color: var(--green); font-weight: 600; }
+  .inline-actions { display: flex; gap: 8px; padding-bottom: 4px; }
+  .privacy-note { font-size: 13px; color: var(--muted); line-height: 1.6; padding: 12px 4px 0; }
+  .version-pill { font-size: 13px; color: var(--muted); }
+  .version-pill.ok { color: var(--green); font-weight: 600; }
+
+  /* Overlay demo */
+  .fake-app { height: 100%; padding: 66px 18px 20px; background-color: var(--bg); background-image: var(--bg-image); position: relative; }
+  .fake-app .fake-head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .fake-app .fake-title { font-size: 22px; font-weight: 720; }
+  .fake-doc { padding: 18px; }
+  .fake-doc .doc-label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .fake-doc .doc-q { font-size: 16px; line-height: 1.6; font-weight: 560; }
+  .fake-doc .doc-eq { font-family: "Times New Roman", "Songti SC", serif; font-size: 24px; text-align: center; margin: 18px 0; }
+  .fake-doc .doc-lines { margin-top: 18px; display: flex; flex-direction: column; gap: 9px; }
+  .fake-doc .doc-line { height: 10px; border-radius: 5px; background: var(--chip); }
+  .fake-doc .doc-line.w80 { width: 80%; } .fake-doc .doc-line.w60 { width: 60%; } .fake-doc .doc-line.w90 { width: 90%; }
+  .panel {
+    position: absolute; left: 14px; right: 14px; top: 120px; height: 560px;
+    border-radius: 26px; background: var(--glass); border: 1px solid var(--line);
+    box-shadow: 0 26px 60px rgba(0,0,0,.22);
+    backdrop-filter: blur(30px) saturate(170%); -webkit-backdrop-filter: blur(30px) saturate(170%);
+    display: flex; flex-direction: column; overflow: hidden; z-index: 35;
+    animation: panelIn .28s cubic-bezier(.23,1,.32,1) both;
+  }
+  @keyframes panelIn { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .panel-head { padding: 10px 12px 8px; border-bottom: none; }
+  .panel-grab { width: 34px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35; margin: 0 auto 9px; }
+  .panel-model-row { display: flex; align-items: center; gap: 8px; }
+  .panel-model {
+    background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 650;
+    border-radius: 9px; padding: 4px 9px;
+  }
+  .panel-actions { margin-left: auto; display: flex; gap: 2px; }
+  .panel-actions .icon-btn { width: 34px; height: 34px; border: none; background: transparent; color: var(--muted); }
+  .panel-actions .icon-btn svg { width: 18px; height: 18px; }
+  .panel-body { flex: 1; overflow-y: auto; padding: 8px 14px 6px; scrollbar-width: none; }
+  .panel-body::-webkit-scrollbar { display: none; }
+  .panel .thinking { background: transparent; border: 1px solid var(--line); box-shadow: none; }
+  .panel .answer-card { background: transparent; border: none; box-shadow: none; padding: 4px 2px 0; backdrop-filter: none; }
+  .panel .answer-card h3 { font-size: 16px; }
+  .panel .answer-card p, .panel .answer-card ul { font-size: 14.5px; line-height: 1.7; }
+  .panel .answer-card .math { font-size: 17px; margin: 10px 0; }
+  .panel .answer-card .result { font-size: 15px; padding: 9px 12px; }
+  .caret {
+    display: inline-block; width: 2px; height: 16px; background: var(--accent);
+    vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .panel-composer { padding: 9px 12px 12px; display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); }
+  .panel-composer .input {
+    flex: 1; height: 44px; border-radius: 22px; border: 1px solid var(--line);
+    display: flex; align-items: center; padding: 0 15px; font-size: 14px; color: var(--muted);
+    background: var(--card);
+  }
+  .panel-composer .round {
+    width: 44px; height: 44px; border-radius: 22px; border: 0;
+    background: var(--accent-fill); color: var(--on-accent);
+    display: grid; place-items: center; cursor: pointer;
+    box-shadow: var(--accent-shadow); transition: transform .12s ease;
+  }
+  .panel-composer .round:active { transform: scale(.94); }
+  .panel-composer .round svg { width: 19px; height: 19px; }
+
+  /* Overlay refinements */
+  .panel { top: 120px; bottom: auto; height: 526px; }
+  .panel::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background-image: var(--noise); opacity: .035; mix-blend-mode: overlay;
+  }
+  .panel-head { position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .panel-head:active { cursor: grabbing; }
+  .panel-body { transition: opacity .18s ease; }
+  .panel.previewing .panel-body { opacity: .32; }
+  .panel.previewing .panel-composer { opacity: .4; pointer-events: none; }
+  .capture-edge {
+    position: absolute; inset: 0; z-index: 32; pointer-events: none;
+    box-shadow: inset 0 0 0 0 rgba(10,132,255,0);
+  }
+  .capture-edge.active { animation: captureEdge .18s ease-out both; }
+  @keyframes captureEdge {
+    0% { box-shadow: inset 0 0 0 2px rgba(10,132,255,.85); }
+    100% { box-shadow: inset 0 0 0 2px rgba(10,132,255,0); }
+  }
+  .panel-model-row { min-width: 0; }
+  .panel-model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .overlay-state { font-size: 12px; font-weight: 560; color: var(--accent); white-space: nowrap; }
+  .overlay-mode { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .panel.dragging { transition: none; }
+  .panel.snapping {
+    transition: left .22s var(--ease-out), top .22s var(--ease-out),
+      transform .22s var(--ease-out), opacity .22s var(--ease-out);
+  }
+  .panel.docking-left { transform: translateX(-120%); opacity: 0; }
+  .panel.docking-right { transform: translateX(120%); opacity: 0; }
+  .edge-arrow {
+    display: none; position: absolute; z-index: 40;
+    width: 42px; height: 58px; border: 1px solid var(--line);
+    background: var(--glass); color: var(--accent); cursor: pointer;
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: var(--shadow); align-items: center; justify-content: center;
+    touch-action: none; cursor: grab;
+    opacity: 0; transition: transform .22s var(--ease-out), opacity .22s var(--ease-out), width .22s var(--ease-out);
+  }
+  .edge-arrow.left { left: 0; border-radius: 0 22px 22px 0; transform: translateX(-110%); }
+  .edge-arrow.right { right: 0; border-radius: 22px 0 0 22px; transform: translateX(110%); }
+  .edge-arrow.show { transform: none; opacity: 1; }
+  .edge-arrow svg { width: 18px; height: 18px; }
+
+  /* Floating control pill (collapsed state) */
+  .scan-pill {
+    position: absolute; z-index: 36; top: 600px; right: 20px;
+    display: flex; align-items: center; gap: 8px; padding: 7px;
+    border-radius: 29px; border: 1px solid var(--line);
+    background: var(--glass); box-shadow: var(--shadow);
+    backdrop-filter: blur(26px) saturate(170%); -webkit-backdrop-filter: blur(26px) saturate(170%);
+    cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+    animation: panelIn .24s var(--ease-out) both;
+  }
+  .scan-pill:active { cursor: grabbing; }
+  .scan-pill.dragging { transition: none; }
+  .scan-pill.snapping {
+    transition: left .22s var(--ease-out), top .22s var(--ease-out),
+      transform .22s var(--ease-out), opacity .22s var(--ease-out);
+  }
+  .scan-pill.docking-left { transform: translateX(-140%); opacity: 0; }
+  .scan-pill.docking-right { transform: translateX(140%); opacity: 0; }
+  .scan-btn {
+    width: 46px; height: 46px; border-radius: 23px; border: 0; padding: 0;
+    display: grid; place-items: center; cursor: pointer;
+    transition: transform .12s ease;
+  }
+  .scan-btn:active { transform: scale(.93); }
+  .scan-btn svg { width: 21px; height: 21px; }
+  .scan-btn.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--accent-shadow); }
+  .scan-btn.ghost { background: var(--chip); color: var(--text); }
+  .drag-hint {
+    position: absolute; z-index: 37; left: 50%; top: 74px; right: auto;
+    max-width: 250px; padding: 9px 13px; border-radius: 14px;
+    background: var(--card-solid); color: var(--text);
+    font-size: 13px; line-height: 1.5; font-weight: 500; white-space: nowrap;
+    border: 1px solid var(--line); box-shadow: var(--shadow);
+    opacity: 0; transform: translateX(-50%) translateY(6px); pointer-events: none;
+    transition: opacity .2s var(--ease-out), transform .2s var(--ease-out);
+  }
+  .drag-hint.show { opacity: 1; transform: translateX(-50%); }
+  .drag-hint::after {
+    content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px;
+    width: 12px; height: 12px; background: var(--card-solid);
+    border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    transform: rotate(45deg);
+  }
+
+  /* Dialog */
+  .scrim {
+    position: absolute; inset: 0; z-index: 70; display: none;
+    background: rgba(0, 0, 0, .32); backdrop-filter: blur(2px);
+    align-items: center; justify-content: center; padding: 28px;
+  }
+  .scrim.show { display: flex; animation: fadeIn .2s ease both; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .dialog {
+    width: 100%; max-width: 318px; border-radius: 26px; background: var(--card-solid);
+    box-shadow: 0 30px 80px rgba(0,0,0,.28); padding: 22px 20px 16px;
+    animation: dialogIn .24s cubic-bezier(.23,1,.32,1) both;
+  }
+  @keyframes dialogIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+  .dialog h2 { font-size: 20px; margin: 0 0 6px; font-weight: 720; }
+  .dialog .ver { font-size: 14px; color: var(--accent); font-weight: 620; margin-bottom: 12px; }
+  .dialog-note { font-size: 14px; color: var(--muted); line-height: 1.6; margin: 0 0 18px; }
+  .notes {
+    max-height: 190px; overflow-y: auto; background: var(--bg); border-radius: 14px;
+    padding: 12px 14px; font-size: 14px; line-height: 1.65; color: var(--text); margin-bottom: 16px;
+  }
+  .notes p { margin: 0 0 8px; } .notes p:last-child { margin-bottom: 0; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .dialog-actions { display: flex; gap: 8px; }
+  .dialog-actions .btn { flex: 1; height: 46px; border-radius: 15px; font-size: 15px; padding: 0 10px; gap: 6px; white-space: nowrap; }
+  .progress-track { height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; margin: 8px 0 14px; }
+  .progress-bar { height: 100%; width: 100%; background: var(--accent); border-radius: 4px; transform: scaleX(0); transform-origin: left center; transition: transform .25s ease; }
+  .progress-label { font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 12px; }
+
+  .hint {
+    font-size: 13px; color: var(--muted); max-width: 390px; text-align: center; line-height: 1.6;
+  }
+  @media (max-width: 700px) {
+    body { padding: 16px 10px 40px; }
+    .phone { transform: scale(.92); transform-origin: top center; margin-bottom: -60px; }
+    .toolbar { justify-content: center; }
+    .brand { width: 100%; justify-content: center; margin-right: 0; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+      <path d="M4 12h16"/>
+    </symbol>
+    <symbol id="i-capture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/>
+      <circle cx="12" cy="12" r="3.4"/>
+    </symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/>
+      <path d="M10 8l-4 4 4 4"/>
+      <path d="M6 12h10"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+    </symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.3 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.3 2.6h4.4l.3-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+      <circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>
+    </symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m9 5 7 7-7 7"/>
+    </symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m15 5-7 7 7 7"/>
+    </symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 9 7 7 7-7"/>
+    </symbol>
+    <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="3"/>
+      <circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 5-4.5 4 3.5 3-2.5 3 3"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-7A2.5 2.5 0 0 0 3 6.5v7A2.5 2.5 0 0 0 5.5 16H9"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8 21 3Z"/>
+    </symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"/>
+    </symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+    </symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20h4"/>
+    </symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="8" width="16" height="8" rx="2.5"/><path d="M21 11v2"/><path d="M6 11v2M9 11v2"/>
+    </symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m12 3 1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 12.5 4.5 4.5L19 7.5"/>
+    </symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4 3.5 20h17L12 4Z"/><path d="M12 10v4M12 17.2v.2"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.2"/>
+    </symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="14" r="4"/><path d="m11 11 8-8 2 2-2 2 2 2-2.5 2.5-2-2L14 12"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="toolbar">
+  <div class="brand">
+    <div class="brand-mark"><svg width="21" height="21"><use href="#i-scan"/></svg></div>
+    <div>
+      <div class="brand-name">识题助手 · UI 原型</div>
+      <div class="brand-sub">点击屏幕查看三页与浮窗，右上角切换深浅色</div>
+    </div>
+  </div>
+  <button class="tool-btn active" data-goto="launch"><svg><use href="#i-scan"/></svg>识屏</button>
+  <button class="tool-btn" data-goto="history"><svg><use href="#i-clock"/></svg>历史</button>
+  <button class="tool-btn" data-goto="settings"><svg><use href="#i-gear"/></svg>设置</button>
+  <button class="tool-btn" data-goto="overlay"><svg><use href="#i-spark"/></svg>浮窗</button>
+  <button class="tool-btn" id="themeBtn"><svg><use href="#i-moon"/></svg>深色</button>
+</div>
+
+<div class="phone-wrap">
+  <div class="phone">
+    <div class="screen-surface">
+      <div class="island"></div>
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="status-icons">
+          <svg viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 10v-2M5 10V6M9 10V4M13 10V2"/></svg>
+          <svg viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1 4.5a11 11 0 0 1 16 0M3.5 7a8 8 0 0 1 11 0M6 9.4a4.5 4.5 0 0 1 6 0"/></svg>
+          <svg viewBox="0 0 24 12" fill="none"><rect x="1" y="1" width="19" height="10" rx="3" stroke="currentColor" stroke-width="1.2" opacity=".5"/><rect x="3" y="3" width="14" height="6" rx="1.6" fill="currentColor"/><path d="M21.5 4.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".6"/></svg>
+        </span>
+      </div>
+
+      <!-- LAUNCH -->
+      <section class="screen active" id="screen-launch">
+        <div class="brand-row">
+          <div class="app-mark"><svg width="24" height="24"><use href="#i-scan"/></svg></div>
+          <div>
+            <div class="app-name">识题助手</div>
+          </div>
+        </div>
+
+        <h1 class="page-title">看到题目，<br>直接识屏。</h1>
+
+        <div class="card status-card" id="statusCard">
+          <span class="status-dot" id="statusDot"></span>
+          <div>
+            <div class="status-title" id="statusTitle">识屏未开始</div>
+            <div class="status-body" id="statusBody">开始后，可在任意应用上点击悬浮胶囊截图。</div>
+          </div>
+        </div>
+
+        <div class="hero-actions">
+          <button class="btn btn-primary btn-block" id="runButton" onclick="toggleRunButton()">
+            <svg><use href="#i-scan"/></svg>开始识屏
+          </button>
+          <button class="btn btn-secondary btn-block" onclick="openScreen('overlay')">
+            <svg><use href="#i-image"/></svg>从相册导入
+          </button>
+        </div>
+
+        <div class="card permission-strip" onclick="openScreen('settings')">
+          <span class="perm-label">权限</span>
+          <span class="perm ok"><svg><use href="#i-check"/></svg>悬浮窗</span>
+          <span class="perm ok"><svg><use href="#i-check"/></svg>通知</span>
+          <span class="perm warn"><svg><use href="#i-warn"/></svg>电池优化</span>
+          <svg class="chev" style="margin-left:auto;width:17px;height:17px"><use href="#i-chev-r"/></svg>
+        </div>
+
+        <div class="section-title">使用提示</div>
+        <div class="card" style="padding:16px">
+          <p style="font-size:14px;line-height:1.65;color:var(--muted);margin:0">
+            识屏期间系统会显示录屏指示，这是 Android 的隐私要求。遇到禁止截屏的页面时，可改用相册导入。
+          </p>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="screen" id="screen-history">
+        <div class="history-head">
+          <h1 class="page-title">历史</h1>
+          <button class="icon-btn" onclick="openClearHistory()" aria-label="清空历史记录"><svg><use href="#i-trash"/></svg></button>
+        </div>
+
+        <div class="search">
+          <svg><use href="#i-search"/></svg>
+          <input placeholder="搜索题目或答案" aria-label="搜索历史">
+        </div>
+
+        <div id="historyResults">
+        <div class="group-label">今天</div>
+
+        <div class="card history-card">
+          <button class="swipe-delete" aria-label="删除这条记录"><svg><use href="#i-trash"/></svg>删除</button>
+          <div class="history-content">
+            <div class="history-card-inner" role="button" tabindex="0" onclick="openDetail()" onkeydown="if(event.key==='Enter'){openDetail()}">
+              <div class="thumb t1">x²</div>
+              <div class="recent-body">
+                <div class="h-title">解方程 x² − 5x + 6 = 0</div>
+                <div class="h-meta">14:32</div>
+              </div>
+              <span class="chev"><svg><use href="#i-chev-r"/></svg></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card history-card">
+          <button class="swipe-delete" aria-label="删除这条记录"><svg><use href="#i-trash"/></svg>删除</button>
+          <div class="history-content"><div class="history-card-inner" role="button" tabindex="0" onclick="openDetail()" onkeydown="if(event.key==='Enter'){openDetail()}">
+            <div class="thumb t2">∫</div>
+            <div class="recent-body">
+              <div class="h-title">求不定积分 ∫ x·e^(2x) dx</div>
+              <div class="h-meta">11:08</div>
+            </div>
+            <span class="chev"><svg><use href="#i-chev-r"/></svg></span>
+          </div></div>
+        </div>
+
+        <div class="card history-card">
+          <button class="swipe-delete" aria-label="删除这条记录"><svg><use href="#i-trash"/></svg>删除</button>
+          <div class="history-content"><div class="history-card-inner" role="button" tabindex="0" onclick="openDetail()" onkeydown="if(event.key==='Enter'){openDetail()}">
+            <div class="thumb t3">△</div>
+            <div class="recent-body">
+              <div class="h-title">在 △ABC 中，AB = 5，AC = 7，∠A = 60°，求 BC</div>
+              <div class="h-meta">09:26</div>
+            </div>
+            <span class="chev"><svg><use href="#i-chev-r"/></svg></span>
+          </div></div>
+        </div>
+
+        <div class="group-label">昨天</div>
+
+        <div class="card history-card">
+          <button class="swipe-delete" aria-label="删除这条记录"><svg><use href="#i-trash"/></svg>删除</button>
+          <div class="history-content"><div class="history-card-inner" role="button" tabindex="0" onclick="openDetail()" onkeydown="if(event.key==='Enter'){openDetail()}">
+            <div class="thumb t2">∑</div>
+            <div class="recent-body">
+              <div class="h-title">求级数 ∑ 1/n² 的和</div>
+              <div class="h-meta">21:47</div>
+            </div>
+            <span class="chev"><svg><use href="#i-chev-r"/></svg></span>
+          </div></div>
+        </div>
+
+        <div class="card history-card">
+          <button class="swipe-delete" aria-label="删除这条记录"><svg><use href="#i-trash"/></svg>删除</button>
+          <div class="history-content"><div class="history-card-inner" role="button" tabindex="0" onclick="openDetail()" onkeydown="if(event.key==='Enter'){openDetail()}">
+            <div class="thumb t1">f(x)</div>
+            <div class="recent-body">
+              <div class="h-title">已知 f(x) = x³ − 3x，求单调区间与极值</div>
+              <div class="h-meta">16:15</div>
+            </div>
+            <span class="chev"><svg><use href="#i-chev-r"/></svg></span>
+          </div></div>
+        </div>
+        </div>
+        <div class="empty" id="historyEmpty" hidden>
+          <div class="empty-icon"><svg><use href="#i-search"/></svg></div>
+          <div class="empty-title">没有匹配的记录</div>
+          <div class="empty-sub">换个关键词试试，或去识屏解答一道新题。</div>
+          <button class="btn btn-primary btn-sm" onclick="openScreen('launch')">去识屏</button>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="screen" id="screen-settings">
+        <h1 class="page-title">设置</h1>
+
+        <div class="section-title">模型与 Key</div>
+        <div class="card provider-card">
+          <div class="provider-grid">
+            <button class="provider selected">
+              <span class="provider-logo">DS</span>
+              <span><span class="provider-name">DeepSeek</span><span class="provider-sub">deepseek-chat</span></span>
+            </button>
+            <button class="provider">
+              <span class="provider-logo">＋</span>
+              <span><span class="provider-name">自定义</span><span class="provider-sub">OpenAI 兼容</span></span>
+            </button>
+          </div>
+          <div class="custom-fields" id="customFields" hidden>
+            <label class="field">
+              <span class="field-label">模型地址</span>
+              <input type="url" placeholder="https://api.example.com/v1">
+            </label>
+            <label class="field">
+              <span class="field-label">模型名称</span>
+              <input type="text" placeholder="deepseek-chat">
+            </label>
+            <label class="field">
+              <span class="field-label">API Key</span>
+              <input type="password" placeholder="sk-...">
+            </label>
+          </div>
+          <div class="key-field" id="builtinKeyField">sk-••••••••••••••••3f2a <span class="tail">已保存</span></div>
+          <div class="inline-actions">
+            <button class="btn btn-secondary btn-sm" style="flex:1">测试连接</button>
+            <button class="btn btn-secondary btn-sm" style="flex:1">更换 Key</button>
+          </div>
+          <div class="row action" style="border-bottom:none;margin-top:6px">
+            <div class="row-icon"><svg><use href="#i-key"/></svg></div>
+            <div class="row-main"><div class="row-title">清除全部 Key</div><div class="row-sub">移除本机保存的所有 API Key</div></div>
+            <div class="row-tail"><svg><use href="#i-chev-r"/></svg></div>
+          </div>
+          <div style="height:8px"></div>
+        </div>
+
+        <div class="section-title">思考 / 快速模式</div>
+        <div class="card settings-group">
+          <div class="row">
+            <div class="row-icon"><svg><use href="#i-spark"/></svg></div>
+            <div class="row-main">
+              <div class="row-title">快速模式</div>
+              <div class="row-sub" id="quickModeSub">减少思考耗时，适合选择与填空</div>
+            </div>
+            <button class="switch on" id="quickModeSwitch" role="switch" aria-checked="true" aria-label="快速模式" onclick="toggleQuickMode()"></button>
+          </div>
+        </div>
+
+        <div class="section-title">外观</div>
+        <div class="card settings-group appearance-card">
+          <div class="segmented" role="group" aria-label="外观">
+            <button class="active" data-appearance="system" aria-pressed="true">跟随系统</button>
+            <button data-appearance="light" aria-pressed="false">浅色</button>
+            <button data-appearance="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
+
+        <div class="section-title">权限检查</div>
+        <div class="card settings-group">
+          <div class="row action">
+            <div class="row-icon"><svg><use href="#i-scan"/></svg></div>
+            <div class="row-main"><div class="row-title">悬浮窗权限</div></div>
+            <div class="row-tail ok">已授权 <svg><use href="#i-check"/></svg></div>
+          </div>
+          <div class="row action">
+            <div class="row-icon"><svg><use href="#i-bell"/></svg></div>
+            <div class="row-main"><div class="row-title">通知权限</div></div>
+            <div class="row-tail ok">已开启 <svg><use href="#i-check"/></svg></div>
+          </div>
+          <div class="row action">
+            <div class="row-icon"><svg><use href="#i-battery"/></svg></div>
+            <div class="row-main"><div class="row-title">电池优化</div></div>
+            <div class="row-tail warn">未允许 <svg><use href="#i-chev-r"/></svg></div>
+          </div>
+        </div>
+
+        <div class="section-title">关于</div>
+        <div class="card settings-group">
+          <div class="row action" onclick="openUpdate()">
+            <div class="row-icon"><svg><use href="#i-info"/></svg></div>
+            <div class="row-main"><div class="row-title">版本</div><div class="row-sub">0.1.1</div></div>
+            <div class="row-tail ok" id="versionTail">已是最新</div>
+          </div>
+          <div class="row action">
+            <div class="row-icon"><svg><use href="#i-lock"/></svg></div>
+            <div class="row-main"><div class="row-title">开源许可与隐私</div></div>
+            <div class="row-tail"><svg><use href="#i-chev-r"/></svg></div>
+          </div>
+        </div>
+
+        <p class="privacy-note">截图会发送给所选模型服务商用于解答，不会上传到其他服务器。更新检查只向 GitHub 查询版本号。</p>
+      </section>
+
+      <!-- DETAIL -->
+      <section class="screen" id="screen-detail" style="padding-bottom:96px">
+        <div class="detail-top">
+          <button class="icon-btn" onclick="backFromDetail()" aria-label="返回"><svg><use href="#i-chev-l"/></svg></button>
+          <div class="detail-title">解答详情</div>
+          <button class="icon-btn plain" aria-label="删除记录"><svg><use href="#i-trash"/></svg></button>
+        </div>
+
+        <div class="meta-row">
+          <span>今天 14:32</span>
+          <span class="model-chip">DeepSeek</span>
+          <span>· 2 轮对话</span>
+        </div>
+
+        <div class="card image-card">
+          <span class="eq">x² − 5x + 6 = 0</span>
+          <button class="icon-btn zoom" aria-label="展开原图"><svg><use href="#i-image"/></svg></button>
+        </div>
+
+        <div class="card thinking" id="thinkingCard" role="button" tabindex="0" aria-expanded="false" onclick="toggleThinking(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleThinking(this)}">
+          <div class="thinking-head">
+            <svg class="spark"><use href="#i-spark"/></svg>
+            <span class="thinking-title">思考过程</span>
+            <span class="thinking-meta">12 秒 <svg style="width:14px;height:14px;vertical-align:-2px;transition:transform .2s"><use href="#i-chev-d"/></svg></span>
+          </div>
+          <div class="thinking-body">
+            观察常数项 6 与一次项系数 −5，尝试找到两个数，积为 6、和为 −5。2 与 3 满足条件，因此可以因式分解。再验证判别式 Δ = 25 − 24 = 1，两个实根。
+          </div>
+        </div>
+
+        <div class="card answer-card">
+          <h3>解方程 x² − 5x + 6 = 0</h3>
+          <p><strong>方法一：因式分解</strong></p>
+          <p>寻找两个数，使它们的积为 6、和为 −5：</p>
+          <ul>
+            <li>2 × 3 = 6</li>
+            <li>2 + 3 = 5，取负号后为 −5</li>
+          </ul>
+          <div class="math">x² − 5x + 6 = (x − 2)(x − 3) = 0</div>
+          <p>因此：</p>
+          <div class="result">x₁ = 2，x₂ = 3</div>
+          <p><strong>方法二：求根公式</strong></p>
+          <div class="math">x = (5 ± √(25 − 24)) / 2 = (5 ± 1) / 2</div>
+          <p>同样得到 x₁ = 3，x₂ = 2。两种方法结果一致。</p>
+          <div class="answer-actions">
+            <button class="btn btn-secondary" style="flex:1"><svg><use href="#i-copy"/></svg>复制全文</button>
+            <button class="btn btn-secondary" style="flex:1"><svg><use href="#i-refresh"/></svg>重新生成</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- OVERLAY -->
+      <section class="screen" id="screen-overlay" style="padding:0">
+        <div class="fake-app">
+          <div class="fake-head">
+            <div class="icon-btn plain" onclick="openScreen('launch')"><svg><use href="#i-chev-l"/></svg></div>
+            <div class="fake-title">数学作业</div>
+            <div class="icon-btn plain" style="margin-left:auto" onclick="openScreen('launch')"><svg><use href="#i-x"/></svg></div>
+          </div>
+          <div class="card fake-doc">
+            <div class="doc-label">第 3 题 · 一元二次方程</div>
+            <div class="doc-q">解方程，并写出完整的解题过程。</div>
+            <div class="doc-eq">x² − 5x + 6 = 0</div>
+            <div class="doc-lines">
+              <div class="doc-line w90"></div>
+              <div class="doc-line w80"></div>
+              <div class="doc-line w60"></div>
+              <div class="doc-line w90"></div>
+              <div class="doc-line w80"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="capture-edge" id="captureEdge"></div>
+
+        <div class="scan-pill" id="scanPill" role="group" aria-label="识屏控制">
+          <button class="scan-btn primary" onclick="expandOverlay()" aria-label="识屏">
+            <svg><use href="#i-capture"/></svg>
+          </button>
+          <button class="scan-btn ghost" onclick="exitOverlay()" aria-label="退出识屏">
+            <svg><use href="#i-exit"/></svg>
+          </button>
+        </div>
+
+        <div class="drag-hint" id="dragHint">按住顶部拖动，拖到边缘即可隐藏</div>
+
+        <div class="panel" id="answerPanel" style="display:none">
+          <div class="panel-head">
+            <div class="panel-grab"></div>
+            <div class="panel-model-row">
+              <span class="panel-model">DeepSeek</span>
+              <span class="overlay-mode" id="overlayMode">快速模式</span>
+              <span class="panel-actions">
+                <button class="icon-btn" onclick="captureScreen()" aria-label="截屏识题"><svg><use href="#i-capture"/></svg></button>
+                <button class="icon-btn" onclick="exitOverlay()" aria-label="退出识屏"><svg><use href="#i-exit"/></svg></button>
+              </span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="card thinking" id="overlayThinking" role="button" tabindex="0" aria-expanded="false" onclick="toggleThinking(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleThinking(this)}">
+              <div class="thinking-head">
+                <svg class="spark"><use href="#i-spark"/></svg>
+                <span class="thinking-title" id="thinkingTitle">思考中</span>
+                <span class="thinking-meta"><span id="thinkingMetaText">正在分析题目…</span> <svg style="width:14px;height:14px;vertical-align:-2px;transition:transform .2s"><use href="#i-chev-d"/></svg></span>
+              </div>
+              <div class="thinking-body">
+                先判断能否因式分解：常数项 6，一次项 −5，取 2 和 3。
+              </div>
+            </div>
+            <div class="card answer-card" id="answerCard">
+              <h3>解方程 x² − 5x + 6 = 0</h3>
+              <p>寻找两个数，积为 6、和为 −5：</p>
+              <ul>
+                <li>2 × 3 = 6</li>
+                <li>2 + 3 = 5</li>
+              </ul>
+              <div class="math">(x − 2)(x − 3) = 0</div>
+              <div class="result">x₁ = 2，x₂ = 3</div>
+              <p><span id="answerTail">所以原方程的解为 x₁ = 2，x₂ = 3</span><span class="caret" id="answerCaret"></span></p>
+            </div>
+          </div>
+          <div class="panel-composer">
+            <div class="input">追问…</div>
+            <button class="round" aria-label="发送"><svg><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+        <button class="edge-arrow" id="edgeArrow" aria-label="展开答案浮窗"><svg><use href="#i-chev-r"/></svg></button>
+      </section>
+
+      <!-- TAB BAR -->
+      <nav class="tabbar" id="tabbar">
+        <button class="tab active" data-goto="launch"><svg><use href="#i-scan"/></svg><span>识屏</span></button>
+        <button class="tab" data-goto="history"><svg><use href="#i-clock"/></svg><span>历史</span></button>
+        <button class="tab" data-goto="settings"><svg><use href="#i-gear"/></svg><span>设置</span></button>
+      </nav>
+
+      <!-- DETAIL COMPOSER -->
+      <div class="composer" id="detailComposer">
+        <div class="input">继续追问…</div>
+        <button class="round" aria-label="发送"><svg><use href="#i-send"/></svg></button>
+      </div>
+
+      <!-- UPDATE DIALOG -->
+      <div class="scrim" id="updateScrim">
+        <div class="dialog" id="updateDialog">
+          <h2>发现新版本</h2>
+          <div class="ver">版本 v0.2.0</div>
+          <div class="notes">
+            <p><strong>本次更新</strong></p>
+            <ul>
+              <li>答案浮窗支持选中复制代码块</li>
+              <li>历史记录按日期分组，搜索更准确</li>
+              <li>网络不稳定时的错误提示与重试</li>
+              <li>修复部分机型悬浮窗旋转后偏移</li>
+            </ul>
+          </div>
+          <div id="updateButtons" class="dialog-actions">
+            <button class="btn btn-secondary" onclick="closeUpdate()">取消</button>
+            <button class="btn btn-primary" onclick="startDownload()"><svg><use href="#i-download"/></svg>下载并安装</button>
+          </div>
+          <div id="updateProgress" style="display:none">
+            <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+            <div class="progress-label" id="progressLabel">正在下载 0%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CLEAR HISTORY DIALOG -->
+      <div class="scrim" id="clearScrim">
+        <div class="dialog">
+          <h2>清空历史记录？</h2>
+          <p class="dialog-note">12 条记录 · 8.4 MB，含截图。清空后无法恢复。</p>
+          <div class="dialog-actions">
+            <button class="btn btn-secondary" onclick="closeClearHistory()">取消</button>
+            <button class="btn btn-danger" onclick="clearHistory()">清空</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">所有元素均为静态原型示意；「版本」行可点击查看更新弹窗，「开始识屏」可切换运行状态。浮窗页默认只有识屏/退出两颗悬浮按钮，可拖动到屏幕边缘隐藏；点识屏展开答案浮窗并流式输出。</p>
+</div>
+
+<script>
+  const tabs = document.querySelectorAll('.tab');
+  const toolButtons = document.querySelectorAll('.tool-btn[data-goto]');
+  let detailOrigin = 'launch';
+  let running = false;
+  let hiddenFloat = null;
+  let dragHintSeen = false;
+  let dragHintTimer = null;
+  let historyCards = [];
+
+  function openScreen(name, push = true) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    const screen = document.getElementById('screen-' + name);
+    if (screen) screen.classList.add('active');
+
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.goto === name));
+    toolButtons.forEach(t => t.classList.toggle('active', t.dataset.goto === name));
+    document.getElementById('tabbar').style.display =
+      (name === 'detail' || name === 'overlay') ? 'none' : 'flex';
+    document.getElementById('detailComposer').classList.toggle('show', name === 'detail');
+    if (name === 'overlay') resetOverlay();
+    if (screen) screen.scrollTop = 0;
+  }
+
+  tabs.forEach(t => t.addEventListener('click', () => openScreen(t.dataset.goto)));
+  toolButtons.forEach(t => t.addEventListener('click', () => openScreen(t.dataset.goto)));
+  initHistoryGestures();
+  initFloatingDrags();
+  initHistorySearch();
+  initProviderSelection();
+
+  function openDetail() {
+    const current = document.querySelector('.screen.active');
+    detailOrigin = current && current.id === 'screen-history' ? 'history' : 'launch';
+    openScreen('detail');
+  }
+  function backFromDetail() { openScreen(detailOrigin); }
+
+  function toggleRunButton() { toggleRunning(!running); }
+
+  function exitOverlay() {
+    clearAnswerStream();
+    hideDragHint();
+    toggleRunning(false);
+    document.getElementById('scanPill').style.display = 'none';
+    document.getElementById('answerPanel').style.display = 'none';
+    const arrow = document.getElementById('edgeArrow');
+    arrow.classList.remove('show');
+    arrow.style.display = 'none';
+    hiddenFloat = null;
+  }
+
+  function resetOverlay() {
+    clearAnswerStream();
+    const pill = document.getElementById('scanPill');
+    const panel = document.getElementById('answerPanel');
+    const arrow = document.getElementById('edgeArrow');
+    hiddenFloat = null;
+    pill.style.display = '';
+    pill.style.left = ''; pill.style.top = ''; pill.style.right = '';
+    pill.classList.remove('dragging', 'snapping', 'docking-left', 'docking-right');
+    panel.style.display = 'none';
+    panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.width = '';
+    panel.style.animation = '';
+    panel.classList.remove('dragging', 'snapping', 'docking-left', 'docking-right', 'previewing');
+    arrow.classList.remove('show');
+    arrow.style.display = 'none';
+    hideDragHint();
+  }
+
+  function showDragHint() {
+    if (dragHintSeen) return;
+    dragHintSeen = true;
+    document.getElementById('dragHint').classList.add('show');
+    clearTimeout(dragHintTimer);
+    dragHintTimer = setTimeout(hideDragHint, 4600);
+  }
+
+  function hideDragHint() {
+    clearTimeout(dragHintTimer);
+    const hint = document.getElementById('dragHint');
+    if (hint) hint.classList.remove('show');
+  }
+
+  function expandOverlay() {
+    hideDragHint();
+    const pill = document.getElementById('scanPill');
+    const panel = document.getElementById('answerPanel');
+    pill.style.display = 'none';
+    panel.style.display = '';
+    panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.width = '';
+    panel.style.animation = '';
+    panel.classList.remove('dragging', 'snapping', 'docking-left', 'docking-right');
+    startAnswerStream();
+    if (!dragHintSeen) setTimeout(showDragHint, 500);
+  }
+
+  let streamTimers = [];
+  const STREAM_TAIL = '所以原方程的解为 x₁ = 2，x₂ = 3';
+
+  function clearAnswerStream() {
+    streamTimers.forEach(clearTimeout);
+    streamTimers = [];
+  }
+
+  function startAnswerStream() {
+    clearAnswerStream();
+    const thinking = document.getElementById('overlayThinking');
+    const title = document.getElementById('thinkingTitle');
+    const meta = document.getElementById('thinkingMetaText');
+    const answer = document.getElementById('answerCard');
+    const tail = document.getElementById('answerTail');
+    const caret = document.getElementById('answerCaret');
+    thinking.classList.remove('open');
+    thinking.setAttribute('aria-expanded', 'false');
+    title.textContent = '思考中';
+    meta.textContent = '正在分析题目…';
+    answer.hidden = true;
+    tail.textContent = '';
+    caret.style.display = 'none';
+    streamTimers.push(setTimeout(() => {
+      title.textContent = '思考完成';
+      meta.textContent = '4 秒 · 128 字';
+      answer.hidden = false;
+      caret.style.display = '';
+      let i = 0;
+      const step = () => {
+        i += 1;
+        tail.textContent = STREAM_TAIL.slice(0, i);
+        if (i < STREAM_TAIL.length) {
+          streamTimers.push(setTimeout(step, 48));
+        } else {
+          caret.style.display = 'none';
+        }
+      };
+      step();
+    }, 1000));
+  }
+
+  function toggleRunning(force) {
+    running = typeof force === 'boolean' ? force : !running;
+    const dot = document.getElementById('statusDot');
+    const title = document.getElementById('statusTitle');
+    const body = document.getElementById('statusBody');
+    const runButton = document.getElementById('runButton');
+    dot.classList.toggle('live', running);
+    runButton.classList.toggle('btn-primary', !running);
+    runButton.classList.toggle('btn-secondary', running);
+    runButton.innerHTML = running
+      ? '<svg><use href="#i-x"/></svg>退出识屏'
+      : '<svg><use href="#i-scan"/></svg>开始识屏';
+    if (running) {
+      title.textContent = '识屏运行中';
+      body.textContent = '悬浮胶囊可在任意应用上识屏。';
+    } else {
+      title.textContent = '识屏未开始';
+      body.textContent = '开始后，可在任意应用上点击悬浮胶囊截图。';
+    }
+  }
+
+  let quickMode = true;
+  let captureTimer = null;
+  let appearance = 'system';
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function toggleThinking(card) {
+    const open = card.classList.toggle('open');
+    card.setAttribute('aria-expanded', String(open));
+  }
+
+  function toggleQuickMode() {
+    quickMode = !quickMode;
+    const button = document.getElementById('quickModeSwitch');
+    button.classList.toggle('on', quickMode);
+    button.setAttribute('aria-checked', String(quickMode));
+    document.getElementById('quickModeSub').textContent = quickMode
+      ? '减少思考耗时，适合选择与填空' : '展示完整思考过程，适合复杂题目';
+    document.getElementById('overlayMode').textContent = quickMode ? '快速模式' : '思考模式';
+  }
+
+  function applyTheme(theme) {
+    const dark = theme === 'dark' || (theme === 'system' && systemTheme.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.getElementById('themeBtn').innerHTML = dark
+      ? '<svg><use href="#i-moon"/></svg>深色'
+      : '<svg><use href="#i-sun"/></svg>浅色';
+  }
+
+  document.querySelectorAll('[data-appearance]').forEach(button => {
+    button.addEventListener('click', () => {
+      appearance = button.dataset.appearance;
+      document.querySelectorAll('[data-appearance]').forEach(item => {
+        const active = item === button;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', String(active));
+      });
+      applyTheme(appearance);
+    });
+  });
+  systemTheme.addEventListener('change', () => { if (appearance === 'system') applyTheme(appearance); });
+
+  function initFloatingDrags() {
+    const panel = document.getElementById('answerPanel');
+    const pill = document.getElementById('scanPill');
+    initFloatingDrag(panel, panel.querySelector('.panel-head'), { width: 342, skipButtons: true, arrowOffset: 110 });
+    initFloatingDrag(pill, pill, {});
+    initArrowDrag(document.getElementById('edgeArrow'));
+    document.getElementById('edgeArrow').addEventListener('click', restoreHiddenFloat);
+  }
+
+  function initFloatingDrag(el, handle, opts) {
+    let dragging = false, moved = false;
+    let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+    let lastX = 0, lastT = 0, vx = 0;
+    let suppressClick = false;
+
+    el.addEventListener('click', event => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+
+    function parentSize() {
+      const parent = el.offsetParent;
+      return { w: parent.clientWidth, h: parent.clientHeight };
+    }
+
+    function place(left, top) {
+      el.style.left = left + 'px';
+      el.style.top = top + 'px';
+      el.style.right = 'auto';
+      if (opts.width) el.style.width = opts.width + 'px';
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    handle.addEventListener('pointerdown', event => {
+      if (opts.skipButtons && event.target.closest('button')) return;
+      startX = event.clientX; startY = event.clientY;
+      startLeft = el.offsetLeft; startTop = el.offsetTop;
+      lastX = event.clientX; lastT = performance.now(); vx = 0;
+      dragging = true; moved = false; suppressClick = false;
+      hideDragHint();
+      el.style.animation = 'none';
+      el.classList.add('dragging');
+    });
+
+    window.addEventListener('pointermove', event => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      const now = performance.now();
+      const dt = now - lastT;
+      if (dt > 0) vx = vx * 0.7 + ((event.clientX - lastX) / dt) * 0.3;
+      lastX = event.clientX; lastT = now;
+      const size = parentSize();
+      const w = el.offsetWidth, h = el.offsetHeight;
+      place(
+        clamp(startLeft + dx, -w + 64, size.w - 64),
+        clamp(startTop + dy, 0, size.h - 64)
+      );
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('dragging');
+      if (!moved) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      const size = parentSize();
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const left = el.offsetLeft, top = el.offsetTop;
+      const center = left + w / 2;
+      const projected = center + vx * 160;
+      const flung = Math.abs(vx) > 0.5;
+      if (center < 0 || (flung && vx < 0 && projected < size.w * 0.35)) {
+        hideTo('left', top);
+      } else if (center > size.w || (flung && vx > 0 && projected > size.w * 0.65)) {
+        hideTo('right', top);
+      } else {
+        const edgeGap = 14;
+        const snappedLeft = clamp(left, edgeGap, size.w - w - edgeGap);
+        const snappedTop = clamp(top, edgeGap, size.h - h - edgeGap);
+        if (snappedLeft !== left || snappedTop !== top) {
+          el.classList.add('snapping');
+          place(snappedLeft, snappedTop);
+          setTimeout(() => el.classList.remove('snapping'), 260);
+        }
+      }
+    });
+
+    window.addEventListener('pointercancel', () => {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('dragging');
+    });
+
+    function hideTo(side, top) {
+      const size = parentSize();
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const left = side === 'left' ? 14 : size.w - w - 14;
+      const topClamped = clamp(top, 0, size.h - h);
+      const arrowTop = clamp(
+        opts.arrowOffset != null ? top + opts.arrowOffset : top + h / 2 - 29,
+        0, size.h - 58
+      );
+      hiddenFloat = { el, side, left, top: topClamped };
+      el.classList.add(side === 'left' ? 'docking-left' : 'docking-right');
+      setTimeout(() => {
+        el.style.display = 'none';
+        el.classList.remove('docking-left', 'docking-right');
+        const arrow = document.getElementById('edgeArrow');
+        arrow.classList.toggle('left', side === 'left');
+        arrow.classList.toggle('right', side === 'right');
+        arrow.style.top = arrowTop + 'px';
+        arrow.style.width = '';
+        arrow.querySelector('use').setAttribute('href', side === 'left' ? '#i-chev-r' : '#i-chev-l');
+        arrow.style.display = 'grid';
+        requestAnimationFrame(() => arrow.classList.add('show'));
+      }, 220);
+    }
+  }
+
+  function restoreHiddenFloat() {
+    if (!hiddenFloat) return;
+    const { el, side, left, top } = hiddenFloat;
+    hiddenFloat = null;
+    const arrow = document.getElementById('edgeArrow');
+    arrow.classList.remove('show');
+    setTimeout(() => { arrow.style.display = 'none'; }, 200);
+    el.style.animation = 'none';
+    el.style.display = '';
+    el.classList.add(side === 'left' ? 'docking-left' : 'docking-right');
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    el.style.right = 'auto';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => el.classList.remove('docking-left', 'docking-right'));
+    });
+  }
+
+  function initArrowDrag(arrow) {
+    let dragging = false, moved = false, suppressClick = false;
+    let startX = 0, startY = 0, startTop = 0, inward = 0;
+
+    arrow.addEventListener('click', event => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+
+    arrow.addEventListener('pointerdown', event => {
+      if (!hiddenFloat) return;
+      dragging = true; moved = false; suppressClick = false;
+      startX = event.clientX; startY = event.clientY;
+      startTop = arrow.offsetTop;
+      inward = 0;
+      arrow.style.transition = 'none';
+    });
+
+    window.addEventListener('pointermove', event => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      const maxTop = arrow.offsetParent.clientHeight - arrow.offsetHeight;
+      arrow.style.top = Math.max(0, Math.min(maxTop, startTop + dy)) + 'px';
+      const dir = arrow.classList.contains('left') ? 1 : -1;
+      inward = Math.max(0, Math.min(56, dx * dir));
+      arrow.style.width = (42 + inward) + 'px';
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!dragging) return;
+      dragging = false;
+      arrow.style.transition = '';
+      arrow.style.width = '';
+      if (!moved) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      if (inward > 34) restoreHiddenFloat();
+    });
+
+    window.addEventListener('pointercancel', () => {
+      if (!dragging) return;
+      dragging = false;
+      arrow.style.transition = '';
+      arrow.style.width = '';
+    });
+  }
+
+  function captureScreen() {
+    if (captureTimer) return;
+    const panel = document.getElementById('answerPanel');
+    const edge = document.getElementById('captureEdge');
+    panel.classList.add('previewing');
+    edge.classList.remove('active');
+    void edge.offsetWidth;
+    edge.classList.add('active');
+    captureTimer = setTimeout(() => {
+      panel.classList.remove('previewing');
+      edge.classList.remove('active');
+      captureTimer = null;
+    }, 220);
+  }
+
+  function initHistorySearch() {
+    const input = document.querySelector('.search input');
+    historyCards = [...document.querySelectorAll('.history-card')];
+    const empty = document.getElementById('historyEmpty');
+    const results = document.getElementById('historyResults');
+    input.addEventListener('input', () => {
+      const query = input.value.trim().toLowerCase();
+      let count = 0;
+      historyCards.forEach(card => {
+        const match = !query || card.textContent.toLowerCase().includes(query);
+        card.style.display = match ? '' : 'none';
+        if (match) count++;
+      });
+      results.querySelectorAll('.group-label').forEach(label => {
+        let node = label.nextElementSibling;
+        let visible = false;
+        while (node && !node.classList.contains('group-label')) {
+          if (node.classList.contains('history-card') && node.style.display !== 'none') visible = true;
+          node = node.nextElementSibling;
+        }
+        label.style.display = visible ? '' : 'none';
+      });
+      empty.hidden = count > 0;
+    });
+  }
+
+  function openClearHistory() { document.getElementById('clearScrim').classList.add('show'); }
+  function closeClearHistory() { document.getElementById('clearScrim').classList.remove('show'); }
+
+  function clearHistory() {
+    historyCards.forEach(card => card.remove());
+    historyCards = [];
+    document.querySelectorAll('#historyResults .group-label').forEach(label => label.remove());
+    const empty = document.getElementById('historyEmpty');
+    empty.querySelector('.empty-title').textContent = '暂无历史记录';
+    empty.querySelector('.empty-sub').textContent = '识屏解答后，记录会出现在这里。';
+    empty.hidden = false;
+    closeClearHistory();
+  }
+
+  function initProviderSelection() {
+    const providers = [...document.querySelectorAll('.provider')];
+    const customFields = document.getElementById('customFields');
+    const builtinKey = document.getElementById('builtinKeyField');
+    providers.forEach(provider => provider.addEventListener('click', () => {
+      providers.forEach(item => item.classList.toggle('selected', item === provider));
+      const isCustom = provider.querySelector('.provider-name').textContent === '自定义';
+      customFields.hidden = !isCustom;
+      builtinKey.style.display = isCustom ? 'none' : 'flex';
+    }));
+  }
+
+  function initHistoryGestures() {
+    document.querySelectorAll('.history-card').forEach(card => {
+      const content = card.querySelector('.history-content');
+      const remove = card.querySelector('.swipe-delete');
+      if (!content || !remove) return;
+      remove.style.transform = 'translateX(100%)';
+      let startX = 0, startY = 0, dx = 0, tracking = false, suppressClick = false;
+      card.addEventListener('click', event => {
+        if (suppressClick) { event.preventDefault(); event.stopPropagation(); suppressClick = false; }
+      }, true);
+      card.addEventListener('pointerdown', event => {
+        if (event.target.closest('.swipe-delete')) return;
+        startX = event.clientX; startY = event.clientY; dx = 0; tracking = true;
+      });
+      card.addEventListener('pointermove', event => {
+        if (!tracking) return;
+        dx = event.clientX - startX;
+        if (Math.abs(dx) > Math.abs(event.clientY - startY)) {
+          if (!card.hasPointerCapture(event.pointerId)) card.setPointerCapture(event.pointerId);
+          content.style.transform = `translateX(${Math.max(-92, Math.min(0, dx))}px)`;
+          remove.style.transform = `translateX(${Math.min(100, Math.max(0, 100 + dx))}%)`;
+        }
+      });
+      card.addEventListener('pointerup', event => {
+        if (!tracking) return;
+        tracking = false;
+        const open = dx < -46;
+        suppressClick = Math.abs(dx) > 8;
+        content.style.transform = open ? 'translateX(-92px)' : 'translateX(0)';
+        remove.style.transform = open ? 'translateX(0%)' : 'translateX(100%)';
+        if (!open && Math.abs(dx) < 8 && Math.abs(event.clientY - startY) < 8) {
+          detailOrigin = 'history'; openScreen('detail');
+        }
+      });
+      card.addEventListener('pointercancel', () => { tracking = false; content.style.transform = 'translateX(0)'; remove.style.transform = 'translateX(100%)'; });
+      if (remove) remove.addEventListener('click', event => {
+        event.stopPropagation(); card.classList.add('deleted');
+        setTimeout(() => { card.style.display = 'none'; }, 200);
+      });
+    });
+  }
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    appearance = dark ? 'light' : 'dark';
+    applyTheme(appearance);
+    document.querySelectorAll('[data-appearance]').forEach(item => {
+      const active = item.dataset.appearance === appearance;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-pressed', String(active));
+    });
+  });
+
+  function openUpdate() {
+    document.getElementById('updateScrim').classList.add('show');
+    document.getElementById('updateButtons').style.display = 'flex';
+    document.getElementById('updateProgress').style.display = 'none';
+    document.getElementById('progressBar').style.transform = 'scaleX(0)';
+  }
+  function closeUpdate() {
+    document.getElementById('updateScrim').classList.remove('show');
+  }
+  let timer = null;
+  function startDownload() {
+    document.getElementById('updateButtons').style.display = 'none';
+    document.getElementById('updateProgress').style.display = 'block';
+    let p = 0;
+    clearInterval(timer);
+    timer = setInterval(() => {
+      p = Math.min(100, p + 7 + Math.random() * 10);
+      document.getElementById('progressBar').style.transform = `scaleX(${p / 100})`;
+      document.getElementById('progressLabel').textContent =
+        p >= 100 ? '下载完成，等待系统安装确认…' : '正在下载 ' + Math.floor(p) + '%';
+      if (p >= 100) {
+        clearInterval(timer);
+        setTimeout(() => {
+          document.getElementById('progressLabel').textContent = '已交给系统安装';
+          document.getElementById('versionTail').textContent = '已是最新';
+          setTimeout(closeUpdate, 900);
+        }, 900);
+      }
+    }, 260);
+  }
+</script>
+</body>
+</html>

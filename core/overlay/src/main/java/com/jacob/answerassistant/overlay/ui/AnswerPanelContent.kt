@@ -1,9 +1,15 @@
 package com.jacob.answerassistant.overlay.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +19,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,23 +31,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,19 +54,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jacob.answerassistant.designsystem.component.PrimaryButton
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
+import com.jacob.answerassistant.designsystem.icon.AnswerIcons
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.overlay.PanelMotion
 import com.jacob.answerassistant.overlay.R
 import com.jacob.answerassistant.render.AnswerRenderState
@@ -75,14 +85,20 @@ import com.jacob.answerassistant.session.RecoveryAction
 import com.jacob.answerassistant.session.SessionState
 import kotlinx.coroutines.delay
 
+/** Test tag of the panel's hairline thinking box (prototype `.panel .thinking`). */
+const val PANEL_THINKING_TAG = "panel_thinking"
+
 /**
- * Content of the floating answer panel: drag handle, model chip, copy/minimize/close actions,
- * rendered Markdown answer, streaming or error state, and a follow-up input row.
+ * Content of the floating answer panel, matching the prototype's `.panel`: a grab handle, the
+ * model chip with the answer mode, capture/collapse/exit actions, a hairline thinking box, a
+ * transparent answer on the glass surface, and a composer row.
  *
  * [lastAnswer] is the last non-empty streaming snapshot kept by
  * [com.jacob.answerassistant.overlay.OverlayController], so the answer stays visible after the
  * session returns to [SessionState.Idle] (R30). An [SessionState.Error] with a blank session id is
  * a configuration error and only offers settings.
+ *
+ * @param quickMode mirrors the 快速模式 setting next to the model chip (`.overlay-mode`).
  */
 @Composable
 fun AnswerPanelContent(
@@ -90,12 +106,12 @@ fun AnswerPanelContent(
     modelName: String,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
-    onCopy: () -> Unit,
+    onCapture: () -> Unit,
     onRetry: () -> Unit,
-    onMinimize: () -> Unit,
     onClose: () -> Unit,
     lastAnswer: String? = null,
     localError: String? = null,
+    quickMode: Boolean = true,
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
     dark: Boolean = isSystemInDarkTheme(),
@@ -160,137 +176,126 @@ fun AnswerPanelContent(
         }
     }
 
-    PanelSurface(
-        modifier = modifier.fillMaxSize(),
-        highlightAlpha = { highlight.value },
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            PanelHeader(
-                modelName = modelName,
-                contextCompressed = contextCompressed,
-                copyEnabled = answer.isNotEmpty(),
-                onCopy = onCopy,
-                onMinimize = onMinimize,
-                onClose = onClose,
-            )
-            if (streaming) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Transparent,
+    Box(modifier = modifier.fillMaxSize()) {
+        PanelSurface(
+            modifier = Modifier.fillMaxSize(),
+            highlightAlpha = { highlight.value },
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PanelHeader(
+                    modelName = modelName,
+                    quickMode = quickMode,
+                    contextCompressed = contextCompressed,
+                    onCapture = onCapture,
+                    onClose = onClose,
                 )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
                 if (streaming) {
-                    ThinkingCard(
-                        reasoning = streamingReasoning,
-                        // Freeze the elapsed counter once answer text starts (T18 review F5).
-                        // Use the live answer here: `answer` falls back to the retained previous
-                        // answer, which must not freeze the timer on a same-session follow-up or
-                        // regenerate (T18 final review G1).
-                        streaming = streaming && streamingAnswer.isNullOrBlank(),
-                        // Wait state until the first answer token; once answer text is visible
-                        // without reasoning the provider has no thinking channel.
-                        showBeforeReasoning = answer.isBlank(),
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
                     )
                 }
-                Box(
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
                 ) {
-                    when {
-                        captureError != null -> ErrorBody(message = captureError)
-
-                        configurationError -> ConfigurationError(
-                            message = stateError?.message.orEmpty(),
-                            onOpenSettings = onOpenSettings,
+                    if (streaming) {
+                        ThinkingBox(
+                            reasoning = streamingReasoning,
+                            // Freeze the elapsed counter once answer text starts (T18 review F5).
+                            // Use the live answer here: `answer` falls back to the retained
+                            // previous answer, which must not freeze the timer on a same-session
+                            // follow-up or regenerate (T18 final review G1).
+                            streaming = streaming && streamingAnswer.isNullOrBlank(),
+                            // Wait state until the first answer token; once answer text is
+                            // visible without reasoning the provider has no thinking channel.
+                            showBeforeReasoning = answer.isBlank(),
                         )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        when {
+                            captureError != null -> ErrorBody(message = captureError)
 
-                        answer.isNotEmpty() -> AnswerWebView(
-                            state = AnswerRenderState(markdown = answer, dark = dark),
-                            modifier = Modifier.fillMaxSize(),
-                            followOutput = true,
-                        )
+                            configurationError -> ConfigurationError(
+                                message = stateError?.message.orEmpty(),
+                                onOpenSettings = onOpenSettings,
+                            )
 
-                        streaming -> Preparing()
-                        genericError != null -> ErrorBody(message = genericError)
-                        else -> EmptyBody()
+                            answer.isNotEmpty() -> AnswerWebView(
+                                // Transparent so the glass panel shows through; the panel keeps
+                                // its own base typography (`.panel .answer-card`).
+                                state = AnswerRenderState(
+                                    markdown = answer,
+                                    dark = dark,
+                                    transparent = true,
+                                ),
+                                modifier = Modifier.fillMaxSize(),
+                                followOutput = true,
+                            )
+
+                            streaming -> Preparing()
+                            genericError != null -> ErrorBody(message = genericError)
+                            else -> EmptyBody()
+                        }
                     }
                 }
-            }
 
-            if (genericError != null) {
-                ErrorActions(
-                    message = genericError.takeIf { answer.isNotEmpty() },
-                    actions = recoveryActions,
-                    onRetry = onRetry,
-                    onOpenSettings = onOpenSettings,
+                if (genericError != null) {
+                    ErrorActions(
+                        message = genericError.takeIf { answer.isNotEmpty() },
+                        actions = recoveryActions,
+                        onRetry = onRetry,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
+
+                InputBar(
+                    streaming = streaming,
+                    enabled = !configurationError,
+                    onSend = onSend,
+                    onStop = onStop,
+                    onFocusChanged = onInputFocusChanged,
                 )
             }
-
-            InputBar(
-                streaming = streaming,
-                enabled = !configurationError,
-                onSend = onSend,
-                onStop = onStop,
-                onFocusChanged = onInputFocusChanged,
-            )
         }
     }
 }
 
-/** 44dp edge handle shown while the panel is minimized; tapping it restores the panel. */
+/**
+ * The prototype's `.panel .thinking`: a hairline bordered box with no fill or shadow, sitting in
+ * the panel body above the answer.
+ */
 @Composable
-fun MinimizedPanelHandle(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val glass = LocalGlassColors.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) Tokens.PressedScale else 1f,
-        animationSpec = tween(durationMillis = Tokens.PressDurationMs),
-        label = "panelHandlePressScale",
-    )
-
+private fun ThinkingBox(
+    reasoning: String,
+    streaming: Boolean,
+    showBeforeReasoning: Boolean,
+) {
+    val colors = LocalAppColors.current
+    val shape = RoundedCornerShape(24.dp)
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .shadow(
-                elevation = Tokens.GlassShadowElevation,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = glass.shadow,
-                spotColor = glass.shadow,
-            )
-            .clip(CircleShape)
-            .background(glass.fill)
-            .border(width = Tokens.GlassBorderWidth, color = glass.edgeHighlight, shape = CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onOpen,
-            )
-            .testTag("panel_handle"),
-        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(shape)
+            .border(width = 1.dp, color = colors.line, shape = shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag(PANEL_THINKING_TAG),
     ) {
-        Icon(
-            imageVector = Icons.Filled.Lightbulb,
-            contentDescription = "打开答案窗",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
+        ThinkingCard(
+            reasoning = reasoning,
+            streaming = streaming,
+            showBeforeReasoning = showBeforeReasoning,
         )
     }
 }
@@ -302,19 +307,22 @@ private fun PanelSurface(
     content: @Composable () -> Unit,
 ) {
     val glass = LocalGlassColors.current
-    val shape = RoundedCornerShape(24.dp)
+    val colors = LocalAppColors.current
+    val shape = RoundedCornerShape(Tokens.PanelRadius)
     Box(
         modifier = modifier
             .shadow(
-                elevation = 16.dp,
+                elevation = PANEL_SHADOW_ELEVATION,
                 shape = shape,
                 clip = false,
-                ambientColor = glass.shadow,
-                spotColor = glass.shadow,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
             )
             .clip(shape)
-            .background(glass.fill)
-            .border(width = Tokens.GlassBorderWidth, color = glass.edgeHighlight, shape = shape),
+            // The panel is its own overlay window, so nothing can be blurred behind it; an
+            // opaque fill is the prototype's glass resolved against the app's own background.
+            .background(glass.opaqueFill)
+            .border(width = 1.dp, color = colors.line, shape = shape),
     ) {
         content()
         // Capture-success edge highlight. `graphicsLayer` alpha reads the animation state in the
@@ -325,7 +333,7 @@ private fun PanelSurface(
                 .graphicsLayer { alpha = highlightAlpha() }
                 .border(
                     width = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = colors.accent,
                     shape = shape,
                 ),
         )
@@ -335,88 +343,139 @@ private fun PanelSurface(
 @Composable
 private fun PanelHeader(
     modelName: String,
+    quickMode: Boolean,
     contextCompressed: Boolean,
-    copyEnabled: Boolean,
-    onCopy: () -> Unit,
-    onMinimize: () -> Unit,
+    onCapture: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val colors = LocalAppColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+    ) {
+        // `.panel-grab`: 34x4dp, muted at 35%, centred, 9dp above the model row.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(12.dp),
+                .padding(bottom = 9.dp),
             contentAlignment = Alignment.Center,
         ) {
             // Drag affordance only; the window intercepts drags over the whole header.
             Box(
                 modifier = Modifier
-                    .size(width = 32.dp, height = 4.dp)
+                    .size(width = 34.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                    .background(colors.muted.copy(alpha = 0.35f)),
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.accentSoft)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
                     .semantics { contentDescription = "模型 $modelName" }
                     .testTag("panel_model"),
             ) {
                 Text(
                     text = modelName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = colors.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight(650),
                     maxLines = 1,
                 )
             }
+            // `.overlay-mode`: the answer mode mirroring the settings switch.
+            Text(
+                text = stringResource(
+                    if (quickMode) R.string.panel_mode_quick else R.string.panel_mode_thinking,
+                ),
+                color = colors.muted,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                modifier = Modifier.testTag("panel_mode"),
+            )
             Spacer(modifier = Modifier.weight(1f))
-            IconButton(
-                onClick = onCopy,
-                enabled = copyEnabled,
-                modifier = Modifier.testTag("panel_copy"),
-            ) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = "复制全文")
-            }
-            IconButton(
-                onClick = onMinimize,
-                modifier = Modifier.testTag("panel_minimize"),
-            ) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "最小化")
-            }
-            IconButton(
+            HeaderIconButton(
+                icon = AnswerIcons.Capture,
+                contentDescription = "截屏识题",
+                tag = "panel_capture",
+                onClick = onCapture,
+            )
+            HeaderIconButton(
+                icon = AnswerIcons.Exit,
+                contentDescription = "退出识屏",
+                tag = "panel_close",
                 onClick = onClose,
-                modifier = Modifier.testTag("panel_close"),
-            ) {
-                Icon(Icons.Filled.Close, contentDescription = "关闭答案窗")
-            }
+            )
         }
         if (contextCompressed) {
             // Functional state hint for the truncated request history (Spec §10.6); it lives
             // below the header row so a long model name cannot crowd it out.
             Box(
                 modifier = Modifier
-                    .padding(start = 12.dp, bottom = 4.dp)
+                    .padding(top = 6.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .background(colors.accentSoft)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                     .testTag("panel_context_compressed"),
             ) {
                 Text(
                     text = stringResource(R.string.panel_context_compressed),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = colors.accent,
+                    fontSize = 11.sp,
                     maxLines = 1,
                 )
             }
         }
+    }
+}
+
+/** `.panel-actions .icon-btn`: a 34dp transparent square with an 18dp muted stroke glyph. */
+@Composable
+private fun HeaderIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = PRESS_MS),
+        label = "headerIconPressScale",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(RoundedCornerShape(17.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.muted,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -428,6 +487,7 @@ private fun InputBar(
     onStop: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
 ) {
+    val colors = LocalAppColors.current
     var text by remember { mutableStateOf("") }
 
     fun submit() {
@@ -437,52 +497,129 @@ private fun InputBar(
         text = ""
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .border(width = 1.dp, color = colors.line)
+            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 12.dp),
     ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { onFocusChanged(it.isFocused) }
-                .testTag("panel_input"),
-            enabled = enabled && !streaming,
-            placeholder = {
-                Text(
-                    text = if (streaming) "作答中，可先停止再追问" else "追问…",
-                    style = MaterialTheme.typography.bodyMedium,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // `.input`: 44dp tall, r22, hairline border, `--card` fill, 15dp side padding.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.card)
+                    .border(width = 1.dp, color = colors.line, shape = RoundedCornerShape(22.dp))
+                    .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    enabled = enabled && !streaming,
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(
+                        color = colors.text,
+                        fontSize = 14.sp,
+                    ),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
+                        .testTag("panel_input"),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (streaming) {
+                                            R.string.panel_input_streaming
+                                        } else {
+                                            R.string.panel_input_hint
+                                        },
+                                    ),
+                                    color = colors.muted,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
-            },
-            maxLines = 3,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { submit() }),
-        )
-        if (streaming) {
-            FilledIconButton(
-                onClick = onStop,
-                modifier = Modifier
-                    .size(52.dp)
-                    .testTag("panel_stop"),
-            ) {
-                Icon(Icons.Filled.Stop, contentDescription = "停止")
             }
-        } else {
-            FilledIconButton(
-                onClick = { submit() },
-                enabled = enabled && text.isNotBlank(),
-                modifier = Modifier
-                    .size(52.dp)
-                    .testTag("panel_send"),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
-            }
+            RoundActionButton(
+                icon = if (streaming) AnswerIcons.Stop else AnswerIcons.Send,
+                contentDescription = stringResource(
+                    if (streaming) R.string.panel_stop else R.string.panel_send,
+                ),
+                tag = if (streaming) "panel_stop" else "panel_send",
+                enabled = if (streaming) true else enabled && text.isNotBlank(),
+                onClick = if (streaming) onStop else ({ submit() }),
+            )
         }
+    }
+}
+
+/** `.panel-composer .round`: a 44dp accent circle with a 19dp glyph. */
+@Composable
+private fun RoundActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tag: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = PRESS_MS),
+        label = "roundActionPressScale",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = if (enabled) 1f else 0.5f
+            }
+            .shadow(
+                elevation = 6.dp,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = colors.accent.copy(alpha = 0.4f),
+                spotColor = colors.accent.copy(alpha = 0.4f),
+            )
+            .clip(CircleShape)
+            .background(colors.accentFill)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.onAccent,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 
@@ -607,3 +744,12 @@ private fun EmptyBody() {
         )
     }
 }
+
+/** `.panel` shadow is `0 26px 60px rgba(0,0,0,.22)`, stronger than the ordinary glass card. */
+private val PANEL_SHADOW_ELEVATION = 26.dp
+
+/** `.icon-btn:active { transform: scale(.94) }` / `.round:active` with `transition .12s`. */
+private const val PRESS_MS = 120
+
+/** `.drag-hint` transition is `opacity .2s, transform .2s`. */
+private const val HINT_FADE_MS = 200

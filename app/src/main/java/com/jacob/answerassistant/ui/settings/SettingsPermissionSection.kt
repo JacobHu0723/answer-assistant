@@ -1,34 +1,19 @@
 package com.jacob.answerassistant.ui.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.R
+import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
 
 /**
  * 权限检查 rows (Spec §13, I10). Every row opens its system page even when the permission is
- * already granted, so a user on MIUI/HyperOS/ColorOS always has a manual way in.
+ * already granted, so a user on MIUI/HyperOS/ColorOS always has a manual way in. The tail is the
+ * prototype's `已授权 ✓` / `未允许 ›`.
  */
 @Composable
 internal fun PermissionCheckRows(
@@ -36,48 +21,34 @@ internal fun PermissionCheckRows(
     onOpenPermission: (PermissionTarget) -> Unit,
 ) {
     PermissionRow(
-        icon = Icons.Filled.Layers,
-        label = stringResource(R.string.settings_permission_overlay),
-        statusText = stringResource(
-            if (status.overlayGranted) {
-                R.string.settings_permission_granted
-            } else {
-                R.string.settings_permission_not_granted
-            },
-        ),
+        icon = AnswerIcons.Scan,
+        title = stringResource(R.string.settings_permission_overlay),
         granted = status.overlayGranted,
+        grantedText = stringResource(R.string.settings_permission_granted),
+        deniedText = stringResource(R.string.settings_permission_not_granted),
         rowTag = SETTINGS_PERMISSION_OVERLAY_TAG,
         statusTag = SETTINGS_PERMISSION_OVERLAY_STATUS_TAG,
         onClick = { onOpenPermission(PermissionTarget.OVERLAY) },
     )
     PermissionRow(
-        icon = Icons.Filled.Notifications,
-        label = stringResource(R.string.settings_permission_notifications),
-        statusText = stringResource(
-            if (status.notificationsEnabled) {
-                R.string.settings_permission_notifications_on
-            } else {
-                R.string.settings_permission_notifications_off
-            },
-        ),
+        icon = AnswerIcons.Bell,
+        title = stringResource(R.string.settings_permission_notifications),
         granted = status.notificationsEnabled,
+        grantedText = stringResource(R.string.settings_permission_notifications_on),
+        deniedText = stringResource(R.string.settings_permission_notifications_off),
         rowTag = SETTINGS_PERMISSION_NOTIFICATIONS_TAG,
         statusTag = SETTINGS_PERMISSION_NOTIFICATIONS_STATUS_TAG,
         onClick = { onOpenPermission(PermissionTarget.NOTIFICATIONS) },
     )
     PermissionRow(
-        icon = Icons.Filled.BatteryChargingFull,
-        label = stringResource(R.string.settings_permission_battery),
-        statusText = stringResource(
-            if (status.batteryOptimizationIgnored) {
-                R.string.settings_permission_battery_allowed
-            } else {
-                R.string.settings_permission_battery_limited
-            },
-        ),
+        icon = AnswerIcons.Battery,
+        title = stringResource(R.string.settings_permission_battery),
         granted = status.batteryOptimizationIgnored,
+        grantedText = stringResource(R.string.settings_permission_battery_allowed),
+        deniedText = stringResource(R.string.settings_permission_battery_limited),
         rowTag = SETTINGS_PERMISSION_BATTERY_TAG,
         statusTag = SETTINGS_PERMISSION_BATTERY_STATUS_TAG,
+        divider = false,
         onClick = { onOpenPermission(PermissionTarget.BATTERY) },
     )
 }
@@ -85,52 +56,27 @@ internal fun PermissionCheckRows(
 @Composable
 private fun PermissionRow(
     icon: ImageVector,
-    label: String,
-    statusText: String,
+    title: String,
     granted: Boolean,
+    grantedText: String,
+    deniedText: String,
     rowTag: String,
     statusTag: String,
+    divider: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(rowTag)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsRow(
+        icon = icon,
+        title = title,
+        divider = divider,
+        modifier = Modifier.testTag(rowTag),
+        onClick = onClick,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (granted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.error
-            },
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (granted) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.error
-            },
+        RowTail(
+            text = if (granted) grantedText else deniedText,
+            tone = if (granted) TailTone.Ok else TailTone.Warn,
             modifier = Modifier.testTag(statusTag),
-        )
-        Icon(
-            imageVector = Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            icon = if (granted) AnswerIcons.Check else AnswerIcons.ChevronRight,
         )
     }
 }

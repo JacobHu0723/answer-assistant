@@ -5,7 +5,6 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,7 +35,7 @@ class FloatingTabBarTest {
     }
 
     @Test
-    fun collapsed_hides_labels_and_still_selects_a_tab() {
+    fun every_tab_keeps_its_label_visible() {
         var selected: String? = null
         compose.setContent {
             AnswerTheme {
@@ -44,15 +43,13 @@ class FloatingTabBarTest {
                     items = DemoTabs,
                     selectedRoute = "launch",
                     onSelect = { selected = it },
-                    collapsed = true,
                 )
             }
         }
 
+        // The prototype removed the collapse animation: labels are always shown.
         DemoTabs.forEach { item ->
-            compose.onNodeWithText(item.label).assertDoesNotExist()
-            // Accessibility survives through the icon's content description.
-            compose.onNodeWithContentDescription(item.label).assertExists()
+            compose.onNodeWithText(item.label).assertExists()
         }
 
         compose.onNodeWithTag("tab_history").performClick()
