@@ -64,9 +64,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,7 +100,6 @@ const val PANEL_THINKING_TAG = "panel_thinking"
 @Composable
 fun AnswerPanelContent(
     state: SessionState,
-    modelName: String,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onCapture: () -> Unit,
@@ -183,7 +179,6 @@ fun AnswerPanelContent(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 PanelHeader(
-                    modelName = modelName,
                     quickMode = quickMode,
                     contextCompressed = contextCompressed,
                     onCapture = onCapture,
@@ -342,7 +337,6 @@ private fun PanelSurface(
 
 @Composable
 private fun PanelHeader(
-    modelName: String,
     quickMode: Boolean,
     contextCompressed: Boolean,
     onCapture: () -> Unit,
@@ -374,22 +368,6 @@ private fun PanelHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.accentSoft)
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                    .semantics { contentDescription = "模型 $modelName" }
-                    .testTag("panel_model"),
-            ) {
-                Text(
-                    text = modelName,
-                    color = colors.accent,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight(650),
-                    maxLines = 1,
-                )
-            }
             // `.overlay-mode`: the answer mode mirroring the settings switch.
             Text(
                 text = stringResource(
@@ -415,8 +393,7 @@ private fun PanelHeader(
             )
         }
         if (contextCompressed) {
-            // Functional state hint for the truncated request history (Spec §10.6); it lives
-            // below the header row so a long model name cannot crowd it out.
+            // Functional state hint for the truncated request history (Spec §10.6).
             Box(
                 modifier = Modifier
                     .padding(top = 6.dp)

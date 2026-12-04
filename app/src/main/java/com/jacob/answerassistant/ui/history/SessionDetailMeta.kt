@@ -1,23 +1,16 @@
 package com.jacob.answerassistant.ui.history
 
-import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.db.MessageEntity
 import java.time.Instant
 import java.time.ZoneId
 
 /**
- * Display name for the detail page's model chip: the provider that ships the model, or the
- * model id itself for a custom endpoint (the prototype's `.model-chip`).
+ * 「N 轮对话」: one turn is one user question. The synthetic capture question counts as the first
+ * turn — the screenshot is a real question, the detail page only hides its bubble because the
+ * card stands in for it.
  */
-fun detailModelLabel(modelId: String): String {
-    if (modelId.isBlank()) return ""
-    val preset = ProviderPresets.all.firstOrNull { it.model == modelId }
-    return preset?.name ?: modelId
-}
-
-/** 「N 轮对话」: one turn is one user question; the synthetic capture question is not a turn. */
 fun detailTurnCount(messages: List<MessageEntity>): Int =
-    detailVisibleMessages(messages).count { it.role == ROLE_USER }
+    messages.count { it.role == ROLE_USER }
 
 /**
  * The rows the detail page lays out. The capture flow seeds every session with a synthetic

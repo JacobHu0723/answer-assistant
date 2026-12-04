@@ -72,21 +72,16 @@ fun AppNavHost(
             val error by launchViewModel.error.collectAsStateWithLifecycle()
             val permissionStatus by
                 launchViewModel.permissionStatus.collectAsStateWithLifecycle()
-            val showFullScreenHint by
-                launchViewModel.showFullScreenHint.collectAsStateWithLifecycle()
             LaunchImportScreen(
                 isCapturing = isCapturing,
                 error = error,
                 permissionStatus = permissionStatus,
-                showFullScreenHint = showFullScreenHint,
                 onStartCapture = launchViewModel::onCapturePressed,
                 onRetry = launchViewModel::onCapturePressed,
                 onImportAlbum = { navController.navigate(AppRoutes.ALBUM) },
                 onOpenPermissions = { navController.navigateToTab(AppRoutes.SETTINGS) },
                 onRefreshPermissions = launchViewModel::refreshPermissions,
                 onExit = launchViewModel::onExitPressed,
-                onConfirmFullScreenHint = launchViewModel::confirmFullScreenHint,
-                onDismissFullScreenHint = launchViewModel::dismissFullScreenHint,
             )
         }
 

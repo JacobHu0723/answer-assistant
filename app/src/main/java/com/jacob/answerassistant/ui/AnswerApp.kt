@@ -113,6 +113,9 @@ fun AnswerApp(
         )
         // The detail screen is not a tab; hiding the bar keeps it out of the answer content.
         val showTabBar = tabs.any { it.route == currentRoute }
+        // The detail composer is a bottom scrim that must run under the gesture bar, so that
+        // route alone keeps the window's full height; the tab screens stay above the system bar.
+        val isDetail = currentRoute == AppRoutes.SESSION
 
         MeshBackground {
             Scaffold(
@@ -127,7 +130,10 @@ fun AnswerApp(
                     darkTheme = darkTheme,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(
+                            top = innerPadding.calculateTopPadding(),
+                            bottom = if (isDetail) 0.dp else innerPadding.calculateBottomPadding(),
+                        ),
                 )
             }
 

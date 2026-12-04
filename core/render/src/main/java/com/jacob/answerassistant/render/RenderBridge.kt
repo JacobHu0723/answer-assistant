@@ -109,6 +109,11 @@ class RenderBridge(
         emit(transparentScript(transparent))
     }
 
+    /** Switches the page to the clipped, left-aligned question-card layout. */
+    fun setQuestion(question: Boolean) = runOnMain {
+        emit(questionScript(question))
+    }
+
     /** Scrolls the page to the end of the rendered document. */
     fun scrollToBottom() = runOnMain {
         emit("window.AnswerRender.scrollToBottom()")
@@ -267,3 +272,7 @@ internal fun variantScript(detail: Boolean): String =
 /** The one script that flips the page's own background on or off. */
 internal fun transparentScript(transparent: Boolean): String =
     "window.AnswerRender.setTransparent($transparent)"
+
+/** The one script that flips the question-card layout on or off. */
+internal fun questionScript(question: Boolean): String =
+    "window.AnswerRender.setQuestion($question)"

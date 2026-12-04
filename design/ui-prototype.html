@@ -349,7 +349,6 @@
   .icon-btn.plain { border-color: transparent; background: transparent; }
   .detail-title { font-size: 17px; font-weight: 680; margin: 0 auto 0 2px; }
   .meta-row { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 12px; flex-wrap: wrap; }
-  .model-chip { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-radius: 9px; padding: 4px 9px; font-size: 12.5px; }
   .image-card { height: 156px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; position: relative; overflow: hidden; }
   .image-card .eq { font-family: "Times New Roman", "Songti SC", serif; font-size: 27px; color: var(--text); }
   .image-card .zoom { position: absolute; right: 12px; bottom: 12px; }
@@ -514,10 +513,6 @@
   .panel-head { padding: 10px 12px 8px; border-bottom: none; }
   .panel-grab { width: 34px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .35; margin: 0 auto 9px; }
   .panel-model-row { display: flex; align-items: center; gap: 8px; }
-  .panel-model {
-    background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 650;
-    border-radius: 9px; padding: 4px 9px;
-  }
   .panel-actions { margin-left: auto; display: flex; gap: 2px; }
   .panel-actions .icon-btn { width: 34px; height: 34px; border: none; background: transparent; color: var(--muted); }
   .panel-actions .icon-btn svg { width: 18px; height: 18px; }
@@ -572,7 +567,13 @@
   .panel-model-row { min-width: 0; }
   .panel-model-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .overlay-state { font-size: 12px; font-weight: 560; color: var(--accent); white-space: nowrap; }
-  .overlay-mode { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .overlay-mode {
+    font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent);
+    background: var(--accent-soft); border: none; border-radius: 9px; padding: 4px 9px;
+    cursor: pointer; white-space: nowrap;
+    transition: transform .12s ease, background .16s ease, color .16s ease;
+  }
+  .overlay-mode:active { transform: scale(.94); }
   .panel.dragging { transition: none; }
   .panel.snapping {
     transition: left .22s var(--ease-out), top .22s var(--ease-out),
@@ -1020,7 +1021,7 @@
             <div class="row-main"><div class="row-title">版本</div><div class="row-sub">0.1.1</div></div>
             <div class="row-tail ok" id="versionTail">已是最新</div>
           </div>
-          <div class="row action">
+          <div class="row action" onclick="openLicenses()">
             <div class="row-icon"><svg><use href="#i-lock"/></svg></div>
             <div class="row-main"><div class="row-title">开源许可与隐私</div></div>
             <div class="row-tail"><svg><use href="#i-chev-r"/></svg></div>
@@ -1040,7 +1041,6 @@
 
         <div class="meta-row">
           <span>今天 14:32</span>
-          <span class="model-chip">DeepSeek</span>
           <span>· 2 轮对话</span>
         </div>
 
@@ -1120,8 +1120,7 @@
           <div class="panel-head">
             <div class="panel-grab"></div>
             <div class="panel-model-row">
-              <span class="panel-model">DeepSeek</span>
-              <span class="overlay-mode" id="overlayMode">快速模式</span>
+              <button class="overlay-mode" id="overlayMode" type="button" aria-label="切换思考模式" aria-pressed="false" onclick="toggleQuickMode()">快速模式</button>
               <span class="panel-actions">
                 <button class="icon-btn" onclick="captureScreen()" aria-label="截屏识题"><svg><use href="#i-capture"/></svg></button>
                 <button class="icon-btn" onclick="exitOverlay()" aria-label="退出识屏"><svg><use href="#i-exit"/></svg></button>
@@ -1205,6 +1204,31 @@
           <div class="dialog-actions">
             <button class="btn btn-secondary" onclick="closeClearHistory()">取消</button>
             <button class="btn btn-danger" onclick="clearHistory()">清空</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- LICENSES DIALOG -->
+      <div class="scrim" id="licensesScrim">
+        <div class="dialog">
+          <h2>开源许可与隐私</h2>
+          <div class="notes">
+            <p>本应用使用以下开源组件：</p>
+            <ul>
+              <li>Compose</li>
+              <li>Room</li>
+              <li>OkHttp</li>
+              <li>kotlinx.serialization</li>
+              <li>Haze</li>
+              <li>KaTeX</li>
+              <li>markdown-it</li>
+            </ul>
+            <p>上述组件依据各自的开源许可发布。</p>
+            <p>截图会发送给所选模型服务商用于解答，不会上传到其他服务器。更新检查只向 GitHub 查询版本号。</p>
+            <p>更新检查会向 GitHub 查询最新版本；下载后由系统确认安装，不会静默安装。</p>
+          </div>
+          <div class="dialog-actions">
+            <button class="btn btn-primary" onclick="closeLicenses()">关闭</button>
           </div>
         </div>
       </div>
@@ -1390,7 +1414,11 @@
     button.setAttribute('aria-checked', String(quickMode));
     document.getElementById('quickModeSub').textContent = quickMode
       ? '减少思考耗时，适合选择与填空' : '展示完整思考过程，适合复杂题目';
-    document.getElementById('overlayMode').textContent = quickMode ? '快速模式' : '思考模式';
+    // The panel's mode chip is the same switch: tapping it flips the setting too.
+    const overlayMode = document.getElementById('overlayMode');
+    overlayMode.textContent = quickMode ? '快速模式' : '思考模式';
+    overlayMode.setAttribute('aria-pressed', String(!quickMode));
+    overlayMode.setAttribute('aria-label', quickMode ? '切换思考模式' : '切换快速模式');
   }
 
   function applyTheme(theme) {
@@ -1653,6 +1681,8 @@
 
   function openClearHistory() { document.getElementById('clearScrim').classList.add('show'); }
   function closeClearHistory() { document.getElementById('clearScrim').classList.remove('show'); }
+  function openLicenses() { document.getElementById('licensesScrim').classList.add('show'); }
+  function closeLicenses() { document.getElementById('licensesScrim').classList.remove('show'); }
 
   function clearHistory() {
     historyCards.forEach(card => card.remove());

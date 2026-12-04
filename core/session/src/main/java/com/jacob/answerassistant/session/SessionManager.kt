@@ -444,10 +444,11 @@ class SessionManager @Inject constructor(
         suspend fun updateTitleIfPossible(answer: String, atEnd: Boolean) {
             if (!updateTitle || titleUpdated) return
             val split = splitQuestionHeader(answer, atEnd)
-            // The capture prompt's first line names the recognized question: that is the history
-            // card's title, not the answer's first line.
+            // The capture prompt's first line names the recognized question: the detail page's
+            // card shows it whole, so only a runaway recognition is capped. The history card's
+            // title is the same text trimmed to a card-sized line.
             val question = split.question?.take(MAX_QUESTION_LENGTH)
-            val title = question ?: titleFromAnswer(split.body, atEnd)
+            val title = (question ?: titleFromAnswer(split.body, atEnd)).take(MAX_TITLE_LENGTH)
             if (title.isEmpty()) return
             titleUpdated = true
             withContext(NonCancellable) {
@@ -785,8 +786,11 @@ class SessionManager @Inject constructor(
         /** Longest history-card title derived from the first answer line. */
         const val MAX_TITLE_LENGTH = 80
 
-        /** Longest recognized question kept for the history card. */
-        const val MAX_QUESTION_LENGTH = 120
+        /**
+         * Longest recognized question kept for the detail page's card. The card renders the whole
+         * question, so this only stops a runaway recognition from filling the database.
+         */
+        const val MAX_QUESTION_LENGTH = 1000
 
         private const val TITLE_PENDING = "解答中"
         private const val INITIAL_USER_TEXT = "请解答截图中的题目"

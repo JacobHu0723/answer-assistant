@@ -29,6 +29,14 @@ class RenderVariantTest {
     }
 
     @Test
+    fun the_question_script_switches_the_question_card_layout() {
+        assertThat(questionScript(question = true))
+            .isEqualTo("window.AnswerRender.setQuestion(true)")
+        assertThat(questionScript(question = false))
+            .isEqualTo("window.AnswerRender.setQuestion(false)")
+    }
+
+    @Test
     fun the_transparency_script_is_independent_of_the_typography_variant() {
         // The floating panel sits on the glass surface too, but keeps the panel typography, so
         // background transparency must not imply the detail variant (prototype `.panel`).

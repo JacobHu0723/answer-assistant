@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.ZoneId
 import org.junit.Test
 
-/** Pure helpers behind the detail page's meta row (model chip, turn count, timestamp). */
+/** Pure helpers behind the detail page's meta row (turn count, timestamp). */
 class SessionDetailMetaTest {
 
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -24,22 +24,6 @@ class SessionDetailMetaTest {
     )
 
     @Test
-    fun a_built_in_model_shows_its_provider_name() {
-        assertThat(detailModelLabel("deepseek-flash")).isEqualTo("DeepSeek")
-        assertThat(detailModelLabel("glm-5.3-flash")).isEqualTo("智谱")
-    }
-
-    @Test
-    fun an_unknown_model_keeps_its_id() {
-        assertThat(detailModelLabel("gpt-4o-mini")).isEqualTo("gpt-4o-mini")
-    }
-
-    @Test
-    fun a_blank_model_has_no_label() {
-        assertThat(detailModelLabel("")).isEmpty()
-    }
-
-    @Test
     fun turns_count_the_user_questions() {
         val messages = listOf(
             message("m1", "user"),
@@ -49,6 +33,18 @@ class SessionDetailMetaTest {
 
         assertThat(detailTurnCount(messages)).isEqualTo(2)
         assertThat(detailTurnCount(emptyList())).isEqualTo(0)
+    }
+
+    @Test
+    fun the_capture_question_counts_as_the_first_turn() {
+        // A screenshot session is one question and one answer, so the meta row must read
+        // 「1 轮对话」; hiding the synthetic bubble is a layout decision, not a turn removal.
+        val messages = listOf(
+            message("m1", "user").copy(content = "请解答截图中的题目"),
+            message("m2", "assistant"),
+        )
+
+        assertThat(detailTurnCount(messages)).isEqualTo(1)
     }
 
     @Test

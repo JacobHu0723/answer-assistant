@@ -167,20 +167,18 @@ class AnswerPanelTest {
     }
 
     @Test
-    fun model_name_is_shown_in_the_header() {
+    fun the_header_has_no_provider_chip() {
         compose.setContent {
-            AnswerTheme {
-                Panel(state = SessionState.Idle, modelName = "DeepSeek")
-            }
+            AnswerTheme { Panel(state = SessionState.Idle) }
         }
 
-        compose.onNodeWithTag("panel_model").assertExists()
-        compose.onNodeWithContentDescription("模型 DeepSeek").assertExists()
+        compose.onNodeWithTag("panel_model").assertDoesNotExist()
+        compose.onNodeWithContentDescription("模型 DeepSeek").assertDoesNotExist()
     }
 
     @Test
     fun the_header_shows_the_current_answer_mode() {
-        // `.overlay-mode` mirrors the 快速模式 / 思考模式 setting next to the model chip.
+        // `.overlay-mode`: the answer mode mirroring the 快速模式 / 思考模式 setting.
         var quick by mutableStateOf(true)
         compose.setContent {
             AnswerTheme { Panel(state = SessionState.Idle, quickMode = quick) }
@@ -211,7 +209,6 @@ class AnswerPanelTest {
     private fun Panel(
         state: SessionState,
         lastAnswer: String? = null,
-        modelName: String = "DeepSeek",
         quickMode: Boolean = true,
         onSend: (String) -> Unit = {},
         onStop: () -> Unit = {},
@@ -222,7 +219,6 @@ class AnswerPanelTest {
     ) {
         AnswerPanelContent(
             state = state,
-            modelName = modelName,
             quickMode = quickMode,
             onSend = onSend,
             onStop = onStop,

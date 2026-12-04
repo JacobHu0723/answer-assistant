@@ -330,11 +330,11 @@ class SessionDetailScreenTest {
     }
 
     @Test
-    fun the_meta_row_shows_the_turn_count_and_the_provider_name() {
+    fun the_meta_row_shows_the_turn_count_without_a_provider_chip() {
         setDetail(session = session().copy(modelId = "deepseek-flash"))
 
         composeRule.onNodeWithTag(DETAIL_META_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("· 1 轮对话").assertIsDisplayed()
-        composeRule.onNodeWithText("DeepSeek").assertIsDisplayed()
+        composeRule.onNodeWithText("DeepSeek").assertDoesNotExist()
     }
 }

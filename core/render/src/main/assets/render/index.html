@@ -97,6 +97,46 @@
             font-size: 1.06em;
         }
 
+        /*
+         * Question card variant: the recognized question shown in place of the screenshot. Body
+         * size, left-aligned like the answer text beside it, clipped by the host card — a full
+         * question is a sentence with inline formulas, not the prototype's short display equation.
+         */
+        html[data-question="true"],
+        html[data-question="true"] body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        html[data-question="true"] body {
+            font-size: 15.5px;
+            /* Same paragraph rhythm as the answer card below (`data-variant="detail"`). */
+            line-height: 1.75;
+            text-align: left;
+            display: flex;
+            align-items: center;
+            align-items: safe center;
+        }
+
+        html[data-question="true"] #content {
+            width: 100%;
+            padding: 0;
+        }
+
+        /* Same paragraph gap as the answer card, without a trailing gap under the last line. */
+        html[data-question="true"] p {
+            margin: 0 0 12px;
+        }
+
+        html[data-question="true"] p:last-child {
+            margin-bottom: 0;
+        }
+
+        html[data-question="true"] .katex-display {
+            margin: 4px 0;
+            text-align: left;
+        }
+
         /* `**答案：** …` as the final result: the prototype's `.result` pill. */
         .result {
             background: var(--accent-soft);

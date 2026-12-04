@@ -19,10 +19,6 @@
     <string name="launch_permission_battery">电池优化</string>
     <string name="launch_tips_title">使用提示</string>
     <string name="launch_tips_body">识屏期间系统会显示录屏指示，这是 Android 的隐私要求。遇到禁止截屏的页面时，可改用相册导入。</string>
-    <string name="launch_fullscreen_hint_title">共享整个屏幕</string>
-    <string name="launch_fullscreen_hint_body">Android 15 会询问要共享的范围。请选择「整个屏幕」；如果只共享单个应用，切换应用后将停止识屏。</string>
-    <string name="launch_fullscreen_hint_confirm">知道了</string>
-    <string name="launch_fullscreen_hint_cancel">取消</string>
     <string name="album_title">从相册导入</string>
     <string name="album_pick">选择图片</string>
     <string name="album_change">重新选择</string>

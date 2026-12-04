@@ -31,9 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.designsystem.component.AppButton
-import com.jacob.answerassistant.designsystem.component.AppDialog
 import com.jacob.answerassistant.designsystem.component.ButtonTone
-import com.jacob.answerassistant.designsystem.component.DialogActionButton
 import com.jacob.answerassistant.designsystem.component.GlassCard
 import com.jacob.answerassistant.designsystem.component.PageTitle
 import com.jacob.answerassistant.designsystem.component.ScreenEnter
@@ -54,11 +52,6 @@ const val LAUNCH_RUN_TAG = "launch_run"
 /** Test tag of the permission strip that opens the settings tab. */
 const val LAUNCH_PERMISSION_STRIP_TAG = "launch_permission_strip"
 
-/** Test tags for the Android 15 whole-screen guidance dialog. */
-const val LAUNCH_FULLSCREEN_HINT_TAG = "launch_fullscreen_hint"
-const val LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG = "launch_fullscreen_hint_confirm"
-const val LAUNCH_FULLSCREEN_HINT_CANCEL_TAG = "launch_fullscreen_hint_cancel"
-
 /**
  * Launch screen, ported from the prototype's `#screen-launch`: brand row, two-line hero title,
  * a live status card, the dual-state run button (start / exit), album import, a permission strip
@@ -72,28 +65,18 @@ fun LaunchImportScreen(
     isCapturing: Boolean = false,
     error: LaunchError? = null,
     permissionStatus: PermissionStatus = GRANTED_PERMISSIONS,
-    showFullScreenHint: Boolean = false,
     onStartCapture: () -> Unit = {},
     onRetry: () -> Unit = {},
     onExit: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
     onOpenPermissions: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
-    onConfirmFullScreenHint: () -> Unit = {},
-    onDismissFullScreenHint: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
 
     // Returning from a system permission page must show the new grant without a restart (I10).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
-
-    if (showFullScreenHint) {
-        FullScreenHintDialog(
-            onConfirm = onConfirmFullScreenHint,
-            onDismiss = onDismissFullScreenHint,
-        )
-    }
 
     ScreenEnter(modifier = modifier.fillMaxSize()) {
         Column(
@@ -344,42 +327,6 @@ private fun PermissionChip(label: String, granted: Boolean) {
             fontSize = 12.5.sp,
             fontWeight = FontWeight(560),
             maxLines = 1,
-        )
-    }
-}
-
-/**
- * Android 15's whole-screen guidance, in the same dialog style as 清空历史 / 发现新版本: the
- * prototype's 318dp card, 26dp radius, 20sp title and a 46dp two-button row. The screen-sharing
- * prompt is the system's own; this only tells the user which option to pick there.
- */
-@Composable
-private fun FullScreenHintDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val colors = LocalAppColors.current
-    AppDialog(
-        title = stringResource(R.string.launch_fullscreen_hint_title),
-        onDismiss = onDismiss,
-        modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_TAG),
-        actions = {
-            DialogActionButton(
-                text = stringResource(R.string.launch_fullscreen_hint_cancel),
-                onClick = onDismiss,
-                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CANCEL_TAG),
-            )
-            DialogActionButton(
-                text = stringResource(R.string.launch_fullscreen_hint_confirm),
-                onClick = onConfirm,
-                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG),
-                tone = ButtonTone.Primary,
-            )
-        },
-    ) {
-        Text(
-            text = stringResource(R.string.launch_fullscreen_hint_body),
-            modifier = Modifier.padding(top = 8.dp),
-            color = colors.muted,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
         )
     }
 }

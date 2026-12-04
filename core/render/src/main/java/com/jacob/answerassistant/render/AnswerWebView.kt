@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -47,6 +48,12 @@ data class AnswerRenderState(
      * with [transparent]; the floating panel is transparent too but keeps the panel scale.
      */
     val detail: Boolean = false,
+    /**
+     * The detail page's question card: left-aligned body text at the answer card's scale, no page
+     * padding, clipped by the host card. It replaces the screenshot stand-in when the recognized
+     * question carries math.
+     */
+    val question: Boolean = false,
 )
 
 /**
@@ -67,6 +74,11 @@ fun AnswerWebView(
     onContentHeight: ((Int) -> Unit)? = null,
     followOutput: Boolean = false,
     followLabel: String? = null,
+    /**
+     * False for a static preview (the question card): the page never scrolls and the view must
+     * not swallow the host's vertical drags, so touch is left to the parent.
+     */
+    interactive: Boolean = true,
 ) {
     val resolvedFollowLabel = followLabel ?: stringResource(R.string.render_follow)
     val holder = remember { RenderHolder() }
@@ -82,7 +94,10 @@ fun AnswerWebView(
                 .fillMaxSize()
                 .testTag(ANSWER_WEBVIEW_TAG),
             factory = { context ->
-                WebView(context).apply {
+                // A static preview (the question card) must not consume the host's drags, so its
+                // touch is dropped here and the Compose scroll container keeps the gesture.
+                val webView = if (interactive) WebView(context) else PreviewWebView(context)
+                webView.apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -110,11 +125,13 @@ fun AnswerWebView(
                     bridge.setDark(state.dark)
                     bridge.setTransparent(state.transparent)
                     bridge.setVariant(state.detail)
+                    bridge.setQuestion(state.question)
                     holder.bridge = bridge
                     holder.markdown = state.markdown
                     holder.dark = state.dark
                     holder.transparent = state.transparent
                     holder.detail = state.detail
+                    holder.question = state.question
                 }
             },
             update = { webView ->
@@ -143,6 +160,10 @@ fun AnswerWebView(
                 if (state.detail != holder.detail) {
                     holder.detail = state.detail
                     bridge.setVariant(state.detail)
+                }
+                if (state.question != holder.question) {
+                    holder.question = state.question
+                    bridge.setQuestion(state.question)
                 }
             },
             onRelease = { webView ->
@@ -209,6 +230,14 @@ private class RenderHolder {
     var dark: Boolean = false
     var transparent: Boolean = false
     var detail: Boolean = false
+    var question: Boolean = false
+}
+
+/** A render-only [WebView] that never takes touch, so the host scroll keeps the gesture. */
+private class PreviewWebView(context: Context) : WebView(context) {
+    override fun onTouchEvent(event: MotionEvent?): Boolean = false
+
+    override fun dispatchTouchEvent(event: MotionEvent?): Boolean = false
 }
 
 /**

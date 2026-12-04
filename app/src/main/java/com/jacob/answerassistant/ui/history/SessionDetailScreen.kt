@@ -13,10 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,7 +82,6 @@ import com.jacob.answerassistant.designsystem.component.ScreenEnter
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
-import com.jacob.answerassistant.designsystem.theme.MathFontFamily
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.render.AnswerRenderState
@@ -169,8 +172,14 @@ fun SessionDetailScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Tokens.PageHorizontalPadding)
-                    // 96dp clears the floating composer (prototype `padding-bottom:96px`).
-                    .padding(top = 8.dp, bottom = 96.dp),
+                    // 96dp clears the floating composer (prototype `padding-bottom:96px`); the
+                    // gesture bar's inset is added because this route runs under the system bar.
+                    .padding(
+                        top = 8.dp,
+                        bottom = 96.dp + WindowInsets.navigationBars
+                            .asPaddingValues()
+                            .calculateBottomPadding(),
+                    ),
             ) {
                 DetailTopBar(
                     title = stringResource(R.string.detail_title_placeholder),
@@ -294,7 +303,11 @@ private fun DetailContent(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         DetailMetaRow(session = session, messages = messages)
-        OriginalImageCard(session = session, question = detailQuestionText(session, messages))
+        OriginalImageCard(
+            session = session,
+            question = detailQuestionText(session, messages),
+            dark = darkTheme,
+        )
         Spacer(Modifier.height(12.dp))
 
         // The capture flow seeds the conversation with a synthetic question; the prototype's
@@ -374,7 +387,6 @@ private fun DetailMetaRow(session: SessionEntity, messages: List<MessageEntity>)
             yesterdayLabel = yesterdayLabel,
         )
     }
-    val modelLabel = remember(session.modelId) { detailModelLabel(session.modelId) }
     val turns = remember(messages) { detailTurnCount(messages) }
 
     Row(
@@ -388,21 +400,6 @@ private fun DetailMetaRow(session: SessionEntity, messages: List<MessageEntity>)
         if (timestamp.isNotEmpty()) {
             Text(text = timestamp, color = colors.muted, fontSize = 13.sp)
         }
-        if (modelLabel.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.accentSoft)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = modelLabel,
-                    color = colors.accent,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight(600),
-                )
-            }
-        }
         Text(
             text = stringResource(R.string.detail_turns, turns),
             color = colors.muted,
@@ -412,48 +409,79 @@ private fun DetailMetaRow(session: SessionEntity, messages: List<MessageEntity>)
 }
 
 /**
- * The prototype's `.image-card`: a 156dp card whose body is the recognized question set in the
- * prototype's `.eq` style (27sp serif), not the screenshot. The screenshot only appears from the
+ * The prototype's `.image-card`: a 156dp card whose body is the recognized question, set in the
+ * app's body style rather than the prototype's display type. The screenshot only appears from the
  * bottom-right image button, which opens [ImagePreviewDialog]. A missing file keeps the card's
  * shape, says so, and hides the button (M6).
  */
 @Composable
-internal fun OriginalImageCard(session: SessionEntity, question: String) {
+internal fun OriginalImageCard(session: SessionEntity, question: String, dark: Boolean) {
     val colors = LocalAppColors.current
     val imageExists = remember(session.imagePath) {
         originalImageExists(session.imagePath) { File(it).exists() }
     }
     var previewing by rememberSaveable(session.id) { mutableStateOf(false) }
+    // 44dp of trailing room keeps the question clear of the image button; the missing-screenshot
+    // note takes the bottom strip.
+    val bottomPadding = if (imageExists) 14 else 40
+    val textPadding = Modifier.padding(
+        start = 18.dp,
+        end = 44.dp,
+        top = 14.dp,
+        bottom = bottomPadding.dp,
+    )
+    // A math question is measured by the renderer and the card grows to show all of it; a plain
+    // sentence keeps the screenshot stand-in's height and ellipsizes instead.
+    val hasMath = questionHasMath(question)
+    var questionHeightPx by remember(session.id) { mutableIntStateOf(0) }
+    val cardHeight = if (hasMath && questionHeightPx > 0) {
+        questionCardHeightDp(questionHeightPx, bottomPadding).dp
+    } else {
+        QUESTION_CARD_MIN_HEIGHT_DP.dp
+    }
 
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(156.dp)
+            .height(cardHeight)
             .testTag(DETAIL_IMAGE_TAG),
     ) {
         if (question.isNotBlank()) {
-            // `.image-card .eq`: 27px Times New Roman / Songti, centred and clipped by the card.
-            // A missing screenshot's note takes the bottom strip, so the text yields a line to it.
-            Text(
-                text = question,
-                color = colors.text,
-                fontSize = 27.sp,
-                lineHeight = 38.sp,
-                fontFamily = MathFontFamily,
-                textAlign = TextAlign.Center,
-                maxLines = if (imageExists) 3 else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 44dp of trailing room keeps the text clear of the image button.
-                    .padding(
-                        start = 18.dp,
-                        end = 44.dp,
-                        top = 14.dp,
-                        bottom = if (imageExists) 14.dp else 40.dp,
-                    )
-                    .align(Alignment.CenterStart),
-            )
+            if (hasMath) {
+                // The recognized question often carries `$…$` math; the card stands in for the
+                // screenshot, so render it through the same KaTeX page as the answer instead of
+                // showing raw source. Touch stays with the page scroll (static preview).
+                AnswerWebView(
+                    state = AnswerRenderState(
+                        markdown = question,
+                        dark = dark,
+                        transparent = true,
+                        question = true,
+                    ),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(textPadding),
+                    onContentHeight = { questionHeightPx = it },
+                    interactive = false,
+                )
+            } else {
+                // A plain sentence keeps the app's body style rather than the prototype's
+                // oversized `.eq` display type, with an ellipsis when it outgrows the card. It is
+                // left-aligned at the answer card's 15.5sp × 1.75 rhythm, matching the math path.
+                Text(
+                    text = question,
+                    color = colors.text,
+                    fontSize = 15.5.sp,
+                    lineHeight = 27.125.sp,
+                    textAlign = TextAlign.Left,
+                    maxLines = if (imageExists) 4 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(textPadding)
+                        .align(Alignment.CenterStart),
+                )
+            }
         }
         if (!imageExists) {
             Text(
@@ -761,13 +789,16 @@ private fun DetailComposer(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // `.composer`: the scrim fades to the page background and keeps running under the
+            // gesture bar, so no opaque band is left above the transparent navigation bar.
             .background(
                 Brush.verticalGradient(
                     0f to colors.meshBase.copy(alpha = 0f),
                     0.4f to colors.meshBase.copy(alpha = 0.96f),
-                    1f to colors.meshBase,
+                    1f to colors.meshBase.copy(alpha = 0.96f),
                 ),
             )
+            .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 18.dp),
     ) {
         if (actionRejected) {

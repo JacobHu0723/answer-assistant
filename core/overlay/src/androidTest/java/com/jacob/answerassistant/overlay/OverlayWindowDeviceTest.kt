@@ -251,7 +251,7 @@ class OverlayWindowDeviceTest {
         var captures = 0
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks(onCapture = { captures++ }))
         panel = window
-        onMain { window.show(PanelUiState(lastAnswer = "答案", modelName = "DeepSeek")) }
+        onMain { window.show(PanelUiState(lastAnswer = "答案")) }
         awaitLaidOut(window)
         settle()
 
@@ -280,7 +280,6 @@ class OverlayWindowDeviceTest {
                 PanelUiState(
                     session = SessionState.Idle,
                     lastAnswer = "答案",
-                    modelName = "DeepSeek",
                 ),
             )
         }
@@ -317,7 +316,6 @@ class OverlayWindowDeviceTest {
                 PanelUiState(
                     session = SessionState.Idle,
                     lastAnswer = "答案",
-                    modelName = "DeepSeek",
                 ),
             )
         }
@@ -347,7 +345,6 @@ class OverlayWindowDeviceTest {
                 PanelUiState(
                     session = SessionState.Idle,
                     lastAnswer = "答案",
-                    modelName = "DeepSeek",
                 ),
             )
         }
@@ -381,7 +378,6 @@ class OverlayWindowDeviceTest {
                 PanelUiState(
                     session = SessionState.Idle,
                     lastAnswer = "答案",
-                    modelName = "DeepSeek",
                 ),
             )
         }

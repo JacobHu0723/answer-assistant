@@ -149,11 +149,39 @@
     }
 
     /**
+     * Painted extent of the question card's content. Inline KaTeX boxes with limits are taller
+     * than their line boxes, so the content element's own height under-reports what the card
+     * must reserve; the union of the content box and every descendant box is the real height.
+     */
+    function questionExtent() {
+        var rect = content.getBoundingClientRect();
+        var top = rect.top;
+        var bottom = rect.bottom;
+        var nodes = content.querySelectorAll('*');
+        for (var i = 0; i < nodes.length; i += 1) {
+            var box = nodes[i].getBoundingClientRect();
+            if (box.width === 0 && box.height === 0) {
+                continue;
+            }
+            if (box.top < top) {
+                top = box.top;
+            }
+            if (box.bottom > bottom) {
+                bottom = box.bottom;
+            }
+        }
+        return Math.ceil(bottom - top);
+    }
+
+    /**
      * Posts the rendered content height (CSS px) to the host, only when it changed.
      * The `AnswerAndroid` interface is absent in the overlay and in browser previews.
      */
     function reportContentHeight() {
-        var height = Math.ceil(content.getBoundingClientRect().height);
+        var isQuestion = document.documentElement.getAttribute('data-question') === 'true';
+        var height = isQuestion
+            ? questionExtent()
+            : Math.ceil(content.getBoundingClientRect().height);
         if (height === lastReportedHeight) {
             return;
         }
@@ -323,6 +351,16 @@
             'data-transparent', transparent ? 'true' : 'false');
     }
 
+    /**
+     * Question-card layout: body text at the answer card's scale, left-aligned, no page padding,
+     * clipped by the host card. Used for the recognized question the detail page shows in place of
+     * the screenshot.
+     */
+    function setQuestion(question) {
+        document.documentElement.setAttribute(
+            'data-question', question ? 'true' : 'false');
+    }
+
     window.addEventListener('scroll', function () {
         var next = isNearBottom();
         if (next !== stickToBottom) {
@@ -337,6 +375,7 @@
         setTheme: setTheme,
         setVariant: setVariant,
         setTransparent: setTransparent,
+        setQuestion: setQuestion,
         scrollToBottom: scrollToBottom,
         getMarkdown: function () { return markdown; },
         stats: stats

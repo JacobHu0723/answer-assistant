@@ -1164,6 +1164,29 @@ class SessionManagerTest {
     }
 
     @Test
+    fun the_whole_recognized_question_is_kept_for_the_detail_card() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        // The question is the detail page's card content, not just a history title: a long
+        // sentence must survive intact so the card can show all of it.
+        val question = "求等比级数 \$\\sum_{k=0}^{\\infty}\\left(e^{-\\pi}\\right)^{k}\$ 的和" +
+            "（即 \$\\lim_{N\\to\\infty}\\sum_{k=0}^{N}(e^{-\\pi})^k\$），并讨论 \$k\$ 从 \$1\$ 开始" +
+            "时的收敛性与部分和的变化趋势，并说明该级数的和与首项、公比之间的关系。" +
+            "最后给出该级数前 \$N\$ 项和的表达式以及当 \$N\\to\\infty\$ 时的极限值。"
+        assertThat(question.length).isGreaterThan(120)
+
+        aiClient.send(ChatStreamEvent.Content("【题目】$question\n"))
+        aiClient.send(ChatStreamEvent.Content("答案：…"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(store.getSession(session.id)?.question).isEqualTo(question)
+    }
+
+    @Test
     fun a_streaming_answer_hides_the_question_header_from_the_body() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")

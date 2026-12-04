@@ -28,6 +28,27 @@ class SessionTextTest {
     }
 
     @Test
+    fun a_question_with_math_uses_the_katex_renderer() {
+        assertThat(questionHasMath("求等比级数 \$\\sum_{k=0}^{\\infty} q^k\$ 的和")).isTrue()
+        assertThat(questionHasMath("\$\$x^2 - 5x + 6 = 0\$\$")).isTrue()
+        assertThat(questionHasMath("解方程 x² − 5x + 6 = 0")).isFalse()
+        assertThat(questionHasMath("")).isFalse()
+    }
+
+    @Test
+    fun the_question_card_grows_to_fit_a_rendered_question() {
+        // Shorter than the screenshot stand-in: the card keeps its prototype height.
+        assertThat(questionCardHeightDp(contentHeightPx = 90, bottomPaddingDp = 14)).isEqualTo(156)
+        // Taller: the card grows by the content plus its 14dp top and bottom padding, so the
+        // question is shown whole instead of being cut mid-line.
+        assertThat(questionCardHeightDp(contentHeightPx = 200, bottomPaddingDp = 14)).isEqualTo(228)
+        // The missing-screenshot note needs its bottom strip too.
+        assertThat(questionCardHeightDp(contentHeightPx = 200, bottomPaddingDp = 40)).isEqualTo(254)
+        // A long question is shown whole; the detail page scrolls, so nothing is cut off.
+        assertThat(questionCardHeightDp(contentHeightPx = 900, bottomPaddingDp = 14)).isEqualTo(928)
+    }
+
+    @Test
     fun the_detail_image_card_shows_the_recognized_question() {
         val session = SessionEntity(
             id = "s1",

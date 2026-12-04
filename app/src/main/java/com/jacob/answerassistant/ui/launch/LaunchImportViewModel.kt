@@ -2,13 +2,11 @@ package com.jacob.answerassistant.ui.launch
 
 import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.capture.CaptureSessionHolder
-import com.jacob.answerassistant.di.SdkInt
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.permission.CaptureServiceStarter
 import com.jacob.answerassistant.permission.PermissionChecker
@@ -68,18 +66,10 @@ class LaunchImportViewModel @Inject constructor(
     private val overlayController: OverlayController,
     private val permissionStatusProvider: PermissionStatusProvider,
     captureSessionHolder: CaptureSessionHolder,
-    @SdkInt private val sdkInt: Int,
 ) : ViewModel() {
 
     private val _isCapturing = MutableStateFlow(captureSessionHolder.running.value)
     val isCapturing: StateFlow<Boolean> = _isCapturing.asStateFlow()
-
-    /** Whether the Android 15 whole-screen guidance dialog should be shown before consent. */
-    private val _showFullScreenHint = MutableStateFlow(false)
-    val showFullScreenHint: StateFlow<Boolean> = _showFullScreenHint.asStateFlow()
-
-    /** Android 15's chooser defaults to one app; the hint has been read once per ViewModel. */
-    private var fullScreenHintAcknowledged = false
 
     /** The permission strip on the launch screen; refreshed whenever the screen resumes (I10). */
     private val _permissionStatus = MutableStateFlow(permissionStatusProvider.status())
@@ -140,31 +130,11 @@ class LaunchImportViewModel @Inject constructor(
     }
 
     /**
-     * On Android 15 the MediaProjection chooser defaults to a single app, which stops the capture
-     * as soon as the user switches apps. Explain the whole-screen choice once before the system
-     * dialog; every other platform goes straight to consent.
+     * Asks for MediaProjection consent. The system's own chooser is the only prompt: the app adds
+     * no dialog in front of it.
      */
     private fun requestProjection() {
-        val needsFullScreenHint = sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-            !fullScreenHintAcknowledged
-        if (needsFullScreenHint) {
-            _showFullScreenHint.value = true
-        } else {
-            _events.tryEmit(LaunchEvent.RequestMediaProjection)
-        }
-    }
-
-    /** The whole-screen hint was read: remember it and continue to the system consent dialog. */
-    fun confirmFullScreenHint() {
-        fullScreenHintAcknowledged = true
-        _showFullScreenHint.value = false
-        _error.value = null
         _events.tryEmit(LaunchEvent.RequestMediaProjection)
-    }
-
-    /** The whole-screen hint was dismissed: no capture and no error, the user can decide later. */
-    fun dismissFullScreenHint() {
-        _showFullScreenHint.value = false
     }
 
     /** Result of the MediaProjection consent dialog: start the service or report denial. */

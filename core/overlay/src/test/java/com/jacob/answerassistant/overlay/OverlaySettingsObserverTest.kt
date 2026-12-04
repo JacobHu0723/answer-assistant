@@ -74,14 +74,13 @@ class OverlaySettingsObserverTest {
     }
 
     @Test
-    fun the_model_name_and_quick_mode_follow_settings_with_no_panel_open() {
+    fun the_quick_mode_follows_settings_with_no_panel_open() {
         val settings = FakeSettingsSource(AppSettings(defaultProviderId = "deepseek", quickMode = false))
         val scope = TestScope(StandardTestDispatcher())
         val controller = newController(settings, scope)
 
         scope.advanceUntilIdle()
         shadowOf(Looper.getMainLooper()).idle()
-        assertThat(controller.modelNameForTest).isEqualTo("DeepSeek")
         assertThat(controller.quickModeForTest).isFalse()
 
         settings.state.value = AppSettings(defaultProviderId = "deepseek", quickMode = true)

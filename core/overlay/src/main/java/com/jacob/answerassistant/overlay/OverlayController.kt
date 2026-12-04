@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
-import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.capture.CaptureBlocker
 import com.jacob.answerassistant.capture.CaptureService
 import com.jacob.answerassistant.capture.CaptureSessionHolder
@@ -91,9 +90,6 @@ class OverlayController @Inject constructor(
     /** Session whose answer is currently held in [lastAnswer]. */
     @Volatile
     private var answerSessionId: String? = null
-
-    @Volatile
-    private var modelName: String = FALLBACK_MODEL_NAME
 
     /** App-wide dark flag shared with the app theme and the renderer (R57). */
     @Volatile
@@ -473,10 +469,6 @@ class OverlayController @Inject constructor(
         if (settingsJob != null) return
         settingsJob = scope.launch {
             settingsSource.settings.collect { settings ->
-                modelName = ProviderPresets.all
-                    .firstOrNull { it.id == settings.defaultProviderId }
-                    ?.name
-                    ?: FALLBACK_MODEL_NAME
                 followSystemTheme = settings.followSystemTheme
                 quickMode = settings.quickMode
                 darkTheme = resolvePanelDarkTheme(settings, isSystemDark(context))
@@ -526,7 +518,6 @@ class OverlayController @Inject constructor(
     private fun panelUiState() = PanelUiState(
         session = sessionState,
         lastAnswer = lastAnswer,
-        modelName = modelName,
         localError = localError,
         darkTheme = darkTheme,
         quickMode = quickMode,
@@ -634,16 +625,8 @@ class OverlayController @Inject constructor(
         get() = darkTheme
 
     @VisibleForTesting
-    internal val modelNameForTest: String
-        get() = modelName
-
-    @VisibleForTesting
     internal val quickModeForTest: Boolean
         get() = quickMode
-
-    private companion object {
-        const val FALLBACK_MODEL_NAME = "自定义"
-    }
 }
 
 /**

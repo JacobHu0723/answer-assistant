@@ -30,7 +30,6 @@ import kotlin.math.roundToInt
 data class PanelUiState(
     val session: SessionState = SessionState.Idle,
     val lastAnswer: String? = null,
-    val modelName: String = "自定义",
     /** Capture failure shown instead of the session state until the next capture (R36). */
     val localError: String? = null,
     /** App-wide dark flag resolved from settings, shared with the app's theme (R57). */
@@ -236,7 +235,6 @@ class AnswerPanelWindow(
                 AnswerTheme(darkTheme = panelState.value.darkTheme) {
                     AnswerPanelContent(
                         state = panelState.value.session,
-                        modelName = panelState.value.modelName,
                         quickMode = panelState.value.quickMode,
                         onSend = callbacks.onSend,
                         onStop = callbacks.onStop,
