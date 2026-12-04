@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,6 +78,7 @@ import com.jacob.answerassistant.designsystem.component.ScreenEnter
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.MathFontFamily
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.render.AnswerRenderState
@@ -292,7 +294,7 @@ private fun DetailContent(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         DetailMetaRow(session = session, messages = messages)
-        OriginalImageCard(session = session)
+        OriginalImageCard(session = session, question = detailQuestionText(session, messages))
         Spacer(Modifier.height(12.dp))
 
         // The capture flow seeds the conversation with a synthetic question; the prototype's
@@ -410,11 +412,13 @@ private fun DetailMetaRow(session: SessionEntity, messages: List<MessageEntity>)
 }
 
 /**
- * The prototype's `.image-card`: a 156dp card holding the original screenshot with a zoom control
- * in the bottom-right corner. A missing file keeps the card's shape and says so (M6).
+ * The prototype's `.image-card`: a 156dp card whose body is the recognized question set in the
+ * prototype's `.eq` style (27sp serif), not the screenshot. The screenshot only appears from the
+ * bottom-right image button, which opens [ImagePreviewDialog]. A missing file keeps the card's
+ * shape, says so, and hides the button (M6).
  */
 @Composable
-private fun OriginalImageCard(session: SessionEntity) {
+internal fun OriginalImageCard(session: SessionEntity, question: String) {
     val colors = LocalAppColors.current
     val imageExists = remember(session.imagePath) {
         originalImageExists(session.imagePath) { File(it).exists() }
@@ -427,22 +431,41 @@ private fun OriginalImageCard(session: SessionEntity) {
             .height(156.dp)
             .testTag(DETAIL_IMAGE_TAG),
     ) {
+        if (question.isNotBlank()) {
+            // `.image-card .eq`: 27px Times New Roman / Songti, centred and clipped by the card.
+            // A missing screenshot's note takes the bottom strip, so the text yields a line to it.
+            Text(
+                text = question,
+                color = colors.text,
+                fontSize = 27.sp,
+                lineHeight = 38.sp,
+                fontFamily = MathFontFamily,
+                textAlign = TextAlign.Center,
+                maxLines = if (imageExists) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 44dp of trailing room keeps the text clear of the image button.
+                    .padding(
+                        start = 18.dp,
+                        end = 44.dp,
+                        top = 14.dp,
+                        bottom = if (imageExists) 14.dp else 40.dp,
+                    )
+                    .align(Alignment.CenterStart),
+            )
+        }
         if (!imageExists) {
             Text(
                 text = stringResource(R.string.detail_image_missing),
                 color = colors.muted,
                 fontSize = 14.sp,
                 modifier = Modifier
-                    .align(Alignment.Center)
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp)
                     .testTag(DETAIL_IMAGE_MISSING_TAG),
             )
         } else {
-            AsyncImage(
-                model = remember(session.imagePath) { File(session.imagePath) },
-                contentDescription = stringResource(R.string.detail_original_image),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
             CircleIconButton(
                 icon = AnswerIcons.Image,
                 contentDescription = stringResource(R.string.detail_show_image),

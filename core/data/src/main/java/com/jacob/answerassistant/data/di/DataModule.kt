@@ -3,6 +3,7 @@ package com.jacob.answerassistant.data.di
 import android.content.Context
 import androidx.room.Room
 import com.jacob.answerassistant.data.db.AnswerDatabase
+import com.jacob.answerassistant.data.db.MIGRATION_1_2
 import com.jacob.answerassistant.data.db.MessageDao
 import com.jacob.answerassistant.data.db.SessionDao
 import com.jacob.answerassistant.data.image.FileImageStore
@@ -29,7 +30,9 @@ object DataModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AnswerDatabase =
-        Room.databaseBuilder(context, AnswerDatabase::class.java, DATABASE_NAME).build()
+        Room.databaseBuilder(context, AnswerDatabase::class.java, DATABASE_NAME)
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideSessionDao(database: AnswerDatabase): SessionDao = database.sessionDao()

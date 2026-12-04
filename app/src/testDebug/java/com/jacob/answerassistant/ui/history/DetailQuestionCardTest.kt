@@ -1,0 +1,91 @@
+package com.jacob.answerassistant.ui.history
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
+import com.jacob.answerassistant.data.db.SessionEntity
+import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The detail page's image card shows the recognized question as text; the original screenshot is
+ * only opened from the card's bottom-right image button.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h873dp-xxhdpi")
+class DetailQuestionCardTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun session(imagePath: String) = SessionEntity(
+        id = "s1",
+        createdAt = 1,
+        updatedAt = 1,
+        source = "screen",
+        imagePath = imagePath,
+        title = "答案：x₁ = 2，x₂ = 3",
+        modelId = "deepseek",
+        question = "解方程 x² − 5x + 6 = 0",
+    )
+
+    private fun existingImage(): File {
+        val file = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "detail-question-card.webp",
+        )
+        file.writeBytes(byteArrayOf(0))
+        return file
+    }
+
+    @Test
+    fun the_card_shows_the_recognized_question_not_the_screenshot() {
+        val image = existingImage()
+        try {
+            compose.setContent {
+                AnswerTheme { OriginalImageCard(session = session(image.absolutePath), question = "解方程 x² − 5x + 6 = 0") }
+            }
+
+            compose.onNodeWithText("解方程 x² − 5x + 6 = 0").assertIsDisplayed()
+            // The screenshot itself is not painted into the card; the button opens it.
+            compose.onNodeWithTag(DETAIL_IMAGE_PREVIEW_TAG).assertDoesNotExist()
+        } finally {
+            image.delete()
+        }
+    }
+
+    @Test
+    fun the_image_button_opens_the_original_screenshot() {
+        val image = existingImage()
+        try {
+            compose.setContent {
+                AnswerTheme { OriginalImageCard(session = session(image.absolutePath), question = "解方程 x² − 5x + 6 = 0") }
+            }
+
+            compose.onNodeWithTag(DETAIL_IMAGE_ZOOM_TAG).performClick()
+
+            compose.onNodeWithTag(DETAIL_IMAGE_PREVIEW_TAG).assertIsDisplayed()
+        } finally {
+            image.delete()
+        }
+    }
+
+    @Test
+    fun a_deleted_screenshot_keeps_the_question_and_hides_the_button() {
+        compose.setContent {
+            AnswerTheme { OriginalImageCard(session = session("missing/does-not-exist.webp"), question = "解方程 x² − 5x + 6 = 0") }
+        }
+
+        compose.onNodeWithText("解方程 x² − 5x + 6 = 0").assertIsDisplayed()
+        compose.onNodeWithTag(DETAIL_IMAGE_MISSING_TAG).assertIsDisplayed()
+        compose.onNodeWithTag(DETAIL_IMAGE_ZOOM_TAG).assertDoesNotExist()
+    }
+}

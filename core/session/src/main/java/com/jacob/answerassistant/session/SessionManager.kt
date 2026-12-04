@@ -443,10 +443,19 @@ class SessionManager @Inject constructor(
 
         suspend fun updateTitleIfPossible(answer: String, atEnd: Boolean) {
             if (!updateTitle || titleUpdated) return
-            val title = titleFromAnswer(answer, atEnd)
+            val split = splitQuestionHeader(answer, atEnd)
+            // The capture prompt's first line names the recognized question: that is the history
+            // card's title, not the answer's first line.
+            val question = split.question?.take(MAX_QUESTION_LENGTH)
+            val title = question ?: titleFromAnswer(split.body, atEnd)
             if (title.isEmpty()) return
             titleUpdated = true
-            withContext(NonCancellable) { sessionStore.updateSessionTitle(sessionId, title) }
+            withContext(NonCancellable) {
+                sessionStore.updateSessionTitle(sessionId, title)
+                if (question != null) {
+                    sessionStore.updateSessionQuestion(sessionId, question)
+                }
+            }
         }
 
         coroutineScope {
@@ -480,10 +489,12 @@ class SessionManager @Inject constructor(
                             is ChatStreamEvent.Content -> {
                                 val snapshot = assistant.appendContent(event.text)
                                 latestAnswer = snapshot.answer
+                                // The `【题目】` header titles the session; it is not answer text.
+                                val visible = splitQuestionHeader(snapshot.answer, atEnd = false).body
                                 publishStreaming(
                                     token,
                                     sessionId,
-                                    snapshot.answer,
+                                    visible,
                                     snapshot.reasoning,
                                     contextCompressed,
                                 )
@@ -501,7 +512,7 @@ class SessionManager @Inject constructor(
                                 publishStreaming(
                                     token,
                                     sessionId,
-                                    snapshot.answer,
+                                    splitQuestionHeader(snapshot.answer, atEnd = false).body,
                                     snapshot.reasoning,
                                     contextCompressed,
                                 )
@@ -512,7 +523,10 @@ class SessionManager @Inject constructor(
                                 // An empty completion is not a valid answer: keep the session in
                                 // an error state with retry/switch-model actions (Spec §10.5).
                                 val snapshot = assistant.snapshotIfStreaming()
-                                if (snapshot == null || snapshot.answer.isBlank()) {
+                                val answered = snapshot?.let {
+                                    splitQuestionHeader(it.answer, atEnd = true).body.isNotBlank()
+                                } == true
+                                if (!answered) {
                                     terminate(STATUS_ERROR)
                                     publishError(
                                         token,
@@ -579,14 +593,19 @@ class SessionManager @Inject constructor(
         snapshot: AssistantMessage.Snapshot,
         preserveExistingOnEmpty: Boolean = false,
     ) {
+        // The `【题目】` header titles the session; it is not part of the answer the user reads.
+        val answer = splitQuestionHeader(
+            snapshot.answer,
+            atEnd = snapshot.status != STATUS_STREAMING,
+        ).body
         // A regenerate replacement only becomes real once it has content. Writing a blank
         // snapshot (empty or whitespace-only) would destroy the previous answer before the
         // retry has produced anything.
-        if (preserveExistingOnEmpty && snapshot.answer.isBlank()) return
+        if (preserveExistingOnEmpty && answer.isBlank()) return
         withContext(NonCancellable) {
             sessionStore.updateMessage(
                 snapshot.id,
-                snapshot.answer,
+                answer,
                 snapshot.reasoning.ifEmpty { null },
                 snapshot.status,
             )
@@ -765,6 +784,9 @@ class SessionManager @Inject constructor(
 
         /** Longest history-card title derived from the first answer line. */
         const val MAX_TITLE_LENGTH = 80
+
+        /** Longest recognized question kept for the history card. */
+        const val MAX_QUESTION_LENGTH = 120
 
         private const val TITLE_PENDING = "解答中"
         private const val INITIAL_USER_TEXT = "请解答截图中的题目"

@@ -15,10 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +31,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.designsystem.component.AppButton
+import com.jacob.answerassistant.designsystem.component.AppDialog
 import com.jacob.answerassistant.designsystem.component.ButtonTone
+import com.jacob.answerassistant.designsystem.component.DialogActionButton
 import com.jacob.answerassistant.designsystem.component.GlassCard
 import com.jacob.answerassistant.designsystem.component.PageTitle
 import com.jacob.answerassistant.designsystem.component.ScreenEnter
@@ -348,34 +348,38 @@ private fun PermissionChip(label: String, granted: Boolean) {
     }
 }
 
+/**
+ * Android 15's whole-screen guidance, in the same dialog style as 清空历史 / 发现新版本: the
+ * prototype's 318dp card, 26dp radius, 20sp title and a 46dp two-button row. The screen-sharing
+ * prompt is the system's own; this only tells the user which option to pick there.
+ */
 @Composable
 private fun FullScreenHintDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    val colors = LocalAppColors.current
+    AppDialog(
+        title = stringResource(R.string.launch_fullscreen_hint_title),
+        onDismiss = onDismiss,
         modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_TAG),
-        title = { Text(stringResource(R.string.launch_fullscreen_hint_title)) },
-        text = {
-            // Plain, full-size body: the whole-screen choice is the point of this dialog.
-            Text(
-                text = stringResource(R.string.launch_fullscreen_hint_body),
-                fontSize = 15.sp,
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG),
-            ) {
-                Text(stringResource(R.string.launch_fullscreen_hint_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
+        actions = {
+            DialogActionButton(
+                text = stringResource(R.string.launch_fullscreen_hint_cancel),
                 onClick = onDismiss,
                 modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CANCEL_TAG),
-            ) {
-                Text(stringResource(R.string.launch_fullscreen_hint_cancel))
-            }
+            )
+            DialogActionButton(
+                text = stringResource(R.string.launch_fullscreen_hint_confirm),
+                onClick = onConfirm,
+                modifier = Modifier.testTag(LAUNCH_FULLSCREEN_HINT_CONFIRM_TAG),
+                tone = ButtonTone.Primary,
+            )
         },
-    )
+    ) {
+        Text(
+            text = stringResource(R.string.launch_fullscreen_hint_body),
+            modifier = Modifier.padding(top = 8.dp),
+            color = colors.muted,
+            fontSize = 14.sp,
+            lineHeight = 22.sp,
+        )
+    }
 }

@@ -410,7 +410,9 @@ private fun HistoryCard(session: SessionEntity) {
             ThumbGlyph(session = session)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = session.title.ifBlank { stringResource(R.string.history_no_answer) },
+                    text = sessionHeadline(session).ifBlank {
+                        stringResource(R.string.history_no_answer)
+                    },
                     color = colors.text,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,

@@ -41,6 +41,9 @@ interface SessionStore {
 
     suspend fun updateSessionTitle(id: String, title: String)
 
+    /** Stores the question text recognized in the screenshot (the answer's `【题目】` header). */
+    suspend fun updateSessionQuestion(id: String, question: String)
+
     /** Marks every row still `streaming` as `stopped`; called once per process at startup. */
     suspend fun markStreamingMessagesStopped(): Int
 

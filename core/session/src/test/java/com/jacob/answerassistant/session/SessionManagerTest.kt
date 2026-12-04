@@ -1144,6 +1144,54 @@ class SessionManagerTest {
     }
 
     @Test
+    fun the_title_is_the_recognized_question_not_the_answer() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        // The card title is read from the question header as soon as its line completes, so the
+        // header arrives in its own chunk and the answer follows.
+        aiClient.send(ChatStreamEvent.Content("【题目】解方程 x² − 5x + 6 = 0\n"))
+        aiClient.send(ChatStreamEvent.Content("答案：x₁ = 2，x₂ = 3"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(store.getSession(session.id)?.title).isEqualTo("解方程 x² − 5x + 6 = 0")
+        assertThat(store.getSession(session.id)?.question).isEqualTo("解方程 x² − 5x + 6 = 0")
+        // The marker is a title device, not part of the answer the user reads.
+        assertThat(lastMessage(session.id).content).isEqualTo("答案：x₁ = 2，x₂ = 3")
+    }
+
+    @Test
+    fun a_streaming_answer_hides_the_question_header_from_the_body() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("【题目】求 ∫ x·e^(2x) dx\n第一行"))
+        advanceUntilIdle()
+
+        val state = manager.state.value as SessionState.Streaming
+        assertThat(state.answer).isEqualTo("第一行")
+    }
+
+    @Test
+    fun an_answer_without_the_header_keeps_the_first_answer_line_as_the_title() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+
+        aiClient.send(ChatStreamEvent.Content("答案：A\n解析内容"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+
+        val session = store.sessions.values.single()
+        assertThat(store.getSession(session.id)?.title).isEqualTo("答案：A")
+        assertThat(store.getSession(session.id)?.question).isEmpty()
+    }
+
+    @Test
     fun follow_up_by_id_and_regenerate_are_rejected_while_streaming() = runTest {
         val manager = newManager()
         manager.startCapture(bitmap(), "screen")
@@ -1308,6 +1356,10 @@ class SessionManagerTest {
 
         override suspend fun updateSessionTitle(id: String, title: String) {
             sessions[id]?.let { sessions[id] = it.copy(title = title) }
+        }
+
+        override suspend fun updateSessionQuestion(id: String, question: String) {
+            sessions[id]?.let { sessions[id] = it.copy(question = question) }
         }
 
         var reconcileCalls = 0

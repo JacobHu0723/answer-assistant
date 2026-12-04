@@ -291,6 +291,8 @@ class HistoryViewModelTest {
 
         override suspend fun updateSessionTitle(id: String, title: String) = Unit
 
+        override suspend fun updateSessionQuestion(id: String, question: String) = Unit
+
         override suspend fun markStreamingMessagesStopped(): Int = 0
 
         override suspend fun deleteSession(id: String) {

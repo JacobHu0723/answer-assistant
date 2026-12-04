@@ -94,6 +94,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The mesh background runs under the gesture bar; without this the platform paints a
+        // white contrast scrim behind the pill (小白条没有沉浸).
+        applyImmersiveNavigationBar(window)
 
         overlayController.setActions(
             onCapture = ::captureAndAnswer,

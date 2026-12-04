@@ -15,4 +15,10 @@ data class SessionEntity(
     val imagePath: String,
     val title: String,
     val modelId: String,
+    /**
+     * The question text the model recognized in the screenshot, as it appeared in the answer's
+     * `【题目】` header. Empty for sessions captured before the header existed and for album
+     * imports that carry no recognized question.
+     */
+    val question: String = "",
 )

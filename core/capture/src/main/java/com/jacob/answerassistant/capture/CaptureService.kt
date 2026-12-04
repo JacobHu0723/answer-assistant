@@ -28,6 +28,9 @@ class CaptureService : Service() {
     @Inject
     lateinit var holder: CaptureSessionHolder
 
+    @Inject
+    lateinit var captureEngine: MediaProjectionScreenCaptureEngine
+
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
 
@@ -96,6 +99,7 @@ class CaptureService : Service() {
             projection?.let { runCatching { it.unregisterCallback(callback) } }
         }
         projectionCallback = null
+        projection?.let { runCatching { captureEngine.release(it) } }
         projection?.let { runCatching { it.stop() } }
         projection = null
         holder.clear()

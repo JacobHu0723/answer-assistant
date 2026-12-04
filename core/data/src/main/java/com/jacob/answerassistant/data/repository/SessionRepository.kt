@@ -84,6 +84,10 @@ class SessionRepository(
         sessionDao.updateTitle(id, title, System.currentTimeMillis())
     }
 
+    override suspend fun updateSessionQuestion(id: String, question: String) {
+        sessionDao.updateQuestion(id, question)
+    }
+
     override suspend fun markStreamingMessagesStopped(): Int =
         messageDao.markStreamingMessagesStopped()
 

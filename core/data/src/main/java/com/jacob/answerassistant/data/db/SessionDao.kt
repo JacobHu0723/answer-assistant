@@ -39,6 +39,9 @@ interface SessionDao {
     @Query("UPDATE sessions SET title = :title, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateTitle(id: String, title: String, updatedAt: Long)
 
+    @Query("UPDATE sessions SET question = :question WHERE id = :id")
+    suspend fun updateQuestion(id: String, question: String)
+
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun deleteSession(id: String)
 

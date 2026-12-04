@@ -33,8 +33,16 @@ class PromptBuilderTest {
         assertThat(prompt).contains("按屏幕从上到下的顺序编号")
         assertThat(prompt).contains("## 第 N 题")
         assertThat(prompt).contains("行内 \$...\$，独立 \$\$...\$\$")
-        assertThat(prompt).contains("不寒暄、不重复题目原文、不写免责声明")
+        assertThat(prompt).contains("不寒暄、不写免责声明；除第一行的题目外不重复题目原文")
         assertThat(builder.followUpRule()).isEqualTo(PromptBuilder.FOLLOW_UP_RULE)
+    }
+
+    @Test
+    fun the_system_prompt_asks_for_the_recognized_question_header() {
+        val prompt = builder.systemPrompt()
+
+        assertThat(prompt).contains("【题目】")
+        assertThat(prompt).contains("第一行")
     }
 
     @Test
