@@ -416,6 +416,9 @@ class AnswerPanelWindow(
         onPanelVisibleChanged(false)
         layoutParams.x = rect.x
         layoutParams.y = rect.y
+        // The window is back inside the display, so the drag-only flag has done its job. Clearing
+        // it keeps the system's insets (and the IME's ADJUST_RESIZE) working on the docked panel.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
         cancelEntryAnimation()
         dockAnimator?.cancel()
@@ -464,6 +467,21 @@ class AnswerPanelWindow(
                     runCatching { windowManager.updateViewLayout(view, layoutParams) }
                 }
             }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        dockAnimator = null
+                        // Settled back inside the screen: drop the drag-only flag (see moveBy).
+                        layoutParams.flags = OverlayWindowFlags.withNoLimits(
+                            layoutParams.flags,
+                            enabled = false,
+                        )
+                        if (attached) {
+                            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                        }
+                    }
+                },
+            )
             start()
         }
     }
@@ -505,6 +523,9 @@ class AnswerPanelWindow(
         layoutParams.y = rect.y
         layoutParams.width = rect.width
         layoutParams.height = rect.height
+        // Re-anchoring always lands inside the new display, so a drag in progress at the moment of
+        // the configuration change must not leave the flag behind.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
@@ -728,6 +749,11 @@ class AnswerPanelWindow(
         if (docked) return
         val layoutParams = params ?: return
         val view = root ?: return
+        // Grabbing the panel while its rebound is still running must win: otherwise the animation
+        // keeps writing positions under the finger and its end listener drops the flag mid-drag.
+        // Cancel before the position changes, so the listener's final layout still sees the old
+        // on-screen position rather than a new off-screen one without the flag.
+        dockAnimator?.cancel()
         val screen = screenSize(context)
         // The prototype lets a dragged window hang 64px off either side and below the bottom, so
         // a release past an edge can be told apart from an ordinary drag.
@@ -744,6 +770,10 @@ class AnswerPanelWindow(
             viewH = layoutParams.height,
             sliver = sliver,
         )
+        // The prototype's drag bounds deliberately leave part of the window outside the display.
+        // Without FLAG_LAYOUT_NO_LIMITS the WindowManager would fit the frame back inside and the
+        // window would stop at the edge instead of following the finger off screen.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = true)
         if (attached) {
             runCatching { windowManager.updateViewLayout(view, layoutParams) }
         }
@@ -829,6 +859,13 @@ class AnswerPanelWindow(
     internal val isTouchable: Boolean
         get() = params?.let {
             it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        } ?: false
+
+    /** True while the window may be laid out outside the display, i.e. during a drag. */
+    @VisibleForTesting
+    internal val hasNoLimitsFlag: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS != 0
         } ?: false
 
     @VisibleForTesting

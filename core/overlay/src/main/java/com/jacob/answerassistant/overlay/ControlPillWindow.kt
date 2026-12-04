@@ -314,12 +314,20 @@ class ControlPillWindow(
             layoutParams.y = rect.y
         }
         lastScreen = screen
+        // A rotation during a drag re-anchors the pill inside the new display, so the drag-only
+        // flag must not survive it.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
     }
 
     private fun moveBy(dx: Float, dy: Float) {
         val layoutParams = params ?: return
         val view = root ?: return
+        // Grabbing the pill while its rebound is still running must win: otherwise the animation
+        // keeps writing positions under the finger and its end listener drops the flag mid-drag.
+        // Cancel before the position changes, so the listener's final layout still sees the old
+        // on-screen position rather than a new off-screen one without the flag.
+        snapAnimator?.cancel()
         val screen = screenSize(context)
         val width = view.width.takeIf { it > 0 } ?: context.dp(PILL_WIDTH_DP)
         val height = view.height.takeIf { it > 0 } ?: context.dp(PILL_HEIGHT_DP)
@@ -338,6 +346,9 @@ class ControlPillWindow(
             viewH = height,
             sliver = sliver,
         )
+        // The prototype's drag bounds leave part of the pill outside the display; the flag is what
+        // lets the WindowManager place the frame there instead of fitting it back on screen.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = true)
         if (attached) {
             runCatching { windowManager.updateViewLayout(view, layoutParams) }
         }
@@ -407,6 +418,8 @@ class ControlPillWindow(
         dockedTop = rect.y
         layoutParams.x = rect.x
         layoutParams.y = rect.y
+        // Back inside the display; the drag-only flag must not outlive the drag.
+        layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
         runCatching { windowManager.updateViewLayout(view, layoutParams) }
         snapAnimator?.cancel()
         snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -484,6 +497,21 @@ class ControlPillWindow(
                     runCatching { windowManager.updateViewLayout(view, layoutParams) }
                 }
             }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        snapAnimator = null
+                        // Settled back inside the screen: drop the drag-only flag (see moveBy).
+                        layoutParams.flags = OverlayWindowFlags.withNoLimits(
+                            layoutParams.flags,
+                            enabled = false,
+                        )
+                        if (attached) {
+                            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                        }
+                    }
+                },
+            )
             start()
         }
     }
@@ -542,6 +570,13 @@ class ControlPillWindow(
     internal val isTouchable: Boolean
         get() = params?.let {
             it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        } ?: false
+
+    /** True while the window may be laid out outside the display, i.e. during a drag. */
+    @VisibleForTesting
+    internal val hasNoLimitsFlag: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS != 0
         } ?: false
 
     /** Simulates the drag deltas the interceptor would apply, for device verification. */

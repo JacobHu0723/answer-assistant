@@ -57,6 +57,15 @@ class OverlayDragInterceptorTest {
         }
     }
 
+    private fun pointerDown(target: OverlayDragInterceptor, x: Float, y: Float, at: Long) {
+        val event = MotionEvent.obtain(0L, at, MotionEvent.ACTION_POINTER_DOWN, x, y, 0)
+        try {
+            target.onTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
     @Test
     fun a_release_reports_the_smoothed_horizontal_velocity() {
         val target = interceptor()
@@ -92,5 +101,19 @@ class OverlayDragInterceptorTest {
 
         assertThat(drags).isEqualTo(0)
         assertThat(endVelocity).isNaN()
+    }
+
+    @Test
+    fun a_second_finger_during_a_drag_ends_it_instead_of_freezing_the_window() {
+        val target = interceptor()
+        down(target, 100f, 100f)
+        move(target, 140f, 100f, at = 16L)
+        move(target, 180f, 100f, at = 32L)
+        pointerDown(target, 400f, 500f, at = 48L)
+
+        // The window may be hanging off an edge mid-drag; without a drag end the host never
+        // settles it, so it stays outside the screen with the drag-only flag still set.
+        assertThat(endVelocity).isNotNaN()
+        assertThat(endX).isEqualTo(180f)
     }
 }

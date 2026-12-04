@@ -17,3 +17,4 @@ captures/
 build-tmp/
 .playwright-mcp/
 design/screenshots/
+.tmp-screens/

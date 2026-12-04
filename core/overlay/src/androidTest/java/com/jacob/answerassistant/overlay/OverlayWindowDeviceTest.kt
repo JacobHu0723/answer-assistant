@@ -184,6 +184,109 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun pill_dragged_past_the_left_edge_really_hangs_off_screen() {
+        val window = ControlPillWindow(context, onCapture = {}, onExit = {})
+        pill = window
+        onMain { window.show() }
+        awaitLaidOut(window)
+        settle()
+
+        onMain { window.dragBy(-10_000f, 0f) }
+        settle()
+
+        // The prototype lets 64dp of the window stay visible past the edge. Without
+        // FLAG_LAYOUT_NO_LIMITS the WindowManager fits the frame back to x = 0 instead.
+        assertEquals(-window.windowWidth + context.dp(Tokens.FloatingVisibleSliver.value), window.windowX)
+        assertTrue(
+            "a dragged pill must really be laid out off screen; contentX=${window.contentX}",
+            window.contentX < 0,
+        )
+        assertTrue(window.hasNoLimitsFlag)
+
+        // Releasing inside the screen rebounds to the 14dp gap and drops the drag-only flag.
+        onMain { window.endDrag(velocityX = 0f) }
+        settle()
+        assertEquals(context.dp(Tokens.FloatingEdgeGap.value), window.windowX)
+        assertTrue("a settled pill must be back on screen", window.contentX >= 0)
+        assertFalse(window.hasNoLimitsFlag)
+    }
+
+    @Test
+    fun panel_dragged_past_the_left_edge_really_hangs_off_screen() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState()) }
+        awaitLaidOut(window)
+        settle()
+
+        onMain { window.dragBy(-10_000f, 0f) }
+        settle()
+
+        assertEquals(
+            -window.windowWidth + context.dp(Tokens.FloatingVisibleSliver.value),
+            window.windowX,
+        )
+        assertTrue(
+            "a dragged panel must really be laid out off screen; contentX=${window.contentX}",
+            window.contentX < 0,
+        )
+        assertTrue(window.hasNoLimitsFlag)
+
+        // Pull the centre back inside the screen so the release rebounds instead of docking
+        // (a release past either edge always docks), and the flag must be dropped either way.
+        onMain { window.dragBy(window.windowWidth / 2f, 0f) }
+        onMain { window.endDragAtForTest(velocityX = 0f) }
+        settle()
+        assertFalse("a rebound release must not dock", window.isDocked)
+        assertTrue("a settled panel must be back on screen", window.contentX >= 0)
+        assertFalse(window.hasNoLimitsFlag)
+    }
+
+    @Test
+    fun panel_grabbed_during_its_rebound_keeps_following_the_finger() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState()) }
+        awaitLaidOut(window)
+        settle()
+
+        // Hang off the left edge, pull the centre back inside so the release rebounds, and grab
+        // again while the 220ms snap-back is still running.
+        onMain { window.dragBy(-10_000f, 0f) }
+        onMain { window.dragBy(window.windowWidth / 2f, 0f) }
+        onMain { window.endDragAtForTest(velocityX = 0f) }
+        onMain { window.dragBy(-10_000f, 0f) }
+        settle()
+
+        assertTrue(
+            "a drag that starts during the rebound must win over the animation; contentX=${window.contentX}",
+            window.contentX < 0,
+        )
+        assertTrue("the drag must keep the drag-only flag", window.hasNoLimitsFlag)
+    }
+
+    @Test
+    fun pill_grabbed_during_its_rebound_keeps_following_the_finger() {
+        val window = ControlPillWindow(context, onCapture = {}, onExit = {})
+        pill = window
+        onMain { window.show() }
+        awaitLaidOut(window)
+        settle()
+
+        onMain { window.dragBy(-10_000f, 0f) }
+        onMain { window.dragBy(window.windowWidth / 2f, 0f) }
+        onMain { window.endDrag(velocityX = 0f) }
+        onMain { window.dragBy(-10_000f, 0f) }
+        settle()
+
+        assertTrue(
+            "a drag that starts during the rebound must win over the animation; contentX=${window.contentX}",
+            window.contentX < 0,
+        )
+        assertTrue("the drag must keep the drag-only flag", window.hasNoLimitsFlag)
+    }
+
+    @Test
     fun panel_matches_window_params_and_survives_hide_restore() {
         val screen = screenSize(context)
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())

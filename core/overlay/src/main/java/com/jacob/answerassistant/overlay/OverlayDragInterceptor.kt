@@ -91,7 +91,14 @@ internal class OverlayDragInterceptor(
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Multi-touch is not a window drag; stop tracking this gesture.
+                // Multi-touch is not a window drag; stop tracking this gesture. A drag already in
+                // progress still has to settle: the window may be hanging off an edge, and only
+                // onDragEnd returns it to a legal resting place and drops the drag-only flag.
+                if (tracking && dragging) {
+                    // The extra finger is not where the window is: report the last position the
+                    // drag actually reached.
+                    onDragEnd(lastScreenX, lastScreenY, velocityX)
+                }
                 tracking = false
                 dragging = false
             }
