@@ -133,7 +133,9 @@ class AnswerPanelWindow(
      * panel on screen, so a capture must not treat the local INVISIBLE write as proof (R32).
      */
     private var hiddenConfirmed = false
-    private var inputFocusable = false
+
+    /** Why the window is temporarily focusable, if it is: the IME or a text selection. */
+    private val focusState = PanelFocusState()
     private var lastPanelY = 0
     private val locationOnScreen = IntArray(2)
 
@@ -205,11 +207,28 @@ class AnswerPanelWindow(
                 // The prototype hides the drag hint the moment a drag starts, so the user is
                 // never reading it while the panel moves under their finger.
                 dismissDragHint()
-                if (y >= rootHeight() - context.dp(INPUT_TOUCH_ZONE_DP)) {
-                    activateInputFocus()
-                } else {
-                    deactivateInputFocus()
+                when (
+                    panelTouchZone(
+                        y = y,
+                        heightPx = rootHeight(),
+                        headerPx = context.dp(HEADER_DRAG_HEIGHT_DP),
+                        inputZonePx = context.dp(INPUT_TOUCH_ZONE_DP),
+                    )
+                ) {
+                    PanelTouchZone.HEADER -> focusState.onHeaderDown()
+                    PanelTouchZone.BODY -> {
+                        val ui = panelState.value
+                        if (panelHasSelectableAnswer(ui.session, ui.lastAnswer, ui.localError)) {
+                            focusState.onBodyDown()
+                        } else {
+                            // Empty / error bodies have no text to select, so they must not
+                            // steal focus from the app underneath.
+                            focusState.onHeaderDown()
+                        }
+                    }
+                    PanelTouchZone.INPUT -> focusState.onInputDown()
                 }
+                syncWindowFocus()
             },
             onDrag = { dx, dy -> moveBy(dx, dy) },
             onDragEnd = { _, _, velocityX -> settleAfterDrag(velocityX) },
@@ -242,7 +261,8 @@ class AnswerPanelWindow(
                         lastFlashedToken = lastFlashedToken.intValue,
                         onFlashShown = { lastFlashedToken.intValue = it },
                         onInputFocusChanged = { focused ->
-                            if (focused) activateInputFocus() else deactivateInputFocus()
+                            focusState.onInputFocus(focused)
+                            syncWindowFocus()
                         },
                         dark = panelState.value.darkTheme,
                     )
@@ -440,7 +460,7 @@ class AnswerPanelWindow(
         dockedTop = rect.y
         lastPanelY = rect.y
         dismissDragHint()
-        deactivateInputFocus()
+        releaseFocus()
         onPanelVisibleChanged(false)
         layoutParams.x = rect.x
         layoutParams.y = rect.y
@@ -605,7 +625,7 @@ class AnswerPanelWindow(
         dismissalToken += 1
         dismissCallback = null
         cancelAnimations()
-        deactivateInputFocus()
+        focusState.clear()
         hideIme()
         runCatching { dialog?.dismiss() }
         dialog = null
@@ -616,7 +636,6 @@ class AnswerPanelWindow(
         attached = false
         hidden = false
         hiddenConfirmed = false
-        inputFocusable = false
         docked = false
         dragHintShowing = false
     }
@@ -724,39 +743,41 @@ class AnswerPanelWindow(
     }
 
     /**
-     * Makes the window focusable so the IME can attach to the input field, and lets touches
-     * outside the panel reach the app underneath (R34, important 2).
+     * Applies the window flags the focus state asks for. Focus is a single boolean for the
+     * window: the IME and the text selection are two reasons for it, never two windows.
+     * ADJUST_RESIZE is only on while the composer holds the focus, so the panel never stays
+     * shrunk when the selection reason takes over.
      */
-    @Suppress("DEPRECATION")
-    fun activateInputFocus() {
-        if (inputFocusable) return
-        inputFocusable = true
+    private fun syncWindowFocus() {
         val layoutParams = params ?: return
-        if (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) return
-        layoutParams.flags =
+        val ime = focusState.reason == PanelFocusState.Reason.IME
+        val focusable = focusState.isFocusable
+        val flags = if (focusable) {
             (layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-        layoutParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        if (attached) {
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            (layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv() and
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        }
+        val softInput = if (ime) {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
+        }
+        if (flags != layoutParams.flags || softInput != layoutParams.softInputMode) {
+            layoutParams.flags = flags
+            layoutParams.softInputMode = softInput
             applyLayout()
         }
+        if (!ime) hideIme()
     }
 
-    /**
-     * Restores the non-focusable, self-contained window after the input loses focus, the panel is
-     * docked or the panel is closed. Idempotent and never throws.
-     */
-    fun deactivateInputFocus() {
-        if (!inputFocusable) return
-        inputFocusable = false
-        hideIme()
-        val layoutParams = params ?: return
-        layoutParams.flags =
-            (layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
-        if (attached) {
-            applyLayout()
-        }
+    /** Drops every focus reason; used when the panel stops being the user's target. */
+    private fun releaseFocus() {
+        focusState.clear()
+        syncWindowFocus()
     }
 
     /** Pushes the panel's current frame and flags to the dialog window. */
@@ -891,6 +912,17 @@ class AnswerPanelWindow(
         get() = params?.let {
             it.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0
         } ?: false
+
+    /** True when the window asks for ACTION_OUTSIDE for touches beyond its bounds. */
+    @VisibleForTesting
+    internal val watchesOutsideTouches: Boolean
+        get() = params?.let {
+            it.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH != 0
+        } ?: false
+
+    @VisibleForTesting
+    internal val windowSoftInputMode: Int
+        get() = params?.softInputMode ?: 0
 
     @VisibleForTesting
     internal val isTouchable: Boolean

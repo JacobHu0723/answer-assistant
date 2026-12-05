@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -467,17 +468,50 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
-    fun blurring_input_restores_not_focusable_flags() {
+    fun pressing_the_answer_body_makes_the_panel_focusable() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
-        onMain {
-            window.show(
-                PanelUiState(
-                    session = SessionState.Idle,
-                    lastAnswer = "答案",
-                ),
-            )
-        }
+        onMain { window.show(PanelUiState(lastAnswer = "答案正文")) }
+        awaitLaidOut(window)
+        settle()
+        assertFalse(window.isFocusableWindow)
+
+        val bodyX = window.contentX + window.windowWidth / 2f
+        val bodyY = window.contentY + window.windowHeight * 0.45f
+        tap(bodyX, bodyY)
+        settle(250)
+
+        assertTrue("pressing the answer body must focus the window", window.isFocusableWindow)
+        assertTrue(window.passesOutsideTouches)
+        assertTrue("a focused panel must watch outside touches", window.watchesOutsideTouches)
+        assertEquals(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED,
+            window.windowSoftInputMode,
+        )
+    }
+
+    @Test
+    fun pressing_the_error_body_does_not_make_the_panel_focusable() {
+        // Only an answer that can be selected earns the temporary window focus; the error card's
+        // buttons must not take it away from the app underneath.
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState(localError = "截图失败")) }
+        awaitLaidOut(window)
+        settle()
+
+        tap(window.contentX + window.windowWidth / 2f, window.contentY + window.windowHeight * 0.45f)
+        settle(250)
+
+        assertFalse(window.isFocusableWindow)
+        assertFalse(window.passesOutsideTouches)
+    }
+
+    @Test
+    fun tapping_the_body_after_the_input_switches_to_selection_focus() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState(lastAnswer = "答案")) }
         awaitLaidOut(window)
         settle()
 
@@ -486,17 +520,20 @@ class OverlayWindowDeviceTest {
         tap(inputX, inputY)
         settle(1200)
         assertTrue(window.isFocusableWindow)
+        assertEquals(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            window.windowSoftInputMode,
+        )
+
+        // The body press now keeps the window focusable, but for selection instead of the IME.
+        tap(inputX, window.contentY + window.windowHeight * 0.45f)
+        settle(250)
+        assertTrue(window.isFocusableWindow)
         assertTrue(window.passesOutsideTouches)
-
-        // Tapping the answer body leaves the input, so the panel must become non-focusable and
-        // stop swallowing touches outside its bounds again.
-        val bodyX = window.contentX + window.windowWidth / 2f
-        val bodyY = (window.contentY + window.windowHeight / 2f).toFloat()
-        tap(bodyX, bodyY)
-        settle(800)
-
-        assertFalse("input blur must restore FLAG_NOT_FOCUSABLE", window.isFocusableWindow)
-        assertFalse("input blur must clear FLAG_NOT_TOUCH_MODAL", window.passesOutsideTouches)
+        assertEquals(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED,
+            window.windowSoftInputMode,
+        )
     }
 
     @Test
