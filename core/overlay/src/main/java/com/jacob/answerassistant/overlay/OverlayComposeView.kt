@@ -54,7 +54,12 @@ internal class OverlayComposeView(context: Context) : FrameLayout(context) {
             }
             return true
         }
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        // The header is the drag area. A press there usually lands on no clickable child, and an
+        // unhandled DOWN makes the input dispatcher hand the rest of the gesture to the window
+        // below, so the drag would never see a MOVE. Claiming the DOWN keeps the stream here.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && interceptor.isTracking) return true
+        return handled
     }
 
     /** Ends the child's gesture (button press, text selection) before the window drag starts. */

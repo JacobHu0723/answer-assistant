@@ -42,6 +42,14 @@ internal class OverlayDragInterceptor(
     val isDragging: Boolean
         get() = dragging
 
+    /**
+     * True while the press that started this stream may drag the window. The host claims such a
+     * DOWN: the header often has no clickable child under the finger, and an unhandled DOWN makes
+     * the input dispatcher hand the rest of the gesture to the window below.
+     */
+    val isTracking: Boolean
+        get() = tracking
+
     fun onTouchEvent(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

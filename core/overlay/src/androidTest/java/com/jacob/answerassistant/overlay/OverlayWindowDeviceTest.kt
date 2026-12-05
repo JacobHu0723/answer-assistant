@@ -4,8 +4,11 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.view.inputmethod.InputMethodManager
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jacob.answerassistant.designsystem.theme.Tokens
@@ -15,9 +18,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.json.JSONArray
+import org.json.JSONTokener
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Device verification for the real WindowManager windows (R34). These tests need
@@ -350,6 +357,26 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun a_long_press_in_the_answer_body_creates_a_native_text_selection() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain {
+            window.show(PanelUiState(lastAnswer = "## 第 1 题\n\n答案：长按这段文字应当选中它。"))
+        }
+        awaitLaidOut(window)
+        settle()
+
+        val webView = awaitAnswerWebView(window)
+        awaitJsContains(webView, "长按这段文字")
+        val (x, y) = textPointOnScreen(webView)
+        longPress(x, y)
+        settle(1200)
+
+        val selection = evalJs(webView, SELECTION_TEXT_SCRIPT)
+        assertTrue("long press must leave text selected, was '$selection'", selection.isNotBlank())
+    }
+
+    @Test
     fun tapping_capture_button_fires_capture() {
         var captures = 0
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks(onCapture = { captures++ }))
@@ -501,6 +528,76 @@ class OverlayWindowDeviceTest {
         assertFalse(window.passesOutsideTouches)
     }
 
+    private fun awaitAnswerWebView(window: AnswerPanelWindow): WebView {
+        var webView: WebView? = null
+        awaitTrue {
+            webView = window.rootView?.let(::findWebView)
+            webView != null
+        }
+        return webView ?: error("no WebView in the panel")
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findWebView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** CSS px → device px through devicePixelRatio, plus the WebView's screen origin. */
+    private fun textPointOnScreen(webView: WebView): Pair<Float, Float> {
+        val array = JSONArray(evalJs(webView, TEXT_POINT_SCRIPT))
+        val location = IntArray(2)
+        instrumentation.runOnMainSync { webView.getLocationOnScreen(location) }
+        val dpr = array.getDouble(2).toFloat()
+        return (location[0] + array.getDouble(0).toFloat() * dpr) to
+            (location[1] + array.getDouble(1).toFloat() * dpr)
+    }
+
+    private fun longPress(x: Float, y: Float) {
+        val downTime = SystemClock.uptimeMillis()
+        inject(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0))
+        SystemClock.sleep(LONG_PRESS_HOLD_MS)
+        inject(
+            MotionEvent.obtain(
+                downTime, downTime + LONG_PRESS_HOLD_MS, MotionEvent.ACTION_UP, x, y, 0,
+            ),
+        )
+    }
+
+    /** Polls the page from the test thread; never call this from inside [awaitTrue]. */
+    private fun awaitJsContains(webView: WebView, expected: String, timeoutMs: Long = 10_000) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (evalJs(webView, CONTENT_TEXT_SCRIPT).contains(expected)) return
+            Thread.sleep(50)
+        }
+        throw AssertionError("page never contained '$expected'")
+    }
+
+    private fun evalJs(webView: WebView, script: String): String {
+        val latch = CountDownLatch(1)
+        var result: String? = null
+        instrumentation.runOnMainSync {
+            webView.evaluateJavascript(script) { value ->
+                result = value
+                latch.countDown()
+            }
+        }
+        assertTrue("evaluateJavascript timed out for: $script", latch.await(5, TimeUnit.SECONDS))
+        val value = result ?: return ""
+        if (value == "null") return ""
+        return runCatching {
+            when (val decoded = JSONTokener(value).nextValue()) {
+                is String -> decoded
+                else -> decoded.toString()
+            }
+        }.getOrDefault(value)
+    }
+
     private fun onMain(block: () -> Unit) {
         instrumentation.runOnMainSync(block)
     }
@@ -561,5 +658,12 @@ class OverlayWindowDeviceTest {
     private companion object {
         const val TAG = "OverlayWindowDeviceTest"
         const val LAYOUT_TIMEOUT_MS = 5_000L
+        const val LONG_PRESS_HOLD_MS = 1_000L
+        const val CONTENT_TEXT_SCRIPT = "document.getElementById('content').innerText"
+        const val SELECTION_TEXT_SCRIPT = "String(window.getSelection())"
+        const val TEXT_POINT_SCRIPT =
+            "(function(){var n=document.querySelector('#content p')||document.getElementById('content');" +
+                "var r=n.getBoundingClientRect();return JSON.stringify([" +
+                "r.left+Math.min(r.width/4,40),r.top+r.height/2,window.devicePixelRatio]);})()"
     }
 }

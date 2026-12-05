@@ -3,8 +3,10 @@ package com.jacob.answerassistant.overlay
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.app.Dialog
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewPropertyAnimator
@@ -84,9 +86,13 @@ class AnswerPanelWindow(
         val onOpenSettings: () -> Unit = {},
     )
 
-    private val windowManager = context.getSystemService(WindowManager::class.java)
-
     private val panelState = mutableStateOf(PanelUiState())
+
+    /**
+     * Hosts the panel. A Dialog gives the WebView the DecorView Chromium needs to run its floating
+     * ActionMode inside an overlay window; a bare `addView` window has none and selection collapses.
+     */
+    private var dialog: Dialog? = null
 
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -180,27 +186,15 @@ class AnswerPanelWindow(
         }
         panelState.value = initial.copy(flashToken = flashTokens.token)
         val screen = screenSize(context)
-        val width = panelWidth
-        val height = panelHeight
+        val panelW = panelWidth
+        val panelH = panelHeight
         // The prototype pins `.panel` to `top: 120px`, so the panel hangs from a fixed top inset
         // rather than a bottom gap.
         lastPanelY = OverlayGeometry.clampY(
             y = context.dp(Tokens.PanelTopMargin.value),
             screenH = screen.y,
-            height = height,
+            height = panelH,
         )
-
-        val layoutParams = WindowManager.LayoutParams(
-            width,
-            height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
-            y = lastPanelY
-        }
 
         val owner = OverlayLifecycleOwner()
         val dragInterceptor = OverlayDragInterceptor(
@@ -257,13 +251,47 @@ class AnswerPanelWindow(
         }
         windowView.dragInterceptor = dragInterceptor
 
-        val added = runCatching { windowManager.addView(windowView, layoutParams) }.isSuccess
+        val dialog = Dialog(context, R.style.Theme_AnswerAssistant_PanelDialog).apply {
+            setCancelable(false)
+            setCanceledOnTouchOutside(false)
+            setContentView(windowView)
+        }
+        val dialogWindow = dialog.window
+        if (dialogWindow == null) {
+            owner.destroy()
+            return
+        }
+        dialogWindow.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialogWindow.setGravity(Gravity.TOP or Gravity.START)
+        dialogWindow.setFormat(PixelFormat.TRANSLUCENT)
+        dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // No decor insets: the panel content must start exactly at the window frame origin.
+            dialogWindow.setDecorFitsSystemWindows(false)
+        }
+        dialogWindow.attributes = dialogWindow.attributes.apply {
+            width = panelW
+            height = panelH
+            x = context.dp(PANEL_HORIZONTAL_MARGIN_DP / 2f)
+            y = lastPanelY
+            // x/y stay screen-relative exactly like the previous addView window; only a drag may
+            // leave the display, through FLAG_LAYOUT_NO_LIMITS (OverlayWindowFlags).
+            flags = flags or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
+        }
+
+        val added = runCatching { dialog.show() }.isSuccess
         if (!added) {
             owner.destroy()
             return
         }
         root = windowView
-        params = layoutParams
+        // Window.attributes is the live object the window actually holds; the object assigned
+        // above is only copied into it. Every later write goes through applyLayout().
+        params = dialogWindow.attributes
+        this.dialog = dialog
         lifecycleOwner = owner
         attached = true
         hidden = false
@@ -342,7 +370,7 @@ class AnswerPanelWindow(
         view.visibility = View.VISIBLE
         layoutParams.flags =
             layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        applyLayout()
         val start = if (dockedSide == DockSide.Left) -DOCK_SLIDE_FRACTION else DOCK_SLIDE_FRACTION
         view.translationX = view.width * start
         view.alpha = 0f
@@ -419,7 +447,7 @@ class AnswerPanelWindow(
         // The window is back inside the display, so the drag-only flag has done its job. Clearing
         // it keeps the system's insets (and the IME's ADJUST_RESIZE) working on the docked panel.
         layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
-        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        applyLayout()
         cancelEntryAnimation()
         dockAnimator?.cancel()
         dockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -440,7 +468,7 @@ class AnswerPanelWindow(
                         layoutParams.flags =
                             layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         if (attached) {
-                            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                            applyLayout()
                         }
                         if (docked) onDocked(dockedSide, arrowTop)
                     }
@@ -453,7 +481,6 @@ class AnswerPanelWindow(
     /** Animates the panel to ([x], [y]) with the prototype's `.snapping` 220ms ease-out. */
     private fun animateTo(x: Int, y: Int) {
         val layoutParams = params ?: return
-        val view = root ?: return
         val startX = layoutParams.x
         val startY = layoutParams.y
         dockAnimator?.cancel()
@@ -464,7 +491,7 @@ class AnswerPanelWindow(
                 layoutParams.x = (startX + (x - startX) * fraction).roundToInt()
                 layoutParams.y = (startY + (y - startY) * fraction).roundToInt()
                 if (attached) {
-                    runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                    applyLayout()
                 }
             }
             addListener(
@@ -477,7 +504,7 @@ class AnswerPanelWindow(
                             enabled = false,
                         )
                         if (attached) {
-                            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                            applyLayout()
                         }
                     }
                 },
@@ -494,7 +521,7 @@ class AnswerPanelWindow(
     fun reanchor() {
         if (!attached || dismissing) return
         val layoutParams = params ?: return
-        val view = root ?: return
+        if (root == null) return
         val screen = screenSize(context)
         if (screen.x <= 0 || screen.y <= 0) return
 
@@ -526,7 +553,7 @@ class AnswerPanelWindow(
         // Re-anchoring always lands inside the new display, so a drag in progress at the moment of
         // the configuration change must not leave the flag behind.
         layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = false)
-        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+        applyLayout()
     }
 
     /**
@@ -580,10 +607,8 @@ class AnswerPanelWindow(
         cancelAnimations()
         deactivateInputFocus()
         hideIme()
-        val view = root
-        if (view != null) {
-            runCatching { windowManager.removeView(view) }
-        }
+        runCatching { dialog?.dismiss() }
+        dialog = null
         lifecycleOwner?.destroy()
         root = null
         lifecycleOwner = null
@@ -677,7 +702,7 @@ class AnswerPanelWindow(
                 layoutParams.flags =
                     layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             }
-            return runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
+            return applyLayout()
         }
 
         this.hidden = true
@@ -693,7 +718,7 @@ class AnswerPanelWindow(
             return false
         }
         layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        val confirmed = runCatching { windowManager.updateViewLayout(view, layoutParams) }.isSuccess
+        val confirmed = applyLayout()
         hiddenConfirmed = confirmed
         return confirmed
     }
@@ -713,7 +738,7 @@ class AnswerPanelWindow(
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         layoutParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (attached) {
-            root?.let { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
+            applyLayout()
         }
     }
 
@@ -730,14 +755,22 @@ class AnswerPanelWindow(
             (layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL.inv()
         if (attached) {
-            root?.let { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
+            applyLayout()
         }
+    }
+
+    /** Pushes the panel's current frame and flags to the dialog window. */
+    private fun applyLayout(): Boolean {
+        val window = dialog?.window ?: return false
+        val layoutParams = params ?: return false
+        return runCatching { window.setAttributes(layoutParams) }.isSuccess
     }
 
     private fun hideIme() {
         val view = root ?: return
+        val token = view.windowToken ?: return
         val imm = context.getSystemService(InputMethodManager::class.java)
-        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+        imm?.hideSoftInputFromWindow(token, 0)
     }
 
     private fun rootHeight(): Int {
@@ -748,7 +781,7 @@ class AnswerPanelWindow(
     private fun moveBy(dx: Float, dy: Float) {
         if (docked) return
         val layoutParams = params ?: return
-        val view = root ?: return
+        if (root == null) return
         // Grabbing the panel while its rebound is still running must win: otherwise the animation
         // keeps writing positions under the finger and its end listener drops the flag mid-drag.
         // Cancel before the position changes, so the listener's final layout still sees the old
@@ -775,9 +808,13 @@ class AnswerPanelWindow(
         // window would stop at the edge instead of following the finger off screen.
         layoutParams.flags = OverlayWindowFlags.withNoLimits(layoutParams.flags, enabled = true)
         if (attached) {
-            runCatching { windowManager.updateViewLayout(view, layoutParams) }
+            applyLayout()
         }
     }
+
+    @VisibleForTesting
+    internal val rootView: View?
+        get() = root
 
     @VisibleForTesting
     internal val isDocked: Boolean
