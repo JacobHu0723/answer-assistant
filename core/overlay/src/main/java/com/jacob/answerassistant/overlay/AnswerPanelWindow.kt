@@ -3,7 +3,6 @@ package com.jacob.answerassistant.overlay
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.app.Dialog
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
@@ -92,7 +91,10 @@ class AnswerPanelWindow(
      * Hosts the panel. A Dialog gives the WebView the DecorView Chromium needs to run its floating
      * ActionMode inside an overlay window; a bare `addView` window has none and selection collapses.
      */
-    private var dialog: Dialog? = null
+    private var dialog: PanelDialog? = null
+
+    /** Bumped when a press outside the composer must blur it. */
+    private val clearInputFocus = mutableIntStateOf(0)
 
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -215,10 +217,14 @@ class AnswerPanelWindow(
                         inputZonePx = context.dp(INPUT_TOUCH_ZONE_DP),
                     )
                 ) {
-                    PanelTouchZone.HEADER -> focusState.onHeaderDown()
+                    PanelTouchZone.HEADER -> {
+                        clearInputFocus.intValue += 1
+                        focusState.onHeaderDown()
+                    }
                     PanelTouchZone.BODY -> {
                         val ui = panelState.value
                         if (panelHasSelectableAnswer(ui.session, ui.lastAnswer, ui.localError)) {
+                            clearInputFocus.intValue += 1
                             focusState.onBodyDown()
                         } else {
                             // Empty / error bodies have no text to select, so they must not
@@ -264,6 +270,7 @@ class AnswerPanelWindow(
                             focusState.onInputFocus(focused)
                             syncWindowFocus()
                         },
+                        clearInputFocusToken = clearInputFocus.intValue,
                         dark = panelState.value.darkTheme,
                     )
                 }
@@ -271,10 +278,12 @@ class AnswerPanelWindow(
         }
         windowView.dragInterceptor = dragInterceptor
 
-        val dialog = Dialog(context, R.style.Theme_AnswerAssistant_PanelDialog).apply {
+        val dialog = PanelDialog(context).apply {
             setCancelable(false)
             setCanceledOnTouchOutside(false)
             setContentView(windowView)
+            onOutsideTouch = { releaseFocus() }
+            onBack = { releaseFocus() }
         }
         val dialogWindow = dialog.window
         if (dialogWindow == null) {
@@ -544,6 +553,8 @@ class AnswerPanelWindow(
         if (root == null) return
         val screen = screenSize(context)
         if (screen.x <= 0 || screen.y <= 0) return
+        // A configuration change ends the gesture the focus was taken for.
+        releaseFocus()
 
         val rect = if (docked) {
             OverlayGeometry.dockedRect(
@@ -730,6 +741,9 @@ class AnswerPanelWindow(
             hiddenConfirmed = true
             return true
         }
+        // The panel leaves the screen for the screenshot; a focused window would keep the app
+        // underneath from getting its touches back.
+        releaseFocus()
         view.visibility = View.INVISIBLE
         val layoutParams = params
         if (layoutParams == null) {
@@ -836,6 +850,17 @@ class AnswerPanelWindow(
     @VisibleForTesting
     internal val rootView: View?
         get() = root
+
+    /** The dialog's decor, the view the system delivers ACTION_OUTSIDE to. */
+    @VisibleForTesting
+    internal val dialogDecorForTest: View?
+        get() = dialog?.window?.decorView
+
+    @Suppress("DEPRECATION")
+    @VisibleForTesting
+    internal fun pressBackForTest() {
+        dialog?.onBackPressed()
+    }
 
     @VisibleForTesting
     internal val isDocked: Boolean

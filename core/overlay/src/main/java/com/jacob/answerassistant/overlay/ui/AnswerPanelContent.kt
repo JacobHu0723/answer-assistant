@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -110,6 +111,8 @@ fun AnswerPanelContent(
     quickMode: Boolean = true,
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
+    /** Bumped when a press outside the composer must blur it. */
+    clearInputFocusToken: Int = 0,
     dark: Boolean = isSystemInDarkTheme(),
     /**
      * Bumped after a successful capture (Spec §8.1). Each change runs a 180ms accent border
@@ -260,6 +263,7 @@ fun AnswerPanelContent(
                     onSend = onSend,
                     onStop = onStop,
                     onFocusChanged = onInputFocusChanged,
+                    clearFocusToken = clearInputFocusToken,
                 )
             }
         }
@@ -463,9 +467,14 @@ private fun InputBar(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
+    clearFocusToken: Int,
 ) {
     val colors = LocalAppColors.current
     var text by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(clearFocusToken) {
+        if (clearFocusToken > 0) focusManager.clearFocus()
+    }
 
     fun submit() {
         val trimmed = text.trim()

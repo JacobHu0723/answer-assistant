@@ -537,6 +537,73 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun tapping_the_header_after_the_body_releases_window_focus() {
+        val window = panelWithFocusedAnswer()
+        tapHeader(window)
+        assertFalse(window.isFocusableWindow)
+        assertFalse(window.passesOutsideTouches)
+        assertFalse(window.watchesOutsideTouches)
+    }
+
+    @Test
+    fun an_outside_touch_releases_selection_focus() {
+        val window = panelWithFocusedAnswer()
+        dispatchOutsideTouch(window)
+        assertFalse(window.isFocusableWindow)
+    }
+
+    @Test
+    fun back_press_releases_selection_focus() {
+        val window = panelWithFocusedAnswer()
+        onMain { window.pressBackForTest() }
+        settle(250)
+        assertFalse("back must only release focus", window.isFocusableWindow)
+        assertTrue("back must not close the panel", window.isAttached)
+    }
+
+    @Test
+    fun hiding_for_capture_releases_selection_focus() {
+        val window = panelWithFocusedAnswer()
+        onMain { window.setHidden(true) }
+        assertTrue(window.isHiddenForCapture)
+        assertFalse(window.isFocusableWindow)
+    }
+
+    @Test
+    fun reanchor_releases_selection_focus() {
+        val window = panelWithFocusedAnswer()
+        onMain { window.reanchor() }
+        settle(250)
+        assertFalse(window.isFocusableWindow)
+    }
+
+    @Test
+    fun tapping_capture_after_a_selection_still_fires_capture() {
+        var captures = 0
+        val window = AnswerPanelWindow(
+            context,
+            AnswerPanelWindow.Callbacks(onCapture = { captures++ }),
+        )
+        panel = window
+        onMain {
+            window.show(PanelUiState(lastAnswer = "## 第 1 题\n\n答案：长按这段文字应当选中它。"))
+        }
+        awaitLaidOut(window)
+        settle()
+        focusByLongPress(window)
+
+        // Capture icon center: 71dp from the window's right edge, 40dp from its top.
+        tap(
+            (window.contentX + window.windowWidth - context.dp(71f)).toFloat(),
+            (window.contentY + context.dp(40f)).toFloat(),
+        )
+        settle()
+
+        assertEquals("releasing focus must not eat the header click", 1, captures)
+        assertFalse(window.isFocusableWindow)
+    }
+
+    @Test
     fun docking_while_input_focused_restores_not_focusable_flags() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
@@ -563,6 +630,46 @@ class OverlayWindowDeviceTest {
         assertTrue(window.isDocked)
         assertFalse(window.isFocusableWindow)
         assertFalse(window.passesOutsideTouches)
+    }
+
+    private fun focusByLongPress(window: AnswerPanelWindow) {
+        val webView = awaitAnswerWebView(window)
+        awaitJsContains(webView, "长按这段文字")
+        val (x, y) = textPointOnScreen(webView)
+        longPress(x, y)
+        settle(1200)
+        assertTrue(window.isFocusableWindow)
+    }
+
+    private fun tapHeader(window: AnswerPanelWindow) {
+        tap(window.contentX + window.windowWidth / 2f, (window.contentY + context.dp(20f)).toFloat())
+        settle(400)
+    }
+
+    private fun dispatchOutsideTouch(window: AnswerPanelWindow) {
+        val decor = window.dialogDecorForTest ?: error("panel has no dialog decor")
+        onMain {
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_OUTSIDE, 0f, -10f, 0)
+            try {
+                decor.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        settle(400)
+    }
+
+    private fun panelWithFocusedAnswer(): AnswerPanelWindow {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain {
+            window.show(PanelUiState(lastAnswer = "## 第 1 题\n\n答案：长按这段文字应当选中它。"))
+        }
+        awaitLaidOut(window)
+        settle()
+        focusByLongPress(window)
+        return window
     }
 
     private fun awaitAnswerWebView(window: AnswerPanelWindow): WebView {
