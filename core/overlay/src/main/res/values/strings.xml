@@ -4,6 +4,9 @@
     <string name="panel_drag_hint">按住顶部拖动，拖到边缘即可隐藏</string>
     <string name="panel_mode_quick">快速模式</string>
     <string name="panel_mode_thinking">思考模式</string>
+    <!-- The chip's accessibility label names the action, not the state (prototype aria-label). -->
+    <string name="panel_mode_switch_to_quick">切换快速模式</string>
+    <string name="panel_mode_switch_to_thinking">切换思考模式</string>
     <string name="panel_input_streaming">作答中，可先停止再追问</string>
     <string name="panel_input_hint">追问…</string>
     <string name="panel_stop">停止</string>

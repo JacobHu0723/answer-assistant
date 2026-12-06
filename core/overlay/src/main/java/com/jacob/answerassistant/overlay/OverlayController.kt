@@ -106,6 +106,12 @@ class OverlayController @Inject constructor(
     private var quickMode: Boolean = true
 
     /**
+     * The last quick-mode write-back, chained by [toggleQuickMode] so writes land in tap order.
+     * Only touched from the main thread, which is where every chip tap arrives.
+     */
+    private var quickModeWriteJob: Job? = null
+
+    /**
      * The 按住顶部拖动 hint is an onboarding affordance: once per installation, on the first
      * panel that really opens. The latch is persisted, so stopping a capture session (which
      * resets every in-memory field in [removeAll]) cannot bring the bubble back.
@@ -521,12 +527,20 @@ class OverlayController @Inject constructor(
      * The prototype's `toggleQuickMode()`: the panel chip and the settings switch are one control.
      * The local flag flips first so the chip answers the tap immediately; the settings stream then
      * echoes the same value back. Only the next request reads it, so a running stream is untouched.
+     *
+     * Writes are chained so they land in tap order: the app scope is `Dispatchers.Default`, and
+     * two independent launches could persist the first tap's value after the second's, leaving the
+     * saved mode the opposite of the chip (a delayed first write was observed to do exactly that).
      */
     private fun toggleQuickMode() {
         val next = !quickMode
         quickMode = next
         renderPanel()
-        scope.launch { settingsWriter.setQuickMode(next) }
+        val previous = quickModeWriteJob
+        quickModeWriteJob = scope.launch {
+            previous?.join()
+            settingsWriter.setQuickMode(next)
+        }
     }
 
     private fun panelUiState() = PanelUiState(

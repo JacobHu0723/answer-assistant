@@ -12,16 +12,22 @@ import com.jacob.answerassistant.data.settings.SettingsWriter
 import com.jacob.answerassistant.session.SessionManager
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The overlay controller follows the app settings for as long as it exists, not only while the
@@ -48,10 +54,43 @@ class OverlaySettingsObserverTest {
         }
     }
 
+    /**
+     * Commits the slow value last, whatever thread it runs on: writing [delayedValue] takes 200ms,
+     * the other value returns at once. The two taps always write the delayed value first, so an
+     * unserialized controller lets the FIRST tap's write land after the second's, and the value
+     * that survives is the wrong one.
+     */
+    private class DelayedWriter(private val delayedValue: Boolean) : SettingsWriter {
+        private val lock = Any()
+        private val committed = mutableListOf<Boolean>()
+        private val done = CountDownLatch(2)
+
+        override suspend fun setQuickMode(enabled: Boolean) {
+            if (enabled == delayedValue) delay(200)
+            synchronized(lock) { committed += enabled }
+            done.countDown()
+        }
+
+        fun awaitBoth(timeoutMs: Long): Boolean = done.await(timeoutMs, TimeUnit.MILLISECONDS)
+
+        val writes: List<Boolean>
+            get() = synchronized(lock) { committed.toList() }
+    }
+
+    private fun awaitQuickMode(controller: OverlayController, expected: Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (controller.quickModeForTest != expected) {
+            check(System.currentTimeMillis() < deadline) {
+                "quickMode never became $expected"
+            }
+            Thread.sleep(5)
+        }
+    }
+
     private fun newController(
         settings: FakeSettingsSource,
-        scope: TestScope,
-        writer: RecordingWriter = RecordingWriter(),
+        scope: CoroutineScope,
+        writer: SettingsWriter = RecordingWriter(),
         sessionManager: SessionManager = mockk(relaxed = true),
     ): OverlayController = OverlayController(
         context = ApplicationProvider.getApplicationContext<Context>(),
@@ -149,5 +188,23 @@ class OverlaySettingsObserverTest {
 
         verify(exactly = 0) { sessionManager.stop() }
         verify(exactly = 0) { sessionManager.sendFollowUp(any(), any()) }
+    }
+
+    @Test
+    fun the_last_tap_wins_even_when_the_first_write_finishes_last() {
+        // The app scope is Dispatchers.Default, so two launches may run in any order. Two quick
+        // taps write true then false; the first write is the slow one. Unserialized, it lands
+        // last and the persisted mode ends up 快速 when the panel shows 思考.
+        val settings = FakeSettingsSource(AppSettings(defaultProviderId = "deepseek", quickMode = false))
+        val writer = DelayedWriter(delayedValue = true)
+        val controller = newController(settings, CoroutineScope(Dispatchers.Default), writer)
+
+        awaitQuickMode(controller, expected = false)
+
+        controller.toggleQuickModeForTest()
+        controller.toggleQuickModeForTest()
+
+        assertTrue("both writes must reach the writer", writer.awaitBoth(5_000))
+        assertThat(writer.writes).containsExactly(true, false).inOrder()
     }
 }

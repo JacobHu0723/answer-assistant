@@ -103,6 +103,45 @@ class AnswerPanelModeChipTest {
     }
 
     @Test
+    fun the_chip_names_the_mode_it_switches_to() {
+        // The prototype sets aria-label to the action, not the state: a screen reader must hear
+        // "切换思考模式" while the chip shows 快速模式, otherwise the visible text and the
+        // toggleable state read as a contradiction ("快速模式, 关闭").
+        var quick by mutableStateOf(true)
+        compose.setContent {
+            AnswerTheme {
+                AnswerPanelContent(
+                    state = SessionState.Idle,
+                    onSend = {},
+                    onStop = {},
+                    onCapture = {},
+                    onRetry = {},
+                    onClose = {},
+                    quickMode = quick,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("panel_mode").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf("切换思考模式"),
+            ),
+        )
+
+        quick = false
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("panel_mode").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf("切换快速模式"),
+            ),
+        )
+    }
+
+    @Test
     fun the_chip_reports_its_bounds_inside_the_header() {
         var bounds: Rect? = null
         setPanel(quickMode = true, onBounds = { bounds = it })

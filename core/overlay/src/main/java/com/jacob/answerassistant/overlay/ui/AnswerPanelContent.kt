@@ -69,6 +69,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -426,6 +428,15 @@ private fun PanelHeader(
                 animationSpec = tween(durationMillis = PRESS_MS),
                 label = "modeChipPressScale",
             )
+            // The label names the action, not the state, like the prototype's aria-label:
+            // "快速模式" plus ToggleableState.Off would otherwise read as "快速模式, 关闭".
+            val chipLabel = stringResource(
+                if (quickMode) {
+                    R.string.panel_mode_switch_to_thinking
+                } else {
+                    R.string.panel_mode_switch_to_quick
+                },
+            )
             Box(
                 modifier = Modifier
                     .onGloballyPositioned { onModeChipBoundsChanged(it.boundsInWindow()) }
@@ -442,6 +453,7 @@ private fun PanelHeader(
                         role = Role.Button,
                         onValueChange = { onToggleQuickMode() },
                     )
+                    .semantics { contentDescription = chipLabel }
                     .padding(horizontal = 9.dp, vertical = 4.dp)
                     .testTag("panel_mode"),
                 contentAlignment = Alignment.Center,
