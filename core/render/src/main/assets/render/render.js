@@ -99,6 +99,13 @@
             return '\n\n' + TOKEN_PREFIX + (blocks.length - 1) + TOKEN_SUFFIX + '\n\n';
         });
 
+        // Inline formulas stay in the Markdown pass, so Markdown must not see inside them: a `*`
+        // in `$U_i^*$` opens emphasis, which deletes the asterisk and splits the `$` pair across
+        // two text nodes, leaving the raw source on screen. Code spans are still stashed here.
+        if (window.AnswerMath) {
+            stripped = window.AnswerMath.escapeInlineMath(stripped);
+        }
+
         stripped = stripped.replace(/\u0001STASH(\d+)\u0001/g, function (match, index) {
             return stashed[Number(index)];
         });
