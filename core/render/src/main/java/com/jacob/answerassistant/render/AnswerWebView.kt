@@ -230,9 +230,6 @@ fun AnswerWebView(
     }
 }
 
-/** Test tag for the explicit follow control. */
-const val FOLLOW_BUTTON_TAG = "answer_follow"
-
 private const val FADE_IN_MS = 180
 private const val FADE_OUT_MS = 120
 

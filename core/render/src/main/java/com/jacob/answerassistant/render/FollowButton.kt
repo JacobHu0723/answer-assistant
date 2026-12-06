@@ -1,0 +1,113 @@
+package com.jacob.answerassistant.render
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.jacob.answerassistant.designsystem.icon.AnswerIcons
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
+
+/** Test tag for the explicit follow control. */
+const val FOLLOW_BUTTON_TAG = "answer_follow"
+
+/**
+ * The prototype's `.follow-pill`: a 40dp opaque circle with a down chevron, centred at the bottom
+ * of the answer and floating over the text. It is shown only while the reader has scrolled away
+ * from the newest line.
+ *
+ * [visible] drives opacity and a 6dp lift, both through `graphicsLayer` so showing the control
+ * never triggers layout. The node stays composed until the exit animation reaches zero.
+ */
+@Composable
+internal fun FollowButton(
+    visible: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAppColors.current
+    val reducedMotion = rememberReducedMotion()
+    val liftPx = with(LocalDensity.current) { LIFT_DP.roundToPx() }
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(FADE_MS, easing = Tokens.EaseOut),
+        label = "followButtonProgress",
+    )
+    if (!visible && progress == 0f) return
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (!reducedMotion && pressed) PRESSED_SCALE else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(PRESS_MS),
+        label = "followButtonPressScale",
+    )
+
+    Box(
+        modifier = modifier
+            .size(BUTTON_SIZE)
+            .graphicsLayer {
+                alpha = progress
+                translationY = (1f - progress) * liftPx
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(
+                elevation = SHADOW_ELEVATION,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = colors.shadow,
+                spotColor = colors.shadow,
+            )
+            .clip(CircleShape)
+            .background(colors.cardSolid)
+            .border(width = 1.dp, color = colors.line, shape = CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .testTag(FOLLOW_BUTTON_TAG),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = AnswerIcons.ChevronDown,
+            contentDescription = contentDescription,
+            tint = colors.accent,
+            modifier = Modifier.size(ICON_SIZE),
+        )
+    }
+}
+
+private const val FADE_MS = 160
+private const val PRESS_MS = 120
+private const val PRESSED_SCALE = 0.92f
+private val BUTTON_SIZE = 40.dp
+private val ICON_SIZE = 18.dp
+private val SHADOW_ELEVATION = 8.dp
+
+/** The prototype's `translateY(6px)` to `translateY(0)` on show. */
+private val LIFT_DP = 6.dp
