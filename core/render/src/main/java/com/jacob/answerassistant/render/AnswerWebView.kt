@@ -8,22 +8,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -189,49 +176,21 @@ fun AnswerWebView(
             },
         )
 
-        AnimatedVisibility(
+        FollowButton(
             visible = followOutput && !following,
+            contentDescription = resolvedFollowLabel,
+            onClick = {
+                holder.bridge?.scrollToBottom()
+                // The page reports the real state after the programmatic scroll; setting it
+                // here avoids a frame of the button still being visible.
+                following = true
+            },
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp),
-            enter = fadeIn(tween(FADE_IN_MS)),
-            exit = fadeOut(tween(FADE_OUT_MS)),
-        ) {
-            Surface(
-                onClick = {
-                    holder.bridge?.scrollToBottom()
-                    // The page reports the real state after the programmatic scroll; setting it
-                    // here avoids a frame of the button still being visible.
-                    following = true
-                },
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shadowElevation = 4.dp,
-                modifier = Modifier.testTag(FOLLOW_BUTTON_TAG),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = resolvedFollowLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-            }
-        }
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp),
+        )
     }
 }
-
-private const val FADE_IN_MS = 180
-private const val FADE_OUT_MS = 120
 
 /** Test tag exposed on the WebView host node. */
 const val ANSWER_WEBVIEW_TAG = "answer_webview"

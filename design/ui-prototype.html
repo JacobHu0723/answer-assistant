@@ -574,6 +574,21 @@
     transition: transform .12s ease, background .16s ease, color .16s ease;
   }
   .overlay-mode:active { transform: scale(.94); }
+  /* Follow pill: a round down-arrow centered under the panel, shown only while scrolled up. */
+  .follow-pill {
+    position: absolute; left: 50%; bottom: 84px; z-index: 4;
+    width: 40px; height: 40px; padding: 0;
+    border: 1px solid var(--line); border-radius: 50%;
+    background: var(--card-solid); color: var(--accent);
+    display: grid; place-items: center;
+    box-shadow: 0 8px 20px rgba(120, 66, 86, .16);
+    cursor: pointer; opacity: 0; pointer-events: none;
+    transform: translateX(-50%) translateY(6px);
+    transition: opacity .16s ease, transform .16s ease;
+  }
+  .follow-pill.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .follow-pill:active { transform: translateX(-50%) scale(.92); }
+  .follow-pill svg { width: 18px; height: 18px; }
   .panel.dragging { transition: none; }
   .panel.snapping {
     transition: left .22s var(--ease-out), top .22s var(--ease-out),
@@ -1145,11 +1160,16 @@
                 <li>2 × 3 = 6</li>
                 <li>2 + 3 = 5</li>
               </ul>
+              <p>因为一次项系数为 −5，两个数应取 −2 与 −3：积为 6，和为 −5。</p>
               <div class="math">(x − 2)(x − 3) = 0</div>
               <div class="result">x₁ = 2，x₂ = 3</div>
+              <p>把两根代回原方程检验：2² − 5×2 + 6 = 0，3² − 5×3 + 6 = 0，均成立。</p>
               <p><span id="answerTail">所以原方程的解为 x₁ = 2，x₂ = 3</span><span class="caret" id="answerCaret"></span></p>
             </div>
           </div>
+          <button class="follow-pill" id="followPill" type="button" aria-label="滚动到底部并跟随" onclick="resumeFollow()">
+            <svg><use href="#i-chev-d"/></svg>
+          </button>
           <div class="panel-composer">
             <div class="input">追问…</div>
             <button class="round" aria-label="发送"><svg><use href="#i-send"/></svg></button>
@@ -1267,6 +1287,7 @@
   initFloatingDrags();
   initHistorySearch();
   initProviderSelection();
+  initPanelFollow();
 
   function openDetail() {
     const current = document.querySelector('.screen.active');
@@ -1302,6 +1323,8 @@
     panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.width = '';
     panel.style.animation = '';
     panel.classList.remove('dragging', 'snapping', 'docking-left', 'docking-right', 'previewing');
+    document.getElementById('followPill').classList.remove('show');
+    following = true;
     arrow.classList.remove('show');
     arrow.style.display = 'none';
     hideDragHint();
@@ -1331,11 +1354,51 @@
     panel.style.animation = '';
     panel.classList.remove('dragging', 'snapping', 'docking-left', 'docking-right');
     startAnswerStream();
+    scrollPanelToBottom(false);
     if (!dragHintSeen) setTimeout(showDragHint, 500);
   }
 
   let streamTimers = [];
   const STREAM_TAIL = '所以原方程的解为 x₁ = 2，x₂ = 3';
+
+  // Follow: streaming keeps the body at the newest line unless the reader scrolls up. The
+  // centered pill appears only then; tapping it scrolls back to the bottom and resumes following.
+  let following = true;
+  // Set while the pill's smooth scroll runs, so its own scroll events don't re-show the pill.
+  let resumeLock = false;
+
+  function panelScrollBody() {
+    return document.querySelector('#answerPanel .panel-body');
+  }
+
+  function updateFollowPill() {
+    const body = panelScrollBody();
+    const pill = document.getElementById('followPill');
+    if (!body || !pill) return;
+    const gap = body.scrollHeight - body.scrollTop - body.clientHeight;
+    if (resumeLock && gap >= 24) return;
+    resumeLock = false;
+    following = gap < 24;
+    pill.classList.toggle('show', !following);
+  }
+
+  function scrollPanelToBottom(smooth) {
+    const body = panelScrollBody();
+    if (!body) return;
+    body.scrollTo({ top: body.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function resumeFollow() {
+    resumeLock = true;
+    following = true;
+    scrollPanelToBottom(true);
+    document.getElementById('followPill').classList.remove('show');
+  }
+
+  function initPanelFollow() {
+    const body = panelScrollBody();
+    if (body) body.addEventListener('scroll', updateFollowPill, { passive: true });
+  }
 
   function clearAnswerStream() {
     streamTimers.forEach(clearTimeout);
@@ -1344,6 +1407,8 @@
 
   function startAnswerStream() {
     clearAnswerStream();
+    following = true;
+    document.getElementById('followPill').classList.remove('show');
     const thinking = document.getElementById('overlayThinking');
     const title = document.getElementById('thinkingTitle');
     const meta = document.getElementById('thinkingMetaText');
@@ -1366,6 +1431,7 @@
       const step = () => {
         i += 1;
         tail.textContent = STREAM_TAIL.slice(0, i);
+        if (following) scrollPanelToBottom(false);
         if (i < STREAM_TAIL.length) {
           streamTimers.push(setTimeout(step, 48));
         } else {
