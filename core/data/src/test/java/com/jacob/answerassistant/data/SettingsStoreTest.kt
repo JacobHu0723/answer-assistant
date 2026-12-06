@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import com.google.common.truth.Truth.assertThat
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
+import com.jacob.answerassistant.data.settings.SettingsWriter
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,15 @@ class SettingsStoreTest {
         assertThat(settings.quickMode).isTrue()
         assertThat(settings.customBaseUrl).isEqualTo("https://example.com/v1")
         assertThat(settings.customModel).isEqualTo("custom-model")
+    }
+
+    @Test
+    fun the_store_is_a_settings_writer_for_quick_mode() = runTest {
+        val writer: SettingsWriter = store
+
+        writer.setQuickMode(true)
+
+        assertThat(store.settings.first().quickMode).isTrue()
     }
 
     @Test

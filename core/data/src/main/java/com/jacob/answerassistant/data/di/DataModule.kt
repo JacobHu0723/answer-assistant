@@ -16,6 +16,7 @@ import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.secure.SecureKeyStore
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.data.settings.SettingsStore
+import com.jacob.answerassistant.data.settings.SettingsWriter
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -69,6 +70,10 @@ object DataModule {
     @Provides
     @Singleton
     fun provideSettingsSource(settingsStore: SettingsStore): SettingsSource = settingsStore
+
+    @Provides
+    @Singleton
+    fun provideSettingsWriter(settingsStore: SettingsStore): SettingsWriter = settingsStore
 
     @Provides
     @Singleton

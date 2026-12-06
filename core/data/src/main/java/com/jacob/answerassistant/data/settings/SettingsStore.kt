@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 /** Persists [AppSettings] and exposes them as a hot snapshot flow. */
-class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSource {
+class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSource, SettingsWriter {
 
     constructor(context: Context) : this(context.settingsDataStore)
 
@@ -45,7 +45,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSou
         }
     }
 
-    suspend fun setQuickMode(enabled: Boolean) {
+    override suspend fun setQuickMode(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_QUICK_MODE] = enabled }
     }
 
