@@ -119,6 +119,7 @@
     <string name="detail_image_missing">原图已删除</string>
     <string name="settings_quick_mode">快速模式</string>
     <string name="settings_quick_mode_desc">减少思考耗时，适合选择与填空</string>
+    <string name="settings_quick_mode_desc_thinking">展示完整思考过程，适合复杂题目</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
