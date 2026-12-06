@@ -1,6 +1,6 @@
 # 答案浮窗模式标签可点按切换 — 设计
 
-- 状态：待批准
+- 状态：已批准，已实现
 - 日期：2026-12-06
 - 原型基准：`design/ui-prototype.html`（`.overlay-mode`、`#quickModeSwitch`、`toggleQuickMode()`）
 
