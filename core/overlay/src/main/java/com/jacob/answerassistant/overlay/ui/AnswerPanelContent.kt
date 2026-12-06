@@ -117,6 +117,17 @@ fun AnswerPanelContent(
     onSelectionChanged: (Boolean) -> Unit = {},
     /** Bumped when the host releases focus and the page must drop its selection. */
     clearSelectionToken: Int = 0,
+    /**
+     * Reports the composer's top edge in content pixels, or 0 while it is not laid out. The
+     * window routes touches by this measured top instead of guessing the input band, so the
+     * error action row above the composer never counts as the input row.
+     */
+    onComposerTopChanged: (Float) -> Unit = {},
+    /**
+     * Reports the top edge of the error action row (retry / switch model) in content pixels, or
+     * 0 when the row is not shown. The window treats that band as non-focusable (Spec §2).
+     */
+    onErrorActionsTopChanged: (Float) -> Unit = {},
     dark: Boolean = isSystemInDarkTheme(),
     /**
      * Bumped after a successful capture (Spec §8.1). Each change runs a 180ms accent border
@@ -260,7 +271,16 @@ fun AnswerPanelContent(
                         actions = recoveryActions,
                         onRetry = onRetry,
                         onOpenSettings = onOpenSettings,
+                        modifier = Modifier.onGloballyPositioned { coordinates ->
+                            onErrorActionsTopChanged(coordinates.positionInWindow().y)
+                        },
                     )
+                }
+
+                // A row that leaves the composition fires no layout callback, so clear its band
+                // explicitly; otherwise the space above the composer stays non-focusable.
+                LaunchedEffect(genericError != null) {
+                    if (genericError == null) onErrorActionsTopChanged(0f)
                 }
 
                 InputBar(
@@ -270,6 +290,9 @@ fun AnswerPanelContent(
                     onStop = onStop,
                     onFocusChanged = onInputFocusChanged,
                     clearFocusToken = clearInputFocusToken,
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        onComposerTopChanged(coordinates.positionInWindow().y)
+                    },
                 )
             }
         }
@@ -474,6 +497,7 @@ private fun InputBar(
     onStop: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     clearFocusToken: Int,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
     var text by remember { mutableStateOf("") }
@@ -490,7 +514,7 @@ private fun InputBar(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .border(width = 1.dp, color = colors.line)
             .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 12.dp),
@@ -654,9 +678,10 @@ private fun ErrorActions(
     actions: Set<RecoveryAction>,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {

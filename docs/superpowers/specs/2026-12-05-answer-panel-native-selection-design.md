@@ -112,6 +112,9 @@ floating ActionMode 有宿主可用。真机实测推翻了原结论。
 - 头部（y ≤ 头部高度）→ 拖拽，不聚焦。
 - 正文（头部以下、输入行以上）→ 聚焦，交给 WebView 原生选中。
 - 输入行 → 聚焦 + IME（走既有路径）。
+- 错误态按钮行（重试 / 切换模型，位于正文与输入行之间）→ 不聚焦，按下只释放焦点。
+  它的真实上沿由 `onErrorActionsTopChanged` 上报；输入行的真实上沿由
+  `onComposerTopChanged` 上报，两者都比旧的 96dp 固定猜测准。
 - 长按拖拽手柄（选区手柄）由系统处理，不经过 `OverlayDragInterceptor`。
 
 拖拽过程中若已聚焦，需在拖拽开始时 `deactivateInputFocus()`，避免拖拽被系统当成选区手势。
@@ -127,8 +130,10 @@ floating ActionMode 有宿主可用。真机实测推翻了原结论。
 - 长按选中后若答案仍在流式输出：已由「暂缓重绘 + 释放时冲刷」解决，选区期间新文本
   延后出现（见第 4 节）。
 - 返回键第一次只释放焦点（面板还在、下层 App 不动），第二次才交给下层 App 正常返回。
-- 空态/错误态正文不抢焦点：由 `panelHasSelectableAnswer` 守住，与第 2 节「错误态按钮
-  不触发聚焦」一致。
+- 空态/错误态正文不抢焦点：由 `panelHasSelectableAnswer` 守住。错误态的「重试 / 切换模型」
+  按钮行是另一回事——它在正文下方、输入行上方，比旧的固定输入带更高，所以窗口按
+  `onErrorActionsTopChanged` 上报的真实位置把它划成不聚焦区（`PanelTouchZone.HEADER`，
+  按下只释放焦点），与第 2 节「错误态按钮不触发聚焦」一致。
 - Dialog 承载后，`dumpsys window` 里面板的窗口名会变（不再是裸 `addView` 的 root view）。
 
 ## 验证要求

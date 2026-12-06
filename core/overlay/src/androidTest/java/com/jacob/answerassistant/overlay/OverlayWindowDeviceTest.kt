@@ -508,6 +508,46 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun tapping_the_error_action_row_does_not_make_the_panel_focusable() {
+        // With an answer still on screen the error row sits between it and the composer. Pressing
+        // retry / switch-model must not take window focus (Spec §2), even though the row is
+        // inside the band that used to be the fixed input guess.
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain {
+            window.show(
+                PanelUiState(
+                    session = SessionState.Error(
+                        sessionId = "s1",
+                        message = "网络错误",
+                        kind = com.jacob.answerassistant.ai.AiErrorKind.NETWORK,
+                    ),
+                    lastAnswer = "答案",
+                ),
+            )
+        }
+        awaitLaidOut(window)
+        settle()
+
+        val errorTop = window.errorActionsTopForTest
+        val composerTop = window.composerTopForTest
+        assertTrue("the error row must be measured; top=$errorTop", errorTop > 0f)
+        assertTrue(
+            "the error row must sit above the composer; error=$errorTop composer=$composerTop",
+            errorTop < composerTop,
+        )
+
+        tap(
+            window.contentX + window.windowWidth / 2f,
+            window.contentY + (errorTop + composerTop) / 2f,
+        )
+        settle(250)
+
+        assertFalse("the error row must not take focus", window.isFocusableWindow)
+        assertFalse(window.passesOutsideTouches)
+    }
+
+    @Test
     fun tapping_the_body_after_the_input_switches_to_selection_focus() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
@@ -520,6 +560,7 @@ class OverlayWindowDeviceTest {
         tap(inputX, inputY)
         settle(1200)
         assertTrue(window.isFocusableWindow)
+        assertTrue("tapping the composer must focus it", window.isComposerFocused)
         assertEquals(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
             window.windowSoftInputMode,
@@ -530,6 +571,7 @@ class OverlayWindowDeviceTest {
         settle(250)
         assertTrue(window.isFocusableWindow)
         assertTrue(window.passesOutsideTouches)
+        assertFalse("the body press must blur the composer", window.isComposerFocused)
         assertEquals(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED,
             window.windowSoftInputMode,

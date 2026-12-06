@@ -102,6 +102,18 @@ class AnswerPanelWindow(
     /** The focus reason before the last [syncWindowFocus], to detect leaving the selection. */
     private var lastFocusReason = PanelFocusState.Reason.NONE
 
+    /** True while the composer's text field holds focus; the IME reason follows it. */
+    @Volatile
+    private var composerFocused = false
+
+    /** Measured composer top in content pixels, reported by the composition (0 = unknown). */
+    @Volatile
+    private var composerTopPx = 0f
+
+    /** Measured top of the error action row in content pixels (0 = row not shown). */
+    @Volatile
+    private var errorActionsTopPx = 0f
+
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var params: WindowManager.LayoutParams? = null
@@ -221,6 +233,8 @@ class AnswerPanelWindow(
                         heightPx = rootHeight(),
                         headerPx = context.dp(HEADER_DRAG_HEIGHT_DP),
                         inputZonePx = context.dp(INPUT_TOUCH_ZONE_DP),
+                        inputTopPx = composerTopPx,
+                        errorActionsTopPx = errorActionsTopPx,
                     )
                 ) {
                     PanelTouchZone.HEADER -> {
@@ -273,6 +287,7 @@ class AnswerPanelWindow(
                         lastFlashedToken = lastFlashedToken.intValue,
                         onFlashShown = { lastFlashedToken.intValue = it },
                         onInputFocusChanged = { focused ->
+                            composerFocused = focused
                             focusState.onInputFocus(focused)
                             syncWindowFocus()
                         },
@@ -282,6 +297,8 @@ class AnswerPanelWindow(
                             syncWindowFocus()
                         },
                         clearSelectionToken = clearSelection.intValue,
+                        onComposerTopChanged = { composerTopPx = it },
+                        onErrorActionsTopChanged = { errorActionsTopPx = it },
                         dark = panelState.value.darkTheme,
                     )
                 }
@@ -874,6 +891,21 @@ class AnswerPanelWindow(
     @VisibleForTesting
     internal val dialogDecorForTest: View?
         get() = dialog?.window?.decorView
+
+    /** True while the composer's text field holds focus. */
+    @VisibleForTesting
+    internal val isComposerFocused: Boolean
+        get() = composerFocused
+
+    /** The composer top the composition last reported, in content pixels (0 = unmeasured). */
+    @VisibleForTesting
+    internal val composerTopForTest: Float
+        get() = composerTopPx
+
+    /** The error action row top the composition last reported (0 = row not shown). */
+    @VisibleForTesting
+    internal val errorActionsTopForTest: Float
+        get() = errorActionsTopPx
 
     @Suppress("DEPRECATION")
     @VisibleForTesting
