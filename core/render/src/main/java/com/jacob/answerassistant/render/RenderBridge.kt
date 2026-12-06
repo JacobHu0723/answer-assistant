@@ -25,13 +25,16 @@ import org.json.JSONObject
  * [onFollowState] is provided, it reports whether the page is currently following
  * the bottom, so the host can show its explicit 跟随 button. When [onCopyCode] is
  * provided, each code block's 「复制」 control hands its text to the host, which
- * copies it to the clipboard (Spec §9).
+ * copies it to the clipboard (Spec §9). When [onSelectionChanged] is provided, it
+ * reports whether the page holds a non-empty text selection; the page also holds
+ * back streamed chunks while a selection exists so a re-render cannot destroy it.
  */
 class RenderBridge(
     private val webView: WebView,
     onContentHeight: ((Int) -> Unit)? = null,
     onFollowState: ((Boolean) -> Unit)? = null,
     onCopyCode: ((String) -> Unit)? = null,
+    onSelectionChanged: ((Boolean) -> Unit)? = null,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -56,9 +59,11 @@ class RenderBridge(
         }
         configureSettings()
         webView.webViewClient = RenderWebViewClient()
-        if (onContentHeight != null || onFollowState != null || onCopyCode != null) {
+        if (onContentHeight != null || onFollowState != null || onCopyCode != null ||
+            onSelectionChanged != null
+        ) {
             webView.addJavascriptInterface(
-                PageBridge(onContentHeight, onFollowState, onCopyCode),
+                PageBridge(onContentHeight, onFollowState, onCopyCode, onSelectionChanged),
                 INTERFACE_NAME,
             )
         }
@@ -123,6 +128,11 @@ class RenderBridge(
     fun copyAll() = runOnMain {
         val clipboard = webView.context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, markdown))
+    }
+
+    /** Asks the page to drop its text selection and flush chunks held back while selecting. */
+    fun clearSelection() = runOnMain {
+        emit("window.AnswerRender.clearSelection()")
     }
 
     /** Drops queued work; the caller destroys the [WebView] afterwards. */
@@ -195,6 +205,7 @@ class RenderBridge(
         private val onContentHeight: ((Int) -> Unit)?,
         private val onFollowState: ((Boolean) -> Unit)?,
         private val onCopyCode: ((String) -> Unit)?,
+        private val onSelectionChanged: ((Boolean) -> Unit)?,
     ) {
 
         @JavascriptInterface
@@ -224,6 +235,16 @@ class RenderBridge(
             mainHandler.post {
                 if (!released) {
                     callback(text)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onSelectionChanged(hasSelection: Boolean) {
+            val callback = onSelectionChanged ?: return
+            mainHandler.post {
+                if (!released) {
+                    callback(hasSelection)
                 }
             }
         }

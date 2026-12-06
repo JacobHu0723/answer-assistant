@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -132,14 +133,74 @@ class AnswerWebViewTest {
         assertTrue("reported height should be positive, was ${reported.get()}", reported.get() > 0)
     }
 
-    private fun createBridge(): Pair<WebView, RenderBridge> {
+    @Test
+    fun selection_changes_are_reported_to_the_host() {
+        val reported = LinkedBlockingQueue<Boolean>()
+        val (webView, bridge) = createBridge(onSelectionChanged = { reported.add(it) })
+        bridge.setDocument("## 第 1 题\n\n答案：选中这段文字。")
+        awaitReady(bridge)
+
+        evalJs(webView, SELECT_ALL_SCRIPT)
+        assertEquals("a new selection must report true", true, reported.poll(5, TimeUnit.SECONDS))
+
+        evalJs(webView, CLEAR_SELECTION_SCRIPT)
+        assertEquals("a cleared selection must report false", false, reported.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun appends_are_held_while_text_is_selected_then_flushed_on_clear() {
+        val (webView, bridge) = createBridge()
+        bridge.setDocument("## 第 1 题\n\n答案：先选中这段文字。", follow = true)
+        awaitReady(bridge)
+        awaitJsContains(webView, CONTENT_TEXT_SCRIPT, "先选中")
+
+        evalJs(webView, SELECT_ALL_SCRIPT)
+        val before = evalJs(webView, CONTENT_TEXT_SCRIPT)
+
+        instrumentation.runOnMainSync { bridge.appendChunk("\n\n追加的段落") }
+        SystemClock.sleep(400)
+
+        assertEquals(
+            "a selected answer must not be re-rendered under the user's hands",
+            before,
+            evalJs(webView, CONTENT_TEXT_SCRIPT),
+        )
+        assertTrue(evalJs(webView, "String(window.getSelection())").isNotBlank())
+
+        evalJs(webView, CLEAR_SELECTION_SCRIPT)
+        val flushed = awaitJsContains(webView, CONTENT_TEXT_SCRIPT, "追加的段落")
+        assertTrue("the held chunk must render after clearing, was: $flushed", flushed.contains("追加的段落"))
+    }
+
+    @Test
+    fun clear_selection_drops_the_selection_and_flushes_held_chunks() {
+        val (webView, bridge) = createBridge()
+        bridge.setDocument("## 第 1 题\n\n答案：先选中这段文字。", follow = true)
+        awaitReady(bridge)
+        awaitJsContains(webView, CONTENT_TEXT_SCRIPT, "先选中")
+
+        evalJs(webView, SELECT_ALL_SCRIPT)
+        instrumentation.runOnMainSync { bridge.appendChunk("\n\n追加的段落") }
+        SystemClock.sleep(400)
+        assertTrue(evalJs(webView, "String(window.getSelection())").isNotBlank())
+
+        instrumentation.runOnMainSync { bridge.clearSelection() }
+
+        assertTrue(evalJs(webView, "String(window.getSelection())").isBlank())
+        val flushed = awaitJsContains(webView, CONTENT_TEXT_SCRIPT, "追加的段落")
+        assertTrue("clearSelection must flush held chunks, was: $flushed", flushed.contains("追加的段落"))
+    }
+
+    private fun createBridge(
+        onSelectionChanged: ((Boolean) -> Unit)? = null,
+    ): Pair<WebView, RenderBridge> {
         var webView: WebView? = null
         var bridge: RenderBridge? = null
         instrumentation.runOnMainSync {
             val view = WebView(compose.activity)
             compose.activity.setContentView(view)
             webView = view
-            bridge = RenderBridge(view)
+            bridge = RenderBridge(view, onSelectionChanged = onSelectionChanged)
         }
         return webView!! to bridge!!
     }
@@ -199,5 +260,9 @@ class AnswerWebViewTest {
         const val KATEX_COUNT_SCRIPT = "document.querySelectorAll('.katex').length"
         const val APPEND_CALLS_SCRIPT = "window.AnswerRender.stats.appendCalls"
         const val APPENDED_TEXT_SCRIPT = "document.getElementById('content').innerText"
+        const val SELECT_ALL_SCRIPT =
+            "(function(){var r=document.createRange();r.selectNodeContents(document.querySelector('#content p'));" +
+                "var s=window.getSelection();s.removeAllRanges();s.addRange(r);return 'ok';})()"
+        const val CLEAR_SELECTION_SCRIPT = "window.getSelection().removeAllRanges(); 'ok'"
     }
 }

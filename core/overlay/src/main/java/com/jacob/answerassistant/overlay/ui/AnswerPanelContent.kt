@@ -113,6 +113,10 @@ fun AnswerPanelContent(
     onInputFocusChanged: (Boolean) -> Unit = {},
     /** Bumped when a press outside the composer must blur it. */
     clearInputFocusToken: Int = 0,
+    /** Reported true while the page holds a non-empty text selection. */
+    onSelectionChanged: (Boolean) -> Unit = {},
+    /** Bumped when the host releases focus and the page must drop its selection. */
+    clearSelectionToken: Int = 0,
     dark: Boolean = isSystemInDarkTheme(),
     /**
      * Bumped after a successful capture (Spec §8.1). Each change runs a 180ms accent border
@@ -239,6 +243,8 @@ fun AnswerPanelContent(
                                 ),
                                 modifier = Modifier.fillMaxSize(),
                                 followOutput = true,
+                                onSelectionChanged = onSelectionChanged,
+                                clearSelectionToken = clearSelectionToken,
                             )
 
                             streaming -> Preparing()

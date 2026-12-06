@@ -96,6 +96,12 @@ class AnswerPanelWindow(
     /** Bumped when a press outside the composer must blur it. */
     private val clearInputFocus = mutableIntStateOf(0)
 
+    /** Bumped when the page must drop its text selection. */
+    private val clearSelection = mutableIntStateOf(0)
+
+    /** The focus reason before the last [syncWindowFocus], to detect leaving the selection. */
+    private var lastFocusReason = PanelFocusState.Reason.NONE
+
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var params: WindowManager.LayoutParams? = null
@@ -271,6 +277,11 @@ class AnswerPanelWindow(
                             syncWindowFocus()
                         },
                         clearInputFocusToken = clearInputFocus.intValue,
+                        onSelectionChanged = { has ->
+                            focusState.onSelectionChanged(has)
+                            syncWindowFocus()
+                        },
+                        clearSelectionToken = clearSelection.intValue,
                         dark = panelState.value.darkTheme,
                     )
                 }
@@ -764,6 +775,14 @@ class AnswerPanelWindow(
      */
     private fun syncWindowFocus() {
         val layoutParams = params ?: return
+        if (lastFocusReason == PanelFocusState.Reason.SELECTION &&
+            focusState.reason != PanelFocusState.Reason.SELECTION
+        ) {
+            // Releasing the selection's window focus must also drop the page selection, or the
+            // renderer keeps holding back streamed text forever.
+            clearSelection.intValue += 1
+        }
+        lastFocusReason = focusState.reason
         val ime = focusState.reason == PanelFocusState.Reason.IME
         val focusable = focusState.isFocusable
         val flags = if (focusable) {

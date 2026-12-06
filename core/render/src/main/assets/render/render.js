@@ -24,6 +24,10 @@
     var stickToBottom = true;
     var lastReportedHeight = -1;
     var heightReportScheduled = false;
+    // The page starts with an empty selection, so false is the correct initial state: a stray
+    // empty-selection event at load must not be reported as a release.
+    var lastSelectionState = false;
+    var pendingWhileSelected = '';
     var stats = {
         appendCalls: 0
     };
@@ -316,6 +320,11 @@
             return;
         }
         markdown += chunk;
+        if (hasTextSelection()) {
+            // Re-rendering rebuilds #content and would destroy the selection the user is holding.
+            pendingWhileSelected += chunk;
+            return;
+        }
         var follow = stickToBottom || isNearBottom();
         render();
         if (follow) {
@@ -323,8 +332,54 @@
         }
     }
 
+    function hasTextSelection() {
+        var selection = window.getSelection();
+        return !!selection && selection.rangeCount > 0 && String(selection).length > 0;
+    }
+
+    function flushPendingWhileSelected() {
+        if (!pendingWhileSelected) {
+            return;
+        }
+        pendingWhileSelected = '';
+        var follow = stickToBottom || isNearBottom();
+        render();
+        if (follow) {
+            scrollToBottom();
+        }
+    }
+
+    function reportSelectionState() {
+        var hasSelection = hasTextSelection();
+        if (hasSelection === lastSelectionState) {
+            return;
+        }
+        lastSelectionState = hasSelection;
+        if (!hasSelection) {
+            flushPendingWhileSelected();
+        }
+        try {
+            if (window.AnswerAndroid &&
+                typeof window.AnswerAndroid.onSelectionChanged === 'function') {
+                window.AnswerAndroid.onSelectionChanged(hasSelection);
+            }
+        } catch (error) {
+            // Reporting is best-effort; never break rendering.
+        }
+    }
+
+    /** Drops the page selection and shows anything held back while it existed. */
+    function clearSelection() {
+        var selection = window.getSelection();
+        if (selection) {
+            selection.removeAllRanges();
+        }
+        flushPendingWhileSelected();
+    }
+
     function setMarkdown(text, follow) {
         markdown = typeof text === 'string' ? text : '';
+        pendingWhileSelected = '';
         // Decide before rendering: the new content may already be taller than the viewport.
         var shouldFollow = follow === true && (stickToBottom || isNearBottom());
         render();
@@ -369,6 +424,8 @@
         }
     }, { passive: true });
 
+    document.addEventListener('selectionchange', reportSelectionState);
+
     window.AnswerRender = {
         setMarkdown: setMarkdown,
         appendChunk: appendChunk,
@@ -377,6 +434,7 @@
         setTransparent: setTransparent,
         setQuestion: setQuestion,
         scrollToBottom: scrollToBottom,
+        clearSelection: clearSelection,
         getMarkdown: function () { return markdown; },
         stats: stats
     };

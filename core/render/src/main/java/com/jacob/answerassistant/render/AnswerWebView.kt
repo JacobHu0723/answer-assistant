@@ -79,6 +79,10 @@ fun AnswerWebView(
      * not swallow the host's vertical drags, so touch is left to the parent.
      */
     interactive: Boolean = true,
+    /** Reported true while the page holds a non-empty text selection. */
+    onSelectionChanged: ((Boolean) -> Unit)? = null,
+    /** Bumped when the host releases focus and the page must drop its selection. */
+    clearSelectionToken: Int = 0,
 ) {
     val resolvedFollowLabel = followLabel ?: stringResource(R.string.render_follow)
     val holder = remember { RenderHolder() }
@@ -86,6 +90,7 @@ fun AnswerWebView(
     // lambdas are never stale.
     val currentOnContentHeight by rememberUpdatedState(onContentHeight)
     val currentFollowOutput by rememberUpdatedState(followOutput)
+    val currentOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     var following by remember { mutableStateOf(true) }
 
     Box(modifier = modifier) {
@@ -120,6 +125,11 @@ fun AnswerWebView(
                         // The page posts to the main thread before invoking this, so the
                         // clipboard write follows the copyAll pattern safely.
                         onCopyCode = { text -> copyTextToClipboard(context, text) },
+                        onSelectionChanged = if (onSelectionChanged != null) {
+                            { has -> currentOnSelectionChanged?.invoke(has) }
+                        } else {
+                            null
+                        },
                     )
                     bridge.setDocument(state.markdown, follow = followOutput)
                     bridge.setDark(state.dark)
@@ -132,6 +142,7 @@ fun AnswerWebView(
                     holder.transparent = state.transparent
                     holder.detail = state.detail
                     holder.question = state.question
+                    holder.clearSelectionToken = clearSelectionToken
                 }
             },
             update = { webView ->
@@ -164,6 +175,10 @@ fun AnswerWebView(
                 if (state.question != holder.question) {
                     holder.question = state.question
                     bridge.setQuestion(state.question)
+                }
+                if (clearSelectionToken != holder.clearSelectionToken) {
+                    holder.clearSelectionToken = clearSelectionToken
+                    bridge.clearSelection()
                 }
             },
             onRelease = { webView ->
@@ -231,6 +246,7 @@ private class RenderHolder {
     var transparent: Boolean = false
     var detail: Boolean = false
     var question: Boolean = false
+    var clearSelectionToken: Int = 0
 }
 
 /** A render-only [WebView] that never takes touch, so the host scroll keeps the gesture. */

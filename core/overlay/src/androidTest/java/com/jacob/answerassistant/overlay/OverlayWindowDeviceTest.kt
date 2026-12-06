@@ -604,6 +604,93 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun tapping_the_header_releases_selection_focus_and_clears_the_page_selection() {
+        val window = panelWithFocusedAnswer()
+        val webView = awaitAnswerWebView(window)
+        assertTrue(evalJs(webView, SELECTION_TEXT_SCRIPT).isNotBlank())
+
+        tapHeader(window)
+
+        assertFalse(window.isFocusableWindow)
+        assertTrue(
+            "releasing focus must clear the page selection, was '${evalJs(webView, SELECTION_TEXT_SCRIPT)}'",
+            evalJs(webView, SELECTION_TEXT_SCRIPT).isBlank(),
+        )
+    }
+
+    @Test
+    fun clearing_the_page_selection_releases_window_focus() {
+        // Spec §2: focus is released when the selection goes away (e.g. after 复制), not only on
+        // an outside tap.
+        val window = panelWithFocusedAnswer()
+        val webView = awaitAnswerWebView(window)
+        assertTrue(window.isFocusableWindow)
+
+        evalJs(webView, CLEAR_PAGE_SELECTION_SCRIPT)
+        settle(400)
+
+        assertFalse("an empty selection must drop the selection focus", window.isFocusableWindow)
+        assertFalse(window.passesOutsideTouches)
+    }
+
+    @Test
+    fun text_streamed_during_a_selection_shows_up_after_the_selection_is_released() {
+        // The page holds back chunks while a selection exists (a re-render would destroy it).
+        // Whatever clears the selection on release must also flush what was held.
+        val window = panelWithFocusedAnswer()
+        val webView = awaitAnswerWebView(window)
+        assertTrue(evalJs(webView, SELECTION_TEXT_SCRIPT).isNotBlank())
+
+        evalJs(webView, APPEND_CHUNK_SCRIPT)
+        settle(400)
+        assertFalse(
+            "an append must be held while the user holds a selection",
+            evalJs(webView, CONTENT_TEXT_SCRIPT).contains("追加的段落"),
+        )
+
+        tapHeader(window)
+        assertFalse(window.isFocusableWindow)
+        awaitJsContains(webView, "追加的段落")
+        assertTrue(
+            "the held chunk must render after the release, was '${evalJs(webView, CONTENT_TEXT_SCRIPT)}'",
+            evalJs(webView, CONTENT_TEXT_SCRIPT).contains("追加的段落"),
+        )
+    }
+
+    @Test
+    fun reanchor_clears_the_page_selection() {
+        val window = panelWithFocusedAnswer()
+        val webView = awaitAnswerWebView(window)
+        assertTrue(evalJs(webView, SELECTION_TEXT_SCRIPT).isNotBlank())
+
+        onMain { window.reanchor() }
+        settle(400)
+
+        assertFalse(window.isFocusableWindow)
+        assertTrue(
+            "reanchor must clear the page selection, was '${evalJs(webView, SELECTION_TEXT_SCRIPT)}'",
+            evalJs(webView, SELECTION_TEXT_SCRIPT).isBlank(),
+        )
+    }
+
+    @Test
+    fun hiding_for_capture_clears_the_page_selection() {
+        // Hiding releases focus without any touch reaching the page, so the page would otherwise
+        // keep its selection (and the chunks held back for it) forever.
+        val window = panelWithFocusedAnswer()
+        val webView = awaitAnswerWebView(window)
+        assertTrue(evalJs(webView, SELECTION_TEXT_SCRIPT).isNotBlank())
+
+        onMain { window.setHidden(true) }
+
+        assertTrue(window.isHiddenForCapture)
+        assertTrue(
+            "hiding for the screenshot must clear the page selection, was '${evalJs(webView, SELECTION_TEXT_SCRIPT)}'",
+            evalJs(webView, SELECTION_TEXT_SCRIPT).isBlank(),
+        )
+    }
+
+    @Test
     fun docking_while_input_focused_restores_not_focusable_flags() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
@@ -805,6 +892,8 @@ class OverlayWindowDeviceTest {
         const val LONG_PRESS_HOLD_MS = 1_000L
         const val CONTENT_TEXT_SCRIPT = "document.getElementById('content').innerText"
         const val SELECTION_TEXT_SCRIPT = "String(window.getSelection())"
+        const val CLEAR_PAGE_SELECTION_SCRIPT = "window.getSelection().removeAllRanges(); 'ok'"
+        const val APPEND_CHUNK_SCRIPT = "window.AnswerRender.appendChunk('\\n\\n追加的段落'); 'ok'"
         const val TEXT_POINT_SCRIPT =
             "(function(){var n=document.querySelector('#content p')||document.getElementById('content');" +
                 "var r=n.getBoundingClientRect();return JSON.stringify([" +
