@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,15 +58,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +114,13 @@ fun AnswerPanelContent(
     lastAnswer: String? = null,
     localError: String? = null,
     quickMode: Boolean = true,
+    /** Asked to flip 快速模式; the controller owns the write-back and the optimistic state. */
+    onToggleQuickMode: () -> Unit = {},
+    /**
+     * Reports the chip's rectangle in window content pixels, or null while it is not composed. The
+     * window keeps a press on it out of the header drag band.
+     */
+    onModeChipBoundsChanged: (Rect?) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
     /** Bumped when a press outside the composer must blur it. */
@@ -198,6 +210,8 @@ fun AnswerPanelContent(
             Column(modifier = Modifier.fillMaxSize()) {
                 PanelHeader(
                     quickMode = quickMode,
+                    onToggleQuickMode = onToggleQuickMode,
+                    onModeChipBoundsChanged = onModeChipBoundsChanged,
                     contextCompressed = contextCompressed,
                     onCapture = onCapture,
                     onClose = onClose,
@@ -371,11 +385,14 @@ private fun PanelSurface(
 @Composable
 private fun PanelHeader(
     quickMode: Boolean,
+    onToggleQuickMode: () -> Unit,
+    onModeChipBoundsChanged: (Rect?) -> Unit,
     contextCompressed: Boolean,
     onCapture: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalAppColors.current
+    DisposableEffect(Unit) { onDispose { onModeChipBoundsChanged(null) } }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -401,16 +418,44 @@ private fun PanelHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // `.overlay-mode`: the answer mode mirroring the settings switch.
-            Text(
-                text = stringResource(
-                    if (quickMode) R.string.panel_mode_quick else R.string.panel_mode_thinking,
-                ),
-                color = colors.muted,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                modifier = Modifier.testTag("panel_mode"),
+            // `.overlay-mode`: the 快速模式 switch, mirroring the settings row both ways.
+            val chipInteraction = remember { MutableInteractionSource() }
+            val chipPressed by chipInteraction.collectIsPressedAsState()
+            val chipScale by animateFloatAsState(
+                targetValue = if (chipPressed) 0.94f else 1f,
+                animationSpec = tween(durationMillis = PRESS_MS),
+                label = "modeChipPressScale",
             )
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { onModeChipBoundsChanged(it.boundsInWindow()) }
+                    .graphicsLayer {
+                        scaleX = chipScale
+                        scaleY = chipScale
+                    }
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.accentSoft)
+                    .toggleable(
+                        value = !quickMode,
+                        interactionSource = chipInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onValueChange = { onToggleQuickMode() },
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    .testTag("panel_mode"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (quickMode) R.string.panel_mode_quick else R.string.panel_mode_thinking,
+                    ),
+                    color = colors.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight(600),
+                    maxLines = 1,
+                )
+            }
             Spacer(modifier = Modifier.weight(1f))
             HeaderIconButton(
                 icon = AnswerIcons.Capture,
