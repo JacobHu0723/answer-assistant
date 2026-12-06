@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -83,6 +84,8 @@ class AnswerPanelWindow(
         val onRetry: () -> Unit = {},
         val onClose: () -> Unit = {},
         val onOpenSettings: () -> Unit = {},
+        /** Asked to flip 快速模式 from the header chip. */
+        val onToggleQuickMode: () -> Unit = {},
     )
 
     private val panelState = mutableStateOf(PanelUiState())
@@ -113,6 +116,10 @@ class AnswerPanelWindow(
     /** Measured top of the error action row in content pixels (0 = row not shown). */
     @Volatile
     private var errorActionsTopPx = 0f
+
+    /** The mode chip rectangle in content pixels, reported by the composition (null = absent). */
+    @Volatile
+    private var modeChipBounds: Rect? = null
 
     private var root: View? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -221,8 +228,12 @@ class AnswerPanelWindow(
         val owner = OverlayLifecycleOwner()
         val dragInterceptor = OverlayDragInterceptor(
             slopPx = context.dp(DRAG_SLOP_DP).toFloat(),
-            // `skipButtons: true`: a press that starts on a header button is a tap, not a drag.
-            canStart = { _, y -> y <= context.dp(HEADER_DRAG_HEIGHT_DP) },
+            // A press that starts on the mode chip is a tap on a button, not a drag: the chip is
+            // the one header control inside the drag band, so it has to be excluded by measurement.
+            canStart = { x, y ->
+                y <= context.dp(HEADER_DRAG_HEIGHT_DP) &&
+                    modeChipBounds?.contains(Offset(x, y)) != true
+            },
             onDown = { _, y ->
                 // The prototype hides the drag hint the moment a drag starts, so the user is
                 // never reading it while the panel moves under their finger.
@@ -299,6 +310,8 @@ class AnswerPanelWindow(
                         clearSelectionToken = clearSelection.intValue,
                         onComposerTopChanged = { composerTopPx = it },
                         onErrorActionsTopChanged = { errorActionsTopPx = it },
+                        onToggleQuickMode = callbacks.onToggleQuickMode,
+                        onModeChipBoundsChanged = { modeChipBounds = it },
                         dark = panelState.value.darkTheme,
                     )
                 }
@@ -906,6 +919,11 @@ class AnswerPanelWindow(
     @VisibleForTesting
     internal val errorActionsTopForTest: Float
         get() = errorActionsTopPx
+
+    /** The mode chip rectangle in content pixels, as the composition last reported it. */
+    @VisibleForTesting
+    internal val modeChipBoundsForTest: Rect?
+        get() = modeChipBounds
 
     @Suppress("DEPRECATION")
     @VisibleForTesting

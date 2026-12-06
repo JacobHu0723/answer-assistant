@@ -8,8 +8,10 @@ import com.jacob.answerassistant.capture.CaptureSessionHolder
 import com.jacob.answerassistant.data.onboarding.DragHintSeenStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
+import com.jacob.answerassistant.data.settings.SettingsWriter
 import com.jacob.answerassistant.session.SessionManager
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -39,13 +41,23 @@ class OverlaySettingsObserverTest {
         override val settings: StateFlow<AppSettings> = state
     }
 
+    private class RecordingWriter : SettingsWriter {
+        val writes = mutableListOf<Boolean>()
+        override suspend fun setQuickMode(enabled: Boolean) {
+            writes += enabled
+        }
+    }
+
     private fun newController(
         settings: FakeSettingsSource,
         scope: TestScope,
+        writer: RecordingWriter = RecordingWriter(),
+        sessionManager: SessionManager = mockk(relaxed = true),
     ): OverlayController = OverlayController(
         context = ApplicationProvider.getApplicationContext<Context>(),
-        sessionManager = mockk<SessionManager>(relaxed = true),
+        sessionManager = sessionManager,
         settingsSource = settings,
+        settingsWriter = writer,
         captureSessionHolder = CaptureSessionHolder(),
         scope = scope,
         dragHintSeenStore = object : DragHintSeenStore {
@@ -88,5 +100,54 @@ class OverlaySettingsObserverTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertThat(controller.quickModeForTest).isTrue()
+    }
+
+    @Test
+    fun toggling_from_the_panel_flips_the_mode_and_writes_it() {
+        val settings = FakeSettingsSource(AppSettings(defaultProviderId = "deepseek", quickMode = true))
+        val writer = RecordingWriter()
+        val scope = TestScope(StandardTestDispatcher())
+        val controller = newController(settings, scope, writer)
+        scope.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        controller.toggleQuickModeForTest()
+        scope.advanceUntilIdle()
+
+        assertThat(controller.quickModeForTest).isFalse()
+        assertThat(writer.writes).containsExactly(false)
+    }
+
+    @Test
+    fun two_quick_taps_land_back_on_the_original_mode() {
+        val settings = FakeSettingsSource(AppSettings(defaultProviderId = "deepseek", quickMode = false))
+        val writer = RecordingWriter()
+        val scope = TestScope(StandardTestDispatcher())
+        val controller = newController(settings, scope, writer)
+        scope.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        controller.toggleQuickModeForTest()
+        controller.toggleQuickModeForTest()
+        scope.advanceUntilIdle()
+
+        assertThat(controller.quickModeForTest).isFalse()
+        assertThat(writer.writes).containsExactly(true, false).inOrder()
+    }
+
+    @Test
+    fun tapping_the_mode_chip_never_touches_the_running_stream() {
+        val settings = FakeSettingsSource(AppSettings(defaultProviderId = "deepseek", quickMode = true))
+        val sessionManager = mockk<SessionManager>(relaxed = true)
+        val scope = TestScope(StandardTestDispatcher())
+        val controller = newController(settings, scope, RecordingWriter(), sessionManager)
+        scope.advanceUntilIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        controller.toggleQuickModeForTest()
+        scope.advanceUntilIdle()
+
+        verify(exactly = 0) { sessionManager.stop() }
+        verify(exactly = 0) { sessionManager.sendFollowUp(any(), any()) }
     }
 }

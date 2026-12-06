@@ -14,6 +14,7 @@ import com.jacob.answerassistant.capture.CaptureSessionHolder
 import com.jacob.answerassistant.data.onboarding.DragHintSeenStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
+import com.jacob.answerassistant.data.settings.SettingsWriter
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
 import com.jacob.answerassistant.session.di.ApplicationScope
@@ -44,6 +45,7 @@ class OverlayController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sessionManager: SessionManager,
     private val settingsSource: SettingsSource,
+    private val settingsWriter: SettingsWriter,
     private val captureSessionHolder: CaptureSessionHolder,
     @ApplicationScope private val scope: CoroutineScope,
     dragHintSeenStore: DragHintSeenStore,
@@ -515,6 +517,18 @@ class OverlayController @Inject constructor(
         panel?.render(panelUiState())
     }
 
+    /**
+     * The prototype's `toggleQuickMode()`: the panel chip and the settings switch are one control.
+     * The local flag flips first so the chip answers the tap immediately; the settings stream then
+     * echoes the same value back. Only the next request reads it, so a running stream is untouched.
+     */
+    private fun toggleQuickMode() {
+        val next = !quickMode
+        quickMode = next
+        renderPanel()
+        scope.launch { settingsWriter.setQuickMode(next) }
+    }
+
     private fun panelUiState() = PanelUiState(
         session = sessionState,
         lastAnswer = lastAnswer,
@@ -589,6 +603,7 @@ class OverlayController @Inject constructor(
         onRetry = { retryPanelRequest() },
         onClose = { exitOverlay() },
         onOpenSettings = { actions.onOpenSettings() },
+        onToggleQuickMode = { toggleQuickMode() },
     )
 
     /**
@@ -627,6 +642,9 @@ class OverlayController @Inject constructor(
     @VisibleForTesting
     internal val quickModeForTest: Boolean
         get() = quickMode
+
+    @VisibleForTesting
+    internal fun toggleQuickModeForTest() = toggleQuickMode()
 }
 
 /**

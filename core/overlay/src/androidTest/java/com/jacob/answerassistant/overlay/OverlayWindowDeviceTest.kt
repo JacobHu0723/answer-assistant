@@ -439,6 +439,73 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun tapping_the_mode_chip_toggles_without_moving_the_panel() {
+        var toggles = 0
+        val window = AnswerPanelWindow(
+            context,
+            AnswerPanelWindow.Callbacks(onToggleQuickMode = { toggles++ }),
+        )
+        panel = window
+        onMain { window.show(PanelUiState(quickMode = true)) }
+        awaitLaidOut(window)
+        settle()
+
+        val chip = requireNotNull(window.modeChipBoundsForTest) { "the chip must be measured" }
+        val x = window.contentX + chip.center.x
+        val y = window.contentY + chip.center.y
+        val startX = window.windowX
+        tap(x, y)
+        settle()
+
+        assertEquals("one tap must toggle once", 1, toggles)
+        assertEquals("a tap on the chip must not move the panel", startX, window.windowX)
+    }
+
+    @Test
+    fun dragging_from_the_mode_chip_neither_moves_nor_clicks() {
+        var toggles = 0
+        val window = AnswerPanelWindow(
+            context,
+            AnswerPanelWindow.Callbacks(onToggleQuickMode = { toggles++ }),
+        )
+        panel = window
+        onMain { window.show(PanelUiState(quickMode = true)) }
+        awaitLaidOut(window)
+        settle()
+
+        val chip = requireNotNull(window.modeChipBoundsForTest) { "the chip must be measured" }
+        val x = window.contentX + chip.center.x
+        val y = window.contentY + chip.center.y
+        val startX = window.windowX
+        swipe(x, y, x + context.dp(160f), y)
+        settle()
+
+        assertEquals("a press starting on the chip is a tap, never a drag", startX, window.windowX)
+        assertEquals("a moved press must not click the chip", 0, toggles)
+    }
+
+    @Test
+    fun tapping_the_mode_chip_blurs_the_composer() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState()) }
+        awaitLaidOut(window)
+        settle()
+
+        val inputX = window.contentX + window.windowWidth / 2f
+        val inputY = (window.contentY + window.windowHeight - context.dp(40f)).toFloat()
+        tap(inputX, inputY)
+        settle(1200)
+        assertTrue(window.isComposerFocused)
+
+        val chip = requireNotNull(window.modeChipBoundsForTest) { "the chip must be measured" }
+        tap(window.contentX + chip.center.x, window.contentY + chip.center.y)
+        settle()
+
+        assertFalse("the chip is a header button; it must release the composer", window.isComposerFocused)
+    }
+
+    @Test
     fun tapping_input_row_makes_window_focusable_for_ime() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
