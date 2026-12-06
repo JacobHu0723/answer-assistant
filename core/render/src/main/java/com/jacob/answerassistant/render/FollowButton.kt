@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -74,13 +76,28 @@ internal fun FollowButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(
-                elevation = SHADOW_ELEVATION,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = colors.shadow,
-                spotColor = colors.shadow,
-            )
+            .drawBehind {
+                // The prototype's `box-shadow: 0 8px 20px rgba(120, 66, 86, .16)`. A platform
+                // elevation shadow is too faint at this size and follows the virtual light
+                // instead of a fixed downward offset, so the drop shadow is painted here.
+                val centre = Offset(size.width / 2f, size.height / 2f + SHADOW_OFFSET.toPx())
+                val radius = size.minDimension / 2f + SHADOW_SPREAD.toPx()
+                val shadow = colors.shadow.copy(alpha = SHADOW_ALPHA)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to shadow,
+                            0.62f to shadow,
+                            0.82f to shadow.copy(alpha = shadow.alpha * 0.45f),
+                            1f to shadow.copy(alpha = 0f),
+                        ),
+                        center = centre,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = centre,
+                )
+            }
             .clip(CircleShape)
             .background(colors.cardSolid)
             .border(width = 1.dp, color = colors.line, shape = CircleShape)
@@ -107,7 +124,11 @@ private const val PRESS_MS = 120
 private const val PRESSED_SCALE = 0.92f
 private val BUTTON_SIZE = 40.dp
 private val ICON_SIZE = 18.dp
-private val SHADOW_ELEVATION = 8.dp
+
+/** The prototype's `0 8px 20px rgba(120, 66, 86, .16)`, painted as a radial falloff. */
+private val SHADOW_OFFSET = 8.dp
+private val SHADOW_SPREAD = 12.dp
+private const val SHADOW_ALPHA = 0.16f
 
 /** The prototype's `translateY(6px)` to `translateY(0)` on show. */
 private val LIFT_DP = 6.dp
