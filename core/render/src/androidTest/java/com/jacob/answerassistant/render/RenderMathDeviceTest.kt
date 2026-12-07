@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.render
 
+import android.os.SystemClock
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -121,6 +122,90 @@ class RenderMathDeviceTest {
         assertEquals("成本 \\${'$'}5，单位 ${'$'}V⋅min/r${'$'}", report)
     }
 
+    @Test
+    fun a_wide_display_formula_shows_that_it_can_scroll() {
+        withPage { webView ->
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
+            )
+
+            val before = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":true")
+            assertTrue("a formula wider than the card must be marked scrollable, saw $before",
+                before.contains("\"scrollable\":true"))
+            assertFalse("the fade must show until the reader reaches the end, saw $before",
+                before.contains("\"atEnd\":true"))
+            assertFalse("the right edge must fade while scrollable, saw $before",
+                before.contains("\"mask\":\"none\""))
+
+            evalJs(webView, SCROLL_MATH_TO_END_SCRIPT)
+            val atEnd = evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            assertTrue("the fade must disappear at the end, saw $atEnd",
+                atEnd.contains("\"atEnd\":true"))
+            assertTrue("the mask must be removed at the end, saw $atEnd",
+                atEnd.contains("\"mask\":\"none\""))
+
+            evalJs(webView, SCROLL_MATH_TO_START_SCRIPT)
+            val back = evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            assertFalse("scrolling back must bring the fade back, saw $back",
+                back.contains("\"atEnd\":true"))
+            assertFalse("scrolling back must restore the mask, saw $back",
+                back.contains("\"mask\":\"none\""))
+        }
+    }
+
+    @Test
+    fun a_formula_that_fits_has_no_fade() {
+        withPage { webView ->
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote("\$\$x^2 + y^2 = z^2\$\$")}, false); 'ok'",
+            )
+
+            val state = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":false")
+            assertFalse("a formula that fits must not be marked scrollable, saw $state",
+                state.contains("\"scrollable\":true"))
+            assertTrue("a formula that fits must keep its right edge, saw $state",
+                state.contains("\"mask\":\"none\""))
+        }
+    }
+
+    @Test
+    fun the_question_card_never_offers_a_horizontal_scroll() {
+        // The question card's WebView drops touch, so a scroll hint there would promise a
+        // gesture the reader cannot perform.
+        withPage { webView ->
+            evalJs(webView, "window.AnswerRender.setQuestion(true); 'ok'")
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
+            )
+
+            val state = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":false")
+            assertFalse("the question card must not be marked scrollable, saw $state",
+                state.contains("\"scrollable\":true"))
+            assertTrue("the question card must show no fade, saw $state",
+                state.contains("\"mask\":\"none\""))
+        }
+    }
+
+    @Test
+    fun a_streamed_render_keeps_the_scroll_mark() {
+        // Every chunk re-renders and rebuilds the formula nodes; the mark must be recomputed.
+        withPage { webView ->
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
+            )
+            awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":true")
+
+            evalJs(webView, "window.AnswerRender.appendChunk('\\n\\n补充说明。'); 'ok'")
+            val state = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":true")
+            assertTrue("a re-rendered formula must be re-marked, saw $state",
+                state.contains("\"scrollable\":true"))
+        }
+    }
+
     private fun normalizeInline(text: String): String {
         val script = "JSON.stringify({text: window.AnswerMath.normalizeInlineMath(" +
             JSONObject.quote(text) + ")})"
@@ -173,6 +258,64 @@ class RenderMathDeviceTest {
         return raw
     }
 
+    /** Loads the page once and hands the live WebView to [block], then tears it down. */
+    private fun withPage(block: (WebView) -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val latch = CountDownLatch(1)
+        var webView: WebView? = null
+        instrumentation.runOnMainSync {
+            val view = WebView(instrumentation.targetContext)
+            webView = view
+            view.settings.javaScriptEnabled = true
+            view.settings.allowFileAccess = true
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    latch.countDown()
+                }
+            }
+            view.loadUrl(PAGE)
+        }
+        val loaded = latch.await(15, TimeUnit.SECONDS)
+        try {
+            assertTrue("the page did not finish loading", loaded)
+            block(webView!!)
+        } finally {
+            instrumentation.runOnMainSync { webView?.destroy() }
+        }
+    }
+
+    /** Evaluates [script] and decodes the JSON-encoded string it returns. */
+    private fun evalJs(webView: WebView, script: String): String {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val latch = CountDownLatch(1)
+        var raw = "null"
+        instrumentation.runOnMainSync {
+            webView.evaluateJavascript(script) { value ->
+                raw = value
+                latch.countDown()
+            }
+        }
+        assertTrue("evaluateJavascript timed out for: $script", latch.await(5, TimeUnit.SECONDS))
+        return JSONTokener(raw).nextValue() as? String ?: raw
+    }
+
+    /** Polls [script] until its decoded result contains [needle], or the timeout expires. */
+    private fun awaitJsContains(
+        webView: WebView,
+        script: String,
+        needle: String,
+        timeoutMs: Long = 5_000,
+    ): String {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var last = ""
+        while (SystemClock.uptimeMillis() < deadline) {
+            last = evalJs(webView, script)
+            if (last.contains(needle)) return last
+            Thread.sleep(50)
+        }
+        return last
+    }
+
     private data class Report(val katex: Int, val em: Int, val red: Int, val visible: String, val text: String) {
         companion object {
             fun parse(raw: String): Report {
@@ -192,6 +335,23 @@ class RenderMathDeviceTest {
 
     private companion object {
         const val PAGE = "file:///android_asset/render/index.html"
+
+        const val WIDE_FORMULA =
+            "\$\$U_{d0} = C_e n + I_{dL} R = 0.127 \\times 500 + 10 \\times 2 " +
+                "= 63.5 + 20 = 83.5\\text{V}\$\$"
+        const val MATH_SCROLL_STATE_SCRIPT =
+            "(function(){var b=document.querySelector('.katex-display');" +
+                "if(!b){return '{\"missing\":true}';}" +
+                "var s=getComputedStyle(b);" +
+                "return JSON.stringify({scrollable:b.classList.contains('is-scrollable')," +
+                "atEnd:b.classList.contains('is-scrolled-end')," +
+                "mask:s.maskImage||s.webkitMaskImage||'none'});})()"
+        const val SCROLL_MATH_TO_END_SCRIPT =
+            "(function(){var b=document.querySelector('.katex-display');" +
+                "b.scrollLeft=b.scrollWidth;b.dispatchEvent(new Event('scroll'));return 'ok';})()"
+        const val SCROLL_MATH_TO_START_SCRIPT =
+            "(function(){var b=document.querySelector('.katex-display');" +
+                "b.scrollLeft=0;b.dispatchEvent(new Event('scroll'));return 'ok';})()"
 
         val SAMPLE = """
             输入偏差 ${'$'}U_i^*-0${'$'} 使 ${'$'}U_c${'$'} 饱和，

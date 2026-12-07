@@ -264,6 +264,21 @@
             overflow-y: hidden;
             padding: 2px 0;
         }
+
+        /*
+         * A display formula wider than the card scrolls horizontally. Android's scrollbars are
+         * overlay-only and invisible at rest, so the formula reads as cut off; the fade marks
+         * that there is more to the right, and is dropped once the reader reaches the end.
+         */
+        .katex-display.is-scrollable {
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+        }
+
+        .katex-display.is-scrollable.is-scrolled-end {
+            -webkit-mask-image: none;
+            mask-image: none;
+        }
     </style>
 </head>
 <body>

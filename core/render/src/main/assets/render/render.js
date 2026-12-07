@@ -212,6 +212,33 @@
     }
 
     /**
+     * Marks display formulas that scroll horizontally so the page can fade their right edge.
+     * The question card cannot scroll (its WebView drops touch), so it never gets the mark.
+     */
+    function updateMathScrollState() {
+        var isQuestion = document.documentElement.getAttribute('data-question') === 'true';
+        var blocks = content.querySelectorAll('.katex-display');
+        for (var i = 0; i < blocks.length; i += 1) {
+            var block = blocks[i];
+            var scrollable = !isQuestion && block.scrollWidth > block.clientWidth + 1;
+            var atEnd = block.scrollLeft + block.clientWidth >= block.scrollWidth - 1;
+            block.classList.toggle('is-scrollable', scrollable);
+            block.classList.toggle('is-scrolled-end', scrollable && atEnd);
+        }
+    }
+
+    /**
+     * Recomputes the scroll marks after the next two frames, without touching the height
+     * report: a variant or question-card switch changes the type scale, and with it which
+     * formulas overflow.
+     */
+    function scheduleMathScrollState() {
+        window.requestAnimationFrame(function () {
+            window.requestAnimationFrame(updateMathScrollState);
+        });
+    }
+
+    /**
      * Waits two animation frames after a render so layout and KaTeX DOM work are done
      * before measuring. Coalesces overlapping requests into a single report.
      */
@@ -223,6 +250,7 @@
         window.requestAnimationFrame(function () {
             window.requestAnimationFrame(function () {
                 heightReportScheduled = false;
+                updateMathScrollState();
                 reportContentHeight();
             });
         });
@@ -409,6 +437,8 @@
      */
     function setVariant(detail) {
         document.documentElement.setAttribute('data-variant', detail ? 'detail' : 'panel');
+        // The variant changes the type scale, so which formulas overflow changes with it.
+        scheduleMathScrollState();
     }
 
     /** Background only: drops the page's own fill so the host's glass surface shows through. */
@@ -425,6 +455,8 @@
     function setQuestion(question) {
         document.documentElement.setAttribute(
             'data-question', question ? 'true' : 'false');
+        // The question card drops the scroll mark entirely, so the classes must be recomputed.
+        scheduleMathScrollState();
     }
 
     window.addEventListener('scroll', function () {
@@ -436,6 +468,9 @@
     }, { passive: true });
 
     document.addEventListener('selectionchange', reportSelectionState);
+
+    // Scroll does not bubble; capture catches the horizontal scroll of a display formula.
+    content.addEventListener('scroll', updateMathScrollState, true);
 
     window.AnswerRender = {
         setMarkdown: setMarkdown,
