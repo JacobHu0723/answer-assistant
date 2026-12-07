@@ -59,7 +59,80 @@ class RenderMathDeviceTest {
         assertEquals("the emphasis between the prices must survive", 1, report.em)
     }
 
+    @Test
+    fun middle_dot_inside_text_renders_without_error() {
+        // Exact stored question of session 1f84ef26-13c5-4d81-86d9-8ac685dc7f34.
+        val report = renderAndInspect("${'$'}C_e=0.127\\text{V·min/r}${'$'}")
+
+        assertEquals("the formula must render", 1, report.katex)
+        assertEquals("no KaTeX error node may appear", 0, report.red)
+        assertFalse("no control-word source may leak", report.text.contains("\\cdotp"))
+        assertTrue("the middle dot must be the math operator", report.text.contains('⋅'))
+    }
+
+    @Test
+    fun middle_dot_in_an_answer_body_renders_without_error() {
+        // Exact answer-body formula of the same session.
+        val report = renderAndInspect(
+            "${'$'}\\alpha=\\dfrac{U_{nm}^*}{n_N}=\\dfrac{15}{1500}=0.01\\ \\text{V·min/r}${'$'}"
+        )
+
+        assertEquals(1, report.katex)
+        assertEquals(0, report.red)
+        assertFalse(report.text.contains("\\cdotp"))
+    }
+
+    @Test
+    fun middle_dot_in_display_math_renders_without_error() {
+        val report = renderAndInspect("${'$'}${'$'}C_e=0.127\\text{V·min/r}${'$'}${'$'}")
+
+        assertEquals(1, report.katex)
+        assertEquals(0, report.red)
+        assertFalse(report.text.contains("\\cdotp"))
+    }
+
+    @Test
+    fun middle_dot_outside_math_and_inside_code_is_untouched() {
+        val report = renderAndInspect("单位是 V·min/r，行内 `${'$'}a·b${'$'}`，公式 ${'$'}c·d${'$'}。")
+
+        assertTrue("prose keeps its middle dot", report.text.contains("V·min/r"))
+        assertTrue("the code span keeps its source", report.text.contains("\$a·b\$"))
+        assertEquals("only the formula outside code renders", 1, report.katex)
+        assertEquals(0, report.red)
+    }
+
+    @Test
+    fun escaped_dollar_amounts_are_not_normalized() {
+        // `\$` is not a delimiter, so the middle dot between the escaped dollars must survive
+        // while the real formula's dot is normalized.
+        val report = normalizeInline("\\${'$'}a·b\\${'$'} 与 ${'$'}c·d${'$'}")
+
+        assertEquals("\\${'$'}a·b\\${'$'} 与 ${'$'}c⋅d${'$'}", report)
+    }
+
+    private fun normalizeInline(text: String): String {
+        val script = "JSON.stringify({text: window.AnswerMath.normalizeInlineMath(" +
+            JSONObject.quote(text) + ")})"
+        val payload = JSONTokener(runScript(script)).nextValue() as String
+        return JSONObject(payload).getString("text")
+    }
+
     private fun renderAndInspect(markdown: String): Report {
+        val script = buildString {
+            append("window.AnswerRender.setMarkdown(")
+            append(JSONObject.quote(markdown))
+            append(", false);")
+            append("JSON.stringify({")
+            append("katex: document.querySelectorAll('.katex').length,")
+            append("em: document.querySelectorAll('em').length,")
+            append("red: document.querySelectorAll('mstyle[mathcolor=\"#cc0000\"]').length,")
+            append("text: document.getElementById('content').textContent")
+            append("})")
+        }
+        return Report.parse(runScript(script))
+    }
+
+    private fun runScript(script: String): String {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val latch = CountDownLatch(1)
         var raw = "null"
@@ -71,7 +144,7 @@ class RenderMathDeviceTest {
             webView.settings.allowFileAccess = true
             webView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    view.evaluateJavascript(scriptFor(markdown)) { value ->
+                    view.evaluateJavascript(script) { value ->
                         raw = value
                         latch.countDown()
                     }
@@ -80,10 +153,10 @@ class RenderMathDeviceTest {
             webView.loadUrl(PAGE)
         }
         assertTrue("the page did not finish rendering", latch.await(15, TimeUnit.SECONDS))
-        return Report.parse(raw)
+        return raw
     }
 
-    private data class Report(val katex: Int, val em: Int, val text: String) {
+    private data class Report(val katex: Int, val em: Int, val red: Int, val text: String) {
         companion object {
             fun parse(raw: String): Report {
                 // evaluateJavascript returns a JSON-encoded string holding our JSON payload.
@@ -92,6 +165,7 @@ class RenderMathDeviceTest {
                 return Report(
                     katex = json.getInt("katex"),
                     em = json.getInt("em"),
+                    red = json.getInt("red"),
                     text = json.getString("text"),
                 )
             }
@@ -105,16 +179,5 @@ class RenderMathDeviceTest {
             输入偏差 ${'$'}U_i^*-0${'$'} 使 ${'$'}U_c${'$'} 饱和，
             稳态时 ${'$'}U_n=U_n^*${'$'} 被给定钳制。
         """.trimIndent()
-
-        fun scriptFor(markdown: String) = buildString {
-            append("window.AnswerRender.setMarkdown(")
-            append(JSONObject.quote(markdown))
-            append(", false);")
-            append("JSON.stringify({")
-            append("katex: document.querySelectorAll('.katex').length,")
-            append("em: document.querySelectorAll('em').length,")
-            append("text: document.getElementById('content').textContent")
-            append("})")
-        }
     }
 }

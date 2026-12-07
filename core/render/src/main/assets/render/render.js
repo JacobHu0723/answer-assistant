@@ -104,6 +104,7 @@
         // two text nodes, leaving the raw source on screen. Code spans are still stashed here.
         if (window.AnswerMath) {
             stripped = window.AnswerMath.escapeInlineMath(stripped);
+            stripped = window.AnswerMath.normalizeInlineMath(stripped);
         }
 
         stripped = stripped.replace(/\u0001STASH(\d+)\u0001/g, function (match, index) {
@@ -120,7 +121,10 @@
         blocks.forEach(function (body, index) {
             var html;
             try {
-                html = window.katex.renderToString(body.trim(), {
+                var source = window.AnswerMath
+                    ? window.AnswerMath.normalizeMathBody(body)
+                    : body;
+                html = window.katex.renderToString(source.trim(), {
                     displayMode: true,
                     throwOnError: false,
                     strict: false

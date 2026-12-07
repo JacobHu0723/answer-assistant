@@ -17,6 +17,8 @@
     // except inside `\text{…}`, where Chinese is the point.
     var TEXT_GROUP = /\\text\s*\{[^{}]*\}/g;
     var NOT_MATH = /[\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+    var MIDDLE_DOT = /\u00B7/g;
+    var MATH_MIDDLE_DOT = '\u22C5';
 
     /**
      * Whether a `$…$` body is a formula rather than two dollar signs that happen to bracket
@@ -49,5 +51,34 @@
         });
     }
 
-    global.AnswerMath = { escapeInlineMath: escapeInlineMath, looksLikeMath: looksLikeMath };
+    /**
+     * KaTeX 0.16.11 registers U+00B7 as a macro that expands to `\cdotp`, which is undefined in
+     * text mode; inside `\text{…}` it therefore paints the literal source in red. U+22C5 has no
+     * such macro and renders as the same dot in both modes.
+     */
+    function normalizeMathBody(body) {
+        return String(body).replace(MIDDLE_DOT, MATH_MIDDLE_DOT);
+    }
+
+    /**
+     * Applies `normalizeMathBody` to every complete `$…$` pair the same way `escapeInlineMath`
+     * walks them: a source-escaped `\$` is not a delimiter, and a body that is not a formula
+     * (`价格 $5 … $10`) is left alone.
+     */
+    function normalizeInlineMath(text) {
+        return String(text).replace(INLINE_MATH, function (match, body, offset, whole) {
+            var escapedDollar = offset > 0 && whole.charAt(offset - 1) === '\\';
+            if (escapedDollar || !looksLikeMath(body)) {
+                return match;
+            }
+            return '$' + normalizeMathBody(body) + '$';
+        });
+    }
+
+    global.AnswerMath = {
+        escapeInlineMath: escapeInlineMath,
+        looksLikeMath: looksLikeMath,
+        normalizeMathBody: normalizeMathBody,
+        normalizeInlineMath: normalizeInlineMath
+    };
 })(typeof window !== 'undefined' ? window : this);
