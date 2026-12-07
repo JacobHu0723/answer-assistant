@@ -41,7 +41,7 @@
   - `window.AnswerMath.normalizeMathBody(body: string): string` — 把 U+00B7 全部替换为 U+22C5。
   - `window.AnswerMath.normalizeInlineMath(text: string): string` — 对每个完整 `$…$` 对（跳过源文已转义的 `\$`、跳过 `looksLikeMath(body)` 为假的体）替换其体内的 U+00B7。
 
-- [x] **Step 1: 扩展仪器测试的 Report，并写四条失败用例**
+- [x] **Step 1: 扩展仪器测试的 Report，并写六条失败用例**
 
 在 `RenderMathDeviceTest` 的 `scriptFor` 里加一项统计，并让 `Report` 解析它：
 
@@ -113,7 +113,7 @@ fun escaped_dollar_amounts_are_not_normalized() {
 
 Run: `./gradlew.bat :core:render:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jacob.answerassistant.render.RenderMathDeviceTest`
 
-Expected: `tests=9 failures=3` —— 前三条（题目卡、答案正文、display）因 `red > 0` 且 `text.contains("\cdotp")` 失败。后两条是回归护栏，此时就应通过；若它们也红，说明测试写错了。若前三条通过，说明测试没测到目标行为，停下来检查。
+Expected: `tests=10 failures=5` —— 前三条（题目卡、答案正文、display）因 `red > 0` 且 `text.contains("\cdotp")` 失败。后两条是回归护栏，此时就应通过；若它们也红，说明测试写错了。若前三条通过，说明测试没测到目标行为，停下来检查。
 
 - [x] **Step 3: 实现 `math.js` 的两个函数**
 
@@ -183,7 +183,7 @@ if (window.AnswerMath) {
 
 Run: `./gradlew.bat :core:render:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jacob.answerassistant.render.RenderMathDeviceTest`
 
-Expected: `tests=9 failures=0 errors=0`。
+Expected: `tests=10 failures=0 errors=0`。
 
 - [x] **Step 6: 全量单测**
 
@@ -195,7 +195,7 @@ Expected: `BUILD SUCCESSFUL`，`failures 0`。
 
 Run: `./gradlew.bat :app:installDebug`，打开历史 → `3-10 根据 ASR、ACR 的作用回答（均 PI）` → 解答详情。题目卡的 `C_e=0.127V⋅min/r` 与答案正文的 `0.01 V⋅min/r` 均无红字、无 `\cdotp`；截图与结论记入 `.superpowers/sdd/2026-12-07-katex-middle-dot/progress.md`。
 
-- [ ] **Step 8: 提交**
+- [x] **Step 8: 提交**
 
 ```bash
 git add core/render/src/main/assets/render/math.js \

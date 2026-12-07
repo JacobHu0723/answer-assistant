@@ -19,6 +19,19 @@
     var NOT_MATH = /[\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
     var MIDDLE_DOT = /\u00B7/g;
     var MATH_MIDDLE_DOT = '\u22C5';
+    // A `$` the source escaped (`\$5`) is literal text, not a delimiter. It is swapped out before
+    // pairing so it cannot consume the opening `$` of a later formula
+    // (`\u6210\u672C \$5\uFF0C\u5355\u4F4D $V\u00B7min/r$`), then restored unchanged.
+    var ESCAPED_DOLLAR = /\\\$/g;
+    var ESCAPED_DOLLAR_TOKEN = '\u0002ESCDOLLAR\u0002';
+
+    function maskEscapedDollars(text) {
+        return String(text).replace(ESCAPED_DOLLAR, ESCAPED_DOLLAR_TOKEN);
+    }
+
+    function unmaskEscapedDollars(text) {
+        return String(text).split(ESCAPED_DOLLAR_TOKEN).join('\\$');
+    }
 
     /**
      * Whether a `$…$` body is a formula rather than two dollar signs that happen to bracket
@@ -36,12 +49,13 @@
     /**
      * Escapes `*` and `_` inside every complete inline formula. A character that already carries
      * a backslash is left alone: doubling it would turn `\*` into `\\*`, a fresh emphasis run.
-     * A `$` the source already escaped (`\$5`) is not a delimiter and is skipped.
+     * A `$` the source already escaped (`\$5`) is masked out before pairing, so it is neither a
+     * delimiter nor an opening delimiter for the next formula.
      */
     function escapeInlineMath(text) {
-        return String(text).replace(INLINE_MATH, function (match, body, offset, whole) {
-            var escapedDollar = offset > 0 && whole.charAt(offset - 1) === '\\';
-            if (escapedDollar || !looksLikeMath(body)) {
+        var masked = maskEscapedDollars(text);
+        var escaped = masked.replace(INLINE_MATH, function (match, body) {
+            if (!looksLikeMath(body)) {
                 return match;
             }
             return '$' + body.replace(/[*_]/g, function (mark, markOffset, markWhole) {
@@ -49,6 +63,7 @@
                 return alreadyEscaped ? mark : '\\' + mark;
             }) + '$';
         });
+        return unmaskEscapedDollars(escaped);
     }
 
     /**
@@ -62,17 +77,18 @@
 
     /**
      * Applies `normalizeMathBody` to every complete `$…$` pair the same way `escapeInlineMath`
-     * walks them: a source-escaped `\$` is not a delimiter, and a body that is not a formula
-     * (`价格 $5 … $10`) is left alone.
+     * walks them: a source-escaped `\$` is masked out before pairing, and a body that is not a
+     * formula (`价格 $5 … $10`) is left alone.
      */
     function normalizeInlineMath(text) {
-        return String(text).replace(INLINE_MATH, function (match, body, offset, whole) {
-            var escapedDollar = offset > 0 && whole.charAt(offset - 1) === '\\';
-            if (escapedDollar || !looksLikeMath(body)) {
+        var masked = maskEscapedDollars(text);
+        var normalized = masked.replace(INLINE_MATH, function (match, body) {
+            if (!looksLikeMath(body)) {
                 return match;
             }
             return '$' + normalizeMathBody(body) + '$';
         });
+        return unmaskEscapedDollars(normalized);
     }
 
     global.AnswerMath = {

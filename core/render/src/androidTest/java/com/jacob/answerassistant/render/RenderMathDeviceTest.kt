@@ -53,10 +53,11 @@ class RenderMathDeviceTest {
     fun dollar_amounts_do_not_swallow_real_emphasis() {
         // Two prices read as one `$…$` span. Its body is Chinese prose, not a formula, so the
         // escaping must leave the emphasis alone and KaTeX must not be handed a price range.
-        val report = renderAndInspect("价格 ${'$'}5 和 *重点* 到 ${'$'}10。")
+        val report = renderAndInspect("价格 ${'$'}5·6 和 *重点* 到 ${'$'}10。")
 
         assertEquals("a pair of prices is not a formula", 0, report.katex)
         assertEquals("the emphasis between the prices must survive", 1, report.em)
+        assertTrue("a middle dot outside math keeps its character", report.text.contains("5·6"))
     }
 
     @Test
@@ -67,7 +68,7 @@ class RenderMathDeviceTest {
         assertEquals("the formula must render", 1, report.katex)
         assertEquals("no KaTeX error node may appear", 0, report.red)
         assertFalse("no control-word source may leak", report.text.contains("\\cdotp"))
-        assertTrue("the middle dot must be the math operator", report.text.contains('⋅'))
+        assertTrue("the visible glyph must be the math operator", report.visible.contains('⋅'))
     }
 
     @Test
@@ -80,6 +81,7 @@ class RenderMathDeviceTest {
         assertEquals(1, report.katex)
         assertEquals(0, report.red)
         assertFalse(report.text.contains("\\cdotp"))
+        assertTrue("the visible glyph must be the math operator", report.visible.contains('⋅'))
     }
 
     @Test
@@ -110,6 +112,15 @@ class RenderMathDeviceTest {
         assertEquals("\\${'$'}a·b\\${'$'} 与 ${'$'}c⋅d${'$'}", report)
     }
 
+    @Test
+    fun an_escaped_dollar_does_not_consume_the_next_formula() {
+        // The escaped `$` must not pair with the next formula's opening `$`; otherwise the
+        // formula after it is left unnormalized.
+        val report = normalizeInline("成本 \\${'$'}5，单位 ${'$'}V·min/r${'$'}")
+
+        assertEquals("成本 \\${'$'}5，单位 ${'$'}V⋅min/r${'$'}", report)
+    }
+
     private fun normalizeInline(text: String): String {
         val script = "JSON.stringify({text: window.AnswerMath.normalizeInlineMath(" +
             JSONObject.quote(text) + ")})"
@@ -126,6 +137,8 @@ class RenderMathDeviceTest {
             append("katex: document.querySelectorAll('.katex').length,")
             append("em: document.querySelectorAll('em').length,")
             append("red: document.querySelectorAll('mstyle[mathcolor=\"#cc0000\"]').length,")
+            append("visible: Array.from(document.querySelectorAll('.katex-html'))")
+            append(".map(function (n) { return n.textContent; }).join(''),")
             append("text: document.getElementById('content').textContent")
             append("})")
         }
@@ -136,13 +149,15 @@ class RenderMathDeviceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val latch = CountDownLatch(1)
         var raw = "null"
+        var webView: WebView? = null
         // No Activity: the page only needs a WebView with a Looper, and launching an Activity
         // from an instrumentation process is refused by some OEM background-start policies.
         instrumentation.runOnMainSync {
-            val webView = WebView(instrumentation.targetContext)
-            webView.settings.javaScriptEnabled = true
-            webView.settings.allowFileAccess = true
-            webView.webViewClient = object : WebViewClient() {
+            val view = WebView(instrumentation.targetContext)
+            webView = view
+            view.settings.javaScriptEnabled = true
+            view.settings.allowFileAccess = true
+            view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     view.evaluateJavascript(script) { value ->
                         raw = value
@@ -150,13 +165,15 @@ class RenderMathDeviceTest {
                     }
                 }
             }
-            webView.loadUrl(PAGE)
+            view.loadUrl(PAGE)
         }
-        assertTrue("the page did not finish rendering", latch.await(15, TimeUnit.SECONDS))
+        val finished = latch.await(15, TimeUnit.SECONDS)
+        instrumentation.runOnMainSync { webView?.destroy() }
+        assertTrue("the page did not finish rendering", finished)
         return raw
     }
 
-    private data class Report(val katex: Int, val em: Int, val red: Int, val text: String) {
+    private data class Report(val katex: Int, val em: Int, val red: Int, val visible: String, val text: String) {
         companion object {
             fun parse(raw: String): Report {
                 // evaluateJavascript returns a JSON-encoded string holding our JSON payload.
@@ -166,6 +183,7 @@ class RenderMathDeviceTest {
                     katex = json.getInt("katex"),
                     em = json.getInt("em"),
                     red = json.getInt("red"),
+                    visible = json.getString("visible"),
                     text = json.getString("text"),
                 )
             }
