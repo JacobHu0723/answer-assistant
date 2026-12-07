@@ -129,6 +129,7 @@ git commit -m "fix: draw the follow button's drop shadow instead of an elevation
 
 - [x] `./gradlew.bat test` 全量绿。
 - [x] `./gradlew.bat :core:render:connectedDebugAndroidTest` → `RenderMathDeviceTest` 4/4 绿。
-- [ ] `./gradlew.bat :app:installDebug`，打开浮窗与解答详情页：公式渲染为 KaTeX，无 `$`、无整段斜体。
-- [ ] 截图核对按钮投影：浮窗内按钮下缘有柔和阴影；切深色主题再看一次。
-- [ ] 截图与像素测量记入 `.superpowers/sdd/2026-12-06-answer-render-defects/progress.md`。
+- [x] `./gradlew.bat :app:installDebug`，打开浮窗与解答详情页：公式渲染为 KaTeX，无 `$`、无整段斜体。
+- [x] 截图核对按钮投影：浮窗内按钮下缘有柔和阴影；切深色主题再看一次。
+- [x] 截图与像素测量记入 `.superpowers/sdd/2026-12-06-answer-render-defects/progress.md`。
+- [ ] 新发现（本计划外）：超宽 display math 在答案卡被 `overflow-x:auto` 裁在右缘，见 progress.md；需单独立项。
