@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,7 +23,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
+import com.jacob.answerassistant.designsystem.theme.AppColors
+import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,6 +109,40 @@ class FollowButtonTest {
             16f,
             root.bottom.value - bounds.bottom.value,
             0.5f,
+        )
+    }
+
+    @Test
+    fun the_light_drop_shadow_reads_against_the_panel() {
+        assertShadowReads(darkTheme = false)
+    }
+
+    @Test
+    fun the_dark_drop_shadow_reads_against_the_panel() {
+        assertShadowReads(darkTheme = true)
+    }
+
+    /**
+     * The shadow is painted behind the button, over the answer panel. `cardSolid` stands in for
+     * that surface: it is within a few levels of the dark glass fill and of the light one.
+     */
+    private fun assertShadowReads(darkTheme: Boolean) {
+        lateinit var colors: AppColors
+        compose.setContent {
+            AnswerTheme(darkTheme = darkTheme) {
+                colors = LocalAppColors.current
+            }
+        }
+        compose.waitForIdle()
+
+        val surface = colors.cardSolid
+        val painted = followShadowColor(colors).compositeOver(surface)
+        val darkening = 1f - painted.luminance() / surface.luminance()
+
+        assertTrue(
+            "the ${if (darkTheme) "dark" else "light"} shadow must darken the panel, not glow" +
+                " over it (luminance change ${"%.3f".format(darkening)})",
+            darkening >= 0.10f,
         )
     }
 

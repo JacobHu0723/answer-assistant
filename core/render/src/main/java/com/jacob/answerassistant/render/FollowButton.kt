@@ -21,12 +21,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
+import com.jacob.answerassistant.designsystem.theme.AppColors
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
@@ -82,7 +84,7 @@ internal fun FollowButton(
                 // instead of a fixed downward offset, so the drop shadow is painted here.
                 val centre = Offset(size.width / 2f, size.height / 2f + SHADOW_OFFSET.toPx())
                 val radius = size.minDimension / 2f + SHADOW_SPREAD.toPx()
-                val shadow = colors.shadow.copy(alpha = SHADOW_ALPHA)
+                val shadow = followShadowColor(colors)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
@@ -129,6 +131,23 @@ private val ICON_SIZE = 18.dp
 private val SHADOW_OFFSET = 8.dp
 private val SHADOW_SPREAD = 12.dp
 private const val SHADOW_ALPHA = 0.16f
+
+/**
+ * The drop shadow's colour for the current theme. The prototype's fixed `rgba(120, 66, 86, .16)`
+ * is a light-theme value: composited over the dark panel's `#241A20` it lands within one level of
+ * the surface and reads as nothing. Dark uses the palette's black shadow instead — the same one
+ * every other dark surface in the app casts — at the weight the prototype gives its dark shadows,
+ * because a dark panel needs a stronger shadow than a near-white one to show any depth at all.
+ */
+internal fun followShadowColor(colors: AppColors): Color =
+    if (colors.isDark) {
+        colors.shadow.copy(alpha = SHADOW_ALPHA_DARK)
+    } else {
+        colors.shadow.copy(alpha = SHADOW_ALPHA)
+    }
+
+/** The prototype's `--shadow: 0 14px 38px rgba(0, 0, 0, .50)`, toned down for a 12dp spread. */
+private const val SHADOW_ALPHA_DARK = 0.30f
 
 /** The prototype's `translateY(6px)` to `translateY(0)` on show. */
 private val LIFT_DP = 6.dp

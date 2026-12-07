@@ -2,9 +2,8 @@ package com.jacob.answerassistant.render
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.ComponentActivity
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.Assert.assertEquals
@@ -50,27 +49,37 @@ class RenderMathDeviceTest {
         assertTrue("the code span keeps its source", report.text.contains("\$a*b\$"))
     }
 
+    @Test
+    fun dollar_amounts_do_not_swallow_real_emphasis() {
+        // Two prices read as one `$…$` span. Its body is Chinese prose, not a formula, so the
+        // escaping must leave the emphasis alone and KaTeX must not be handed a price range.
+        val report = renderAndInspect("价格 ${'$'}5 和 *重点* 到 ${'$'}10。")
+
+        assertEquals("a pair of prices is not a formula", 0, report.katex)
+        assertEquals("the emphasis between the prices must survive", 1, report.em)
+    }
+
     private fun renderAndInspect(markdown: String): Report {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val latch = CountDownLatch(1)
         var raw = "null"
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val webView = WebView(activity)
-                webView.settings.javaScriptEnabled = true
-                webView.settings.allowFileAccess = true
-                activity.setContentView(webView)
-                webView.webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String) {
-                        view.evaluateJavascript(scriptFor(markdown)) { value ->
-                            raw = value
-                            latch.countDown()
-                        }
+        // No Activity: the page only needs a WebView with a Looper, and launching an Activity
+        // from an instrumentation process is refused by some OEM background-start policies.
+        instrumentation.runOnMainSync {
+            val webView = WebView(instrumentation.targetContext)
+            webView.settings.javaScriptEnabled = true
+            webView.settings.allowFileAccess = true
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.evaluateJavascript(scriptFor(markdown)) { value ->
+                        raw = value
+                        latch.countDown()
                     }
                 }
-                webView.loadUrl(PAGE)
             }
-            assertTrue("the page did not finish rendering", latch.await(15, TimeUnit.SECONDS))
+            webView.loadUrl(PAGE)
         }
+        assertTrue("the page did not finish rendering", latch.await(15, TimeUnit.SECONDS))
         return Report.parse(raw)
     }
 

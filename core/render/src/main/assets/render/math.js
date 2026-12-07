@@ -13,19 +13,41 @@
     'use strict';
 
     var INLINE_MATH = /\$([^\n$]+?)\$/g;
+    // A formula is ASCII or Greek. Chinese between two dollar signs is prose or a price range,
+    // except inside `\text{…}`, where Chinese is the point.
+    var TEXT_GROUP = /\\text\s*\{[^{}]*\}/g;
+    var NOT_MATH = /[\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+
+    /**
+     * Whether a `$…$` body is a formula rather than two dollar signs that happen to bracket
+     * ordinary text. Escaping is a no-op for bodies with no `*` or `_`, so a false negative only
+     * matters for formulas that carry one — and a formula never hugs its delimiters with spaces.
+     * `价格 $5 和 *重点* 到 $10` is the case this keeps working.
+     */
+    function looksLikeMath(body) {
+        if (body.length === 0 || /^\s/.test(body) || /\s$/.test(body)) {
+            return false;
+        }
+        return !NOT_MATH.test(body.replace(TEXT_GROUP, ''));
+    }
 
     /**
      * Escapes `*` and `_` inside every complete inline formula. A character that already carries
      * a backslash is left alone: doubling it would turn `\*` into `\\*`, a fresh emphasis run.
+     * A `$` the source already escaped (`\$5`) is not a delimiter and is skipped.
      */
     function escapeInlineMath(text) {
-        return String(text).replace(INLINE_MATH, function (match, body) {
-            return '$' + body.replace(/[*_]/g, function (mark, offset, whole) {
-                var alreadyEscaped = offset > 0 && whole.charAt(offset - 1) === '\\';
+        return String(text).replace(INLINE_MATH, function (match, body, offset, whole) {
+            var escapedDollar = offset > 0 && whole.charAt(offset - 1) === '\\';
+            if (escapedDollar || !looksLikeMath(body)) {
+                return match;
+            }
+            return '$' + body.replace(/[*_]/g, function (mark, markOffset, markWhole) {
+                var alreadyEscaped = markOffset > 0 && markWhole.charAt(markOffset - 1) === '\\';
                 return alreadyEscaped ? mark : '\\' + mark;
             }) + '$';
         });
     }
 
-    global.AnswerMath = { escapeInlineMath: escapeInlineMath };
+    global.AnswerMath = { escapeInlineMath: escapeInlineMath, looksLikeMath: looksLikeMath };
 })(typeof window !== 'undefined' ? window : this);
