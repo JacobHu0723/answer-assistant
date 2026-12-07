@@ -111,7 +111,7 @@ fun escaped_dollar_amounts_are_not_normalized() {
 
 - [x] **Step 2: 记录 RED 证据（浏览器，设备离线，见 progress.md）**
 
-Run: `./gradlew.bat :core:render:connectedDebugAndroidTest --tests "*RenderMathDeviceTest*"`
+Run: `./gradlew.bat :core:render:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jacob.answerassistant.render.RenderMathDeviceTest`
 
 Expected: `tests=9 failures=3` —— 前三条（题目卡、答案正文、display）因 `red > 0` 且 `text.contains("\cdotp")` 失败。后两条是回归护栏，此时就应通过；若它们也红，说明测试写错了。若前三条通过，说明测试没测到目标行为，停下来检查。
 
@@ -181,9 +181,9 @@ if (window.AnswerMath) {
 
 - [ ] **Step 5: 验证 GREEN（待设备）**
 
-Run: `./gradlew.bat :core:render:connectedDebugAndroidTest --tests "*RenderMathDeviceTest*"`
+Run: `./gradlew.bat :core:render:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jacob.answerassistant.render.RenderMathDeviceTest`
 
-Expected: `tests=8 failures=0 errors=0`。
+Expected: `tests=9 failures=0 errors=0`。
 
 - [x] **Step 6: 全量单测**
 
