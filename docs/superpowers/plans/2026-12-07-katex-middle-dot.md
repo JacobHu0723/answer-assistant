@@ -179,7 +179,7 @@ if (window.AnswerMath) {
 }
 ```
 
-- [ ] **Step 5: 验证 GREEN（待设备）**
+- [x] **Step 5: 验证 GREEN（设备已回连，10/10 通过）**
 
 Run: `./gradlew.bat :core:render:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jacob.answerassistant.render.RenderMathDeviceTest`
 
@@ -191,7 +191,7 @@ Run: `./gradlew.bat test`
 
 Expected: `BUILD SUCCESSFUL`，`failures 0`。
 
-- [ ] **Step 7: 真机截图核对（待设备）**
+- [x] **Step 7: 真机截图核对（设备已回连，两处公式均无红字）**
 
 Run: `./gradlew.bat :app:installDebug`，打开历史 → `3-10 根据 ASR、ACR 的作用回答（均 PI）` → 解答详情。题目卡的 `C_e=0.127V⋅min/r` 与答案正文的 `0.01 V⋅min/r` 均无红字、无 `\cdotp`；截图与结论记入 `.superpowers/sdd/2026-12-07-katex-middle-dot/progress.md`。
 
