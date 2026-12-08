@@ -459,7 +459,8 @@ class RenderMathDeviceTest {
         const val WIDE_FORMULA =
             "\$\$U_{d0} = C_e n + I_{dL} R = 0.127 \\times 500 + 10 \\times 2 " +
                 "= 63.5 + 20 = 83.5\\text{V}\$\$"
-        const val SCROLL_STATE_VERSION_SCRIPT = "String(window.AnswerRender.stats.scrollStateVersion)"
+        const val SCROLL_STATE_VERSION_SCRIPT =
+            "String(window.AnswerRender.stats.scrollStateVersion)"
         const val SCROLL_STATE_CURRENT_SCRIPT =
             "String(window.AnswerRender.stats.measuredVersion == " +
                 "window.AnswerRender.stats.scrollStateVersion)"
