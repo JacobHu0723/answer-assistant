@@ -26,15 +26,35 @@ class MathPanLockCssTest {
         assertThat(ruleFor(".katex-display")).doesNotContain("touch-action")
     }
 
+    @Test
+    fun nothing_else_on_the_page_touches_the_touch_action() {
+        // A second declaration — say on the detail variant, which would win on specificity —
+        // silently re-enables vertical panning inside the formula, and the per-rule checks above
+        // would not notice. The page must declare the property exactly once.
+        val declarations = Regex("touch-action").findAll(css()).count()
+
+        assertThat(declarations).isEqualTo(1)
+    }
+
     /** The declaration block of the rule whose selector is exactly [selector]. */
     private fun ruleFor(selector: String): String {
-        val page = pageHtml()
-        val start = page.indexOf("\n        $selector {")
-        assertTrue("the page must declare a rule for $selector", start >= 0)
-        val open = page.indexOf('{', start)
-        val close = page.indexOf('}', open)
-        return page.substring(open + 1, close)
+        val css = css()
+        val escaped = Regex.escape(selector)
+        val match = Regex("(?m)^\\s*$escaped\\s*\\{").find(css)
+        assertTrue("the page must declare a rule for $selector", match != null)
+        val open = match!!.range.last
+        val close = css.indexOf('}', open)
+        assertTrue("the rule for $selector must be closed", close > open)
+        return css.substring(open + 1, close)
     }
+
+    /**
+     * The page's CSS with comments removed. A commented-out declaration still matches a plain
+     * substring search, so leaving comments in would let the lock be off while the test is green —
+     * which is exactly the state the plan asks an executor to create when it proves the test fails.
+     */
+    private fun css(): String =
+        Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL).replace(pageHtml(), "")
 
     private fun pageHtml(): String {
         // Depending on the runner, the working directory is the module or the repo root.
