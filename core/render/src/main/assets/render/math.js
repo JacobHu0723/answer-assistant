@@ -47,10 +47,25 @@
     }
 
     /**
+     * Whether the mark at [offset] is escaped by an odd run of backslashes. An even run means the
+     * backslashes are themselves literal (`\\*` is a `\` followed by a live `*`), so the mark still
+     * needs escaping.
+     */
+    function isEscapedAt(text, offset) {
+        var count = 0;
+        var index = offset - 1;
+        while (index >= 0 && text.charAt(index) === '\\') {
+            count += 1;
+            index -= 1;
+        }
+        return count % 2 === 1;
+    }
+
+    /**
      * Escapes `*` and `_` inside every complete inline formula. A character that already carries
-     * a backslash is left alone: doubling it would turn `\*` into `\\*`, a fresh emphasis run.
-     * A `$` the source already escaped (`\$5`) is masked out before pairing, so it is neither a
-     * delimiter nor an opening delimiter for the next formula.
+     * an odd run of backslashes is left alone: doubling it would turn `\*` into `\\*`, a fresh
+     * emphasis run. A `$` the source already escaped (`\$5`) is masked out before pairing, so it
+     * is neither a delimiter nor an opening delimiter for the next formula.
      */
     function escapeInlineMath(text) {
         var masked = maskEscapedDollars(text);
@@ -59,8 +74,7 @@
                 return match;
             }
             return '$' + body.replace(/[*_]/g, function (mark, markOffset, markWhole) {
-                var alreadyEscaped = markOffset > 0 && markWhole.charAt(markOffset - 1) === '\\';
-                return alreadyEscaped ? mark : '\\' + mark;
+                return isEscapedAt(markWhole, markOffset) ? mark : '\\' + mark;
             }) + '$';
         });
         return unmaskEscapedDollars(escaped);

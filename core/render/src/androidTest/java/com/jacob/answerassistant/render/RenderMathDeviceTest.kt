@@ -123,6 +123,27 @@ class RenderMathDeviceTest {
     }
 
     @Test
+    fun a_doubled_backslash_does_not_let_the_asterisk_swallow_the_dollar() {
+        // `\\` is a literal backslash to Markdown, so the `*` after it is a live delimiter; only
+        // an odd run of backslashes escapes the mark. Left alone, it opens emphasis that eats the
+        // formula's closing `$` and the formula never reaches KaTeX.
+        val report = renderAndInspect("值为 ${'$'}a\\\\*b${'$'} 到 c*。")
+
+        assertEquals("the formula must still reach KaTeX", 1, report.katex)
+        assertEquals("the asterisk after a doubled backslash must not open emphasis", 0, report.em)
+        assertTrue("the trailing asterisk must stay literal text", report.text.contains("到 c*"))
+    }
+
+    @Test
+    fun an_odd_backslash_run_still_protects_the_asterisk() {
+        // Three backslashes are one literal `\\` plus an escaped `*`, so the mark stays untouched.
+        val report = renderAndInspect("值为 ${'$'}a\\\\\\*b${'$'} 到 c*。")
+
+        assertEquals("the formula must still reach KaTeX", 1, report.katex)
+        assertEquals("an escaped asterisk must not open emphasis", 0, report.em)
+    }
+
+    @Test
     fun a_wide_display_formula_shows_that_it_can_scroll() {
         withPage { webView ->
             evalJs(
