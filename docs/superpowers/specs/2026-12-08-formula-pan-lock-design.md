@@ -31,9 +31,10 @@
 - 面板里：WebView 自己滚，`touch-action: pan-x` 直接禁掉该区域的纵向平移，横滑保留原生
   惯性、跟手与回弹。
 - 详情页里：页面纵向由 Compose `verticalScroll` 承担，不在浏览器内。CSS 能否挡住 Compose
-  的纵向滚动需要真机确认；**若挡不住**，补一条：WebView 在按下时若命中可横滑公式，调用
-  `requestDisallowInterceptTouchEvent(true)`，抬手/取消时恢复。这一条只在真机证明需要时才加，
-  不预先写。
+  的纵向滚动需要真机确认；**若挡不住**，本轮就只交付面板侧的修复，详情页另案设计——
+  `requestDisallowInterceptTouchEvent` 看似是补丁，实际不可行：按下时没有同步的 DOM 命中测试，
+  无法知道手指落在哪一块上，盲目禁止会把整张卡片的纵向滚动一起废掉。真机证明需要时，先
+  在 brainstorming 里解决「按下时如何同步命中公式」这一前提，再写代码。
 
 否决的方案：JS 轴向锁定（touchmove 判方向后 `preventDefault` + 手写 `scrollLeft`）——
 行为定义更严格，但丢掉原生惯性，代码与真机测试都更重。

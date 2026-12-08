@@ -240,7 +240,7 @@ Expected: 全绿。
 
 - [ ] **Step 8: 台账**
 
-把 Step 2–6 的截图路径、像素测量与命令输出写进 `.superpowers/sdd/2026-12-08-render-leftovers/progress.md`（同一工作区）。
+把 Step 2–6 的截图路径、像素测量与命令输出写进 `.superpowers/sdd/2026-12-08-formula-pan-lock/progress.md`。
 
 ---
 
