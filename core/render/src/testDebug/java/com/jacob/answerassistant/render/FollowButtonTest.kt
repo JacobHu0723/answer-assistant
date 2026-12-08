@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
@@ -15,12 +16,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.designsystem.theme.AppColors
@@ -178,6 +182,38 @@ class FollowButtonTest {
                 ),
             )
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    }
+
+    @Test
+    fun the_fading_button_does_not_take_taps() {
+        var visible by mutableStateOf(true)
+        var taps = 0
+        compose.setContent {
+            AnswerTheme {
+                FollowButton(
+                    visible = visible,
+                    contentDescription = FOLLOW_LABEL,
+                    onClick = { taps++ },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // Freeze the clock so the exit animation is still mid-flight when the tap lands: the
+        // node is composed but already fading, and a tap on it must do nothing.
+        compose.mainClock.autoAdvance = false
+        visible = false
+        // With autoAdvance off, nothing pumps the snapshot system, so the write above would not
+        // reach composition until the clock advances on its own.
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag(FOLLOW_BUTTON_TAG)
+            .assertExists()
+            .assertIsNotEnabled()
+        compose.onNodeWithTag(FOLLOW_BUTTON_TAG).performTouchInput { click() }
+
+        assertEquals("a tap during the exit must not resume following", 0, taps)
     }
 
     private companion object {

@@ -104,6 +104,9 @@ internal fun FollowButton(
             .background(colors.cardSolid)
             .border(width = 1.dp, color = colors.line, shape = CircleShape)
             .clickable(
+                // The node stays composed through the exit animation, but it is already fading:
+                // a tap on it would resume following for a control the reader can barely see.
+                enabled = visible,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
