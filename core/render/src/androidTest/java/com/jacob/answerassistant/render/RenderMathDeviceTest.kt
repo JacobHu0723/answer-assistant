@@ -144,6 +144,26 @@ class RenderMathDeviceTest {
     }
 
     @Test
+    fun display_math_keeps_its_asterisk() {
+        // Display math is stashed before the Markdown pass, so its `*` never opens emphasis.
+        val report = renderAndInspect("${'$'}${'$'}a*b${'$'}${'$'}")
+
+        assertEquals("the display formula must render", 1, report.katex)
+        assertEquals("no emphasis may appear", 0, report.em)
+        assertFalse("no raw delimiter may survive", report.text.contains("$$"))
+    }
+
+    @Test
+    fun an_unclosed_inline_dollar_keeps_the_emphasis() {
+        // A lone `$` is not a delimiter: the text stays literal and the emphasis still works.
+        val report = renderAndInspect("成本 ${'$'}5 和 *重点*")
+
+        assertEquals("an unclosed dollar is not a formula", 0, report.katex)
+        assertEquals("the emphasis must survive", 1, report.em)
+        assertTrue("the price must stay literal", report.text.contains("\$5"))
+    }
+
+    @Test
     fun a_wide_display_formula_shows_that_it_can_scroll() {
         withPage { webView ->
             evalJs(
@@ -242,7 +262,10 @@ class RenderMathDeviceTest {
             append("JSON.stringify({")
             append("katex: document.querySelectorAll('.katex').length,")
             append("em: document.querySelectorAll('em').length,")
-            append("red: document.querySelectorAll('mstyle[mathcolor=\"#cc0000\"]').length,")
+            // KaTeX paints a parse error as `.katex-error`, and an undefined command in text
+            // mode as `mstyle[mathcolor]`; either one means a fragment was coloured as an
+            // error, so the assertion no longer depends on KaTeX's default colour value.
+            append("red: document.querySelectorAll('.katex-error, mstyle[mathcolor]').length,")
             append("visible: Array.from(document.querySelectorAll('.katex-html'))")
             append(".map(function (n) { return n.textContent; }).join(''),")
             append("text: document.getElementById('content').textContent")
