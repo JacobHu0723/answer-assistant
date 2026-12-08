@@ -79,9 +79,9 @@ class RenderMathDeviceTest {
             "${'$'}\\alpha=\\dfrac{U_{nm}^*}{n_N}=\\dfrac{15}{1500}=0.01\\ \\text{V·min/r}${'$'}"
         )
 
-        assertEquals(1, report.katex)
-        assertEquals(0, report.red)
-        assertFalse(report.text.contains("\\cdotp"))
+        assertEquals("the formula must render", 1, report.katex)
+        assertEquals("no KaTeX error node may appear", 0, report.red)
+        assertFalse("no control-word source may leak", report.text.contains("\\cdotp"))
         assertTrue("the visible glyph must be the math operator", report.visible.contains('⋅'))
     }
 
@@ -89,9 +89,9 @@ class RenderMathDeviceTest {
     fun middle_dot_in_display_math_renders_without_error() {
         val report = renderAndInspect("${'$'}${'$'}C_e=0.127\\text{V·min/r}${'$'}${'$'}")
 
-        assertEquals(1, report.katex)
-        assertEquals(0, report.red)
-        assertFalse(report.text.contains("\\cdotp"))
+        assertEquals("the display formula must render", 1, report.katex)
+        assertEquals("no KaTeX error node may appear", 0, report.red)
+        assertFalse("no control-word source may leak", report.text.contains("\\cdotp"))
     }
 
     @Test
@@ -101,7 +101,7 @@ class RenderMathDeviceTest {
         assertTrue("prose keeps its middle dot", report.text.contains("V·min/r"))
         assertTrue("the code span keeps its source", report.text.contains("\$a·b\$"))
         assertEquals("only the formula outside code renders", 1, report.katex)
-        assertEquals(0, report.red)
+        assertEquals("no KaTeX error node may appear", 0, report.red)
     }
 
     @Test
@@ -263,8 +263,9 @@ class RenderMathDeviceTest {
             append("katex: document.querySelectorAll('.katex').length,")
             append("em: document.querySelectorAll('em').length,")
             // KaTeX paints a parse error as `.katex-error`, and an undefined command in text
-            // mode as `mstyle[mathcolor]`; either one means a fragment was coloured as an
-            // error, so the assertion no longer depends on KaTeX's default colour value.
+            // mode as `mstyle[mathcolor]`, so the selector no longer depends on KaTeX's default
+            // colour value. It also matches a deliberate `\color{…}`; the cases below contain no
+            // colour command, so a hit here means a fragment was coloured as an error.
             append("red: document.querySelectorAll('.katex-error, mstyle[mathcolor]').length,")
             append("visible: Array.from(document.querySelectorAll('.katex-html'))")
             append(".map(function (n) { return n.textContent; }).join(''),")
