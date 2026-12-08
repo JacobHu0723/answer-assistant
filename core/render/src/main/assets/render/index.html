@@ -269,8 +269,14 @@
          * A display formula wider than the card scrolls horizontally. Android's scrollbars are
          * overlay-only and invisible at rest, so the formula reads as cut off; the fade marks
          * that there is more to the right, and is dropped once the reader reaches the end.
+         *
+         * The same block is dragged sideways, so a diagonal swipe must not hand the gesture to the
+         * page's vertical scroll, which cancels the drag mid-stroke. Only blocks that can actually
+         * scroll sideways get the lock — a formula that fits keeps the default, so vertical swipes
+         * over it still scroll the page.
          */
         .katex-display.is-scrollable {
+            touch-action: pan-x;
             -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
             mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
         }
