@@ -179,6 +179,8 @@ class RenderMathDeviceTest {
                 before.contains("\"atEnd\":true"))
             assertFalse("the right edge must fade while scrollable, saw $before",
                 before.contains("\"mask\":\"none\""))
+            assertTrue("a scrollable formula must lock the vertical axis, saw $before",
+                before.contains("\"touchAction\":\"pan-x\""))
 
             evalJs(webView, SCROLL_MATH_TO_END_SCRIPT)
             val atEnd = evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
@@ -199,7 +201,7 @@ class RenderMathDeviceTest {
     @Test
     fun a_formula_that_fits_has_no_fade() {
         withPage { webView ->
-            val before = scrollUpdates(webView)
+            val before = scrollStateVersion(webView)
             evalJs(
                 webView,
                 "window.AnswerRender.setMarkdown(${JSONObject.quote("\$\$x^2 + y^2 = z^2\$\$")}, false); 'ok'",
@@ -213,6 +215,8 @@ class RenderMathDeviceTest {
                 state.contains("\"scrollable\":true"))
             assertTrue("a formula that fits must keep its right edge, saw $state",
                 state.contains("\"mask\":\"none\""))
+            assertTrue("a formula that fits must keep the default touch action, saw $state",
+                state.contains("\"touchAction\":\"auto\""))
         }
     }
 
@@ -223,7 +227,7 @@ class RenderMathDeviceTest {
         withPage { webView ->
             // First prove this formula *is* scrollable, so the assertion below cannot pass just
             // because nothing was measured yet.
-            val before = scrollUpdates(webView)
+            val before = scrollStateVersion(webView)
             evalJs(
                 webView,
                 "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
@@ -232,7 +236,7 @@ class RenderMathDeviceTest {
             assertTrue("the wide formula must be scrollable first, saw $wide",
                 wide.contains("\"scrollable\":true"))
 
-            val beforeQuestion = scrollUpdates(webView)
+            val beforeQuestion = scrollStateVersion(webView)
             evalJs(webView, "window.AnswerRender.setQuestion(true); 'ok'")
 
             // The switch recomputes on its own; wait for that measurement, not the default.
@@ -376,14 +380,16 @@ class RenderMathDeviceTest {
         return JSONTokener(raw).nextValue() as? String ?: raw
     }
 
-    /** How many times the page has measured its display formulas so far. */
-    private fun scrollUpdates(webView: WebView): Int =
-        evalJs(webView, SCROLL_UPDATES_SCRIPT).trim().toIntOrNull() ?: 0
+    /** How many times the page's scroll marks have needed recomputing so far. */
+    private fun scrollStateVersion(webView: WebView): Int =
+        evalJs(webView, SCROLL_STATE_VERSION_SCRIPT).trim().toIntOrNull() ?: 0
 
     /**
-     * Waits until the page has measured its display formulas more than [since] times, then
-     * returns the resulting state. Waiting on the counter is what separates "measured, and the
-     * answer is no" from "not measured yet" — the class list alone cannot tell them apart.
+     * Waits until the page has measured the scroll marks of the current DOM, then returns them.
+     * Waiting on the version rather than on "a measurement happened" is what separates "measured,
+     * and the answer is no" from "not measured yet": the class list alone cannot tell them apart,
+     * and a measurement of the *previous* DOM landing after the test's mutation would otherwise
+     * end the wait with stale marks.
      */
     private fun awaitScrollUpdate(
         webView: WebView,
@@ -393,7 +399,10 @@ class RenderMathDeviceTest {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         var last = ""
         while (SystemClock.uptimeMillis() < deadline) {
-            if (scrollUpdates(webView) > since) return evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            if (scrollStateVersion(webView) > since &&
+                evalJs(webView, SCROLL_STATE_CURRENT_SCRIPT) == "true") {
+                return evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            }
             last = evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
             Thread.sleep(50)
         }
@@ -438,8 +447,11 @@ class RenderMathDeviceTest {
         const val PAGE = "file:///android_asset/render/index.html"
 
         /**
-         * The answer card's content width on the 1440px-wide test device: the detail page's
-         * 32px horizontal padding on each side, so a formula fits when it is narrower than this.
+         * The width the page is laid out to for measurement, in CSS px. This is not the device's
+         * 1440px: an unattached WebView's viewport is exactly what `measure`/`layout` give it, and
+         * the assertions only need *a* width at which [WIDE_FORMULA] overflows and a short formula
+         * does not. 1080 does both with room to spare, so it stays readable as "the card's content
+         * width" even though the real card is 1440 − 2×32 = 1376 physical px.
          */
         const val PAGE_WIDTH_PX = 1080
         const val PAGE_HEIGHT_PX = 2400
@@ -447,7 +459,10 @@ class RenderMathDeviceTest {
         const val WIDE_FORMULA =
             "\$\$U_{d0} = C_e n + I_{dL} R = 0.127 \\times 500 + 10 \\times 2 " +
                 "= 63.5 + 20 = 83.5\\text{V}\$\$"
-        const val SCROLL_UPDATES_SCRIPT = "String(window.AnswerRender.stats.scrollStateUpdates)"
+        const val SCROLL_STATE_VERSION_SCRIPT = "String(window.AnswerRender.stats.scrollStateVersion)"
+        const val SCROLL_STATE_CURRENT_SCRIPT =
+            "String(window.AnswerRender.stats.measuredVersion == " +
+                "window.AnswerRender.stats.scrollStateVersion)"
         const val MATH_SCROLL_STATE_SCRIPT =
             "(function(){var b=document.querySelector('.katex-display');" +
                 "if(!b){return '{\"missing\":true}';}" +
@@ -456,6 +471,7 @@ class RenderMathDeviceTest {
                 "atEnd:b.classList.contains('is-scrolled-end')," +
                 "clientWidth:b.clientWidth,scrollWidth:b.scrollWidth," +
                 "viewport:window.innerWidth," +
+                "touchAction:s.touchAction," +
                 "mask:s.maskImage||s.webkitMaskImage||'none'});})()"
         const val SCROLL_MATH_TO_END_SCRIPT =
             "(function(){var b=document.querySelector('.katex-display');" +

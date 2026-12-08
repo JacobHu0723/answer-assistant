@@ -30,10 +30,17 @@
     var pendingWhileSelected = '';
     var stats = {
         appendCalls: 0,
-        // Incremented by every scroll-state measurement. Tests wait on it to tell "the mark was
-        // computed and says no" apart from "nothing has been computed yet", which look identical
-        // from the class list alone.
-        scrollStateUpdates: 0
+        // Incremented by every scroll-state measurement. A monotonic "something was measured"
+        // signal, kept for callers that only need that much.
+        scrollStateUpdates: 0,
+        // Bumped whenever the scroll marks need recomputing: every render that rebuilds #content,
+        // and every variant/question switch that changes which formulas overflow. Tests wait for
+        // the measurement of *this* version, because "the mark says no" and "nothing has looked
+        // yet" are indistinguishable in the class list, and a measurement of the previous DOM
+        // landing after a test's mutation would otherwise satisfy the wait with stale marks.
+        scrollStateVersion: 0,
+        // The scrollStateVersion the last measurement saw.
+        measuredVersion: 0
     };
 
     function isNearBottom() {
@@ -221,6 +228,7 @@
      */
     function updateMathScrollState() {
         stats.scrollStateUpdates += 1;
+        stats.measuredVersion = stats.scrollStateVersion;
         var isQuestion = document.documentElement.getAttribute('data-question') === 'true';
         var blocks = content.querySelectorAll('.katex-display');
         for (var i = 0; i < blocks.length; i += 1) {
@@ -238,6 +246,7 @@
      * formulas overflow.
      */
     function scheduleMathScrollState() {
+        stats.scrollStateVersion += 1;
         window.requestAnimationFrame(function () {
             window.requestAnimationFrame(updateMathScrollState);
         });
@@ -355,6 +364,14 @@
         renderMath();
         decorateCodeBlocks();
         decorateResult();
+        // Measure now, not in the deferred callback: the rebuild dropped every scroll mark, and
+        // until it is recomputed the formulas carry `touch-action: auto`, so a diagonal drag
+        // starting in that window is still stolen by the page's vertical scroll. Streaming
+        // re-renders every ~100ms, so the deferred version left the lock off about a third of the
+        // time. Reading layout here costs the same work, just earlier; the scheduled pass stays
+        // for the height report.
+        stats.scrollStateVersion += 1;
+        updateMathScrollState();
         scheduleContentHeightReport();
     }
 
