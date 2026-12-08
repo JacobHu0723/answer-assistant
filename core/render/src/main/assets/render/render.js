@@ -29,7 +29,11 @@
     var lastSelectionState = false;
     var pendingWhileSelected = '';
     var stats = {
-        appendCalls: 0
+        appendCalls: 0,
+        // Incremented by every scroll-state measurement. Tests wait on it to tell "the mark was
+        // computed and says no" apart from "nothing has been computed yet", which look identical
+        // from the class list alone.
+        scrollStateUpdates: 0
     };
 
     function isNearBottom() {
@@ -216,6 +220,7 @@
      * The question card cannot scroll (its WebView drops touch), so it never gets the mark.
      */
     function updateMathScrollState() {
+        stats.scrollStateUpdates += 1;
         var isQuestion = document.documentElement.getAttribute('data-question') === 'true';
         var blocks = content.querySelectorAll('.katex-display');
         for (var i = 0; i < blocks.length; i += 1) {

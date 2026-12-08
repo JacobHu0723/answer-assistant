@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.render
 
 import android.os.SystemClock
+import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -198,12 +199,16 @@ class RenderMathDeviceTest {
     @Test
     fun a_formula_that_fits_has_no_fade() {
         withPage { webView ->
+            val before = scrollUpdates(webView)
             evalJs(
                 webView,
                 "window.AnswerRender.setMarkdown(${JSONObject.quote("\$\$x^2 + y^2 = z^2\$\$")}, false); 'ok'",
             )
 
-            val state = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":false")
+            // Waiting for a measurement rather than for `scrollable:false` is the whole point:
+            // false is also the pre-measurement default, so the older form passed before the
+            // page had looked at the formula at all.
+            val state = awaitScrollUpdate(webView, before)
             assertFalse("a formula that fits must not be marked scrollable, saw $state",
                 state.contains("\"scrollable\":true"))
             assertTrue("a formula that fits must keep its right edge, saw $state",
@@ -216,13 +221,22 @@ class RenderMathDeviceTest {
         // The question card's WebView drops touch, so a scroll hint there would promise a
         // gesture the reader cannot perform.
         withPage { webView ->
-            evalJs(webView, "window.AnswerRender.setQuestion(true); 'ok'")
+            // First prove this formula *is* scrollable, so the assertion below cannot pass just
+            // because nothing was measured yet.
+            val before = scrollUpdates(webView)
             evalJs(
                 webView,
                 "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
             )
+            val wide = awaitScrollUpdate(webView, before)
+            assertTrue("the wide formula must be scrollable first, saw $wide",
+                wide.contains("\"scrollable\":true"))
 
-            val state = awaitJsContains(webView, MATH_SCROLL_STATE_SCRIPT, "\"scrollable\":false")
+            val beforeQuestion = scrollUpdates(webView)
+            evalJs(webView, "window.AnswerRender.setQuestion(true); 'ok'")
+
+            // The switch recomputes on its own; wait for that measurement, not the default.
+            val state = awaitScrollUpdate(webView, beforeQuestion)
             assertFalse("the question card must not be marked scrollable, saw $state",
                 state.contains("\"scrollable\":true"))
             assertTrue("the question card must show no fade, saw $state",
@@ -303,7 +317,16 @@ class RenderMathDeviceTest {
         return raw
     }
 
-    /** Loads the page once and hands the live WebView to [block], then tears it down. */
+    /**
+     * Loads the page once and hands the live WebView to [block], then tears it down.
+     *
+     * The view is measured and laid out to [PAGE_WIDTH_PX] because a WebView that was never
+     * attached to a window has no viewport at all: `window.innerWidth` is 0 and every
+     * `clientWidth` collapses, so `scrollWidth > clientWidth` is true for any formula and the
+     * scroll mark cannot be measured. Laying it out by hand gives the page the width a real
+     * answer card has, without needing an Activity (which this device refuses to launch from
+     * an instrumentation process).
+     */
     private fun withPage(block: (WebView) -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val latch = CountDownLatch(1)
@@ -315,6 +338,7 @@ class RenderMathDeviceTest {
             view.settings.allowFileAccess = true
             view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
+                    layoutForMeasurement(view)
                     latch.countDown()
                 }
             }
@@ -327,6 +351,14 @@ class RenderMathDeviceTest {
         } finally {
             instrumentation.runOnMainSync { webView?.destroy() }
         }
+    }
+
+    /** Gives an unwindowed WebView a viewport so CSS widths mean something. */
+    private fun layoutForMeasurement(view: WebView) {
+        val width = View.MeasureSpec.makeMeasureSpec(PAGE_WIDTH_PX, View.MeasureSpec.EXACTLY)
+        val height = View.MeasureSpec.makeMeasureSpec(PAGE_HEIGHT_PX, View.MeasureSpec.EXACTLY)
+        view.measure(width, height)
+        view.layout(0, 0, PAGE_WIDTH_PX, PAGE_HEIGHT_PX)
     }
 
     /** Evaluates [script] and decodes the JSON-encoded string it returns. */
@@ -342,6 +374,30 @@ class RenderMathDeviceTest {
         }
         assertTrue("evaluateJavascript timed out for: $script", latch.await(5, TimeUnit.SECONDS))
         return JSONTokener(raw).nextValue() as? String ?: raw
+    }
+
+    /** How many times the page has measured its display formulas so far. */
+    private fun scrollUpdates(webView: WebView): Int =
+        evalJs(webView, SCROLL_UPDATES_SCRIPT).trim().toIntOrNull() ?: 0
+
+    /**
+     * Waits until the page has measured its display formulas more than [since] times, then
+     * returns the resulting state. Waiting on the counter is what separates "measured, and the
+     * answer is no" from "not measured yet" — the class list alone cannot tell them apart.
+     */
+    private fun awaitScrollUpdate(
+        webView: WebView,
+        since: Int,
+        timeoutMs: Long = 5_000,
+    ): String {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var last = ""
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (scrollUpdates(webView) > since) return evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            last = evalJs(webView, MATH_SCROLL_STATE_SCRIPT)
+            Thread.sleep(50)
+        }
+        throw AssertionError("the page never measured its formulas; last state $last")
     }
 
     /** Polls [script] until its decoded result contains [needle], or the timeout expires. */
@@ -381,15 +437,25 @@ class RenderMathDeviceTest {
     private companion object {
         const val PAGE = "file:///android_asset/render/index.html"
 
+        /**
+         * The answer card's content width on the 1440px-wide test device: the detail page's
+         * 32px horizontal padding on each side, so a formula fits when it is narrower than this.
+         */
+        const val PAGE_WIDTH_PX = 1080
+        const val PAGE_HEIGHT_PX = 2400
+
         const val WIDE_FORMULA =
             "\$\$U_{d0} = C_e n + I_{dL} R = 0.127 \\times 500 + 10 \\times 2 " +
                 "= 63.5 + 20 = 83.5\\text{V}\$\$"
+        const val SCROLL_UPDATES_SCRIPT = "String(window.AnswerRender.stats.scrollStateUpdates)"
         const val MATH_SCROLL_STATE_SCRIPT =
             "(function(){var b=document.querySelector('.katex-display');" +
                 "if(!b){return '{\"missing\":true}';}" +
                 "var s=getComputedStyle(b);" +
                 "return JSON.stringify({scrollable:b.classList.contains('is-scrollable')," +
                 "atEnd:b.classList.contains('is-scrolled-end')," +
+                "clientWidth:b.clientWidth,scrollWidth:b.scrollWidth," +
+                "viewport:window.innerWidth," +
                 "mask:s.maskImage||s.webkitMaskImage||'none'});})()"
         const val SCROLL_MATH_TO_END_SCRIPT =
             "(function(){var b=document.querySelector('.katex-display');" +
