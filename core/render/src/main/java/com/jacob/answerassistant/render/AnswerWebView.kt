@@ -4,8 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,13 @@ fun AnswerWebView(
      * not swallow the host's vertical drags, so touch is left to the parent.
      */
     interactive: Boolean = true,
+    /**
+     * Lets a mostly horizontal drag that starts on a wide display formula keep the gesture, so the
+     * formula scrolls instead of the host page. Only the detail page, whose outer Compose
+     * `verticalScroll` would otherwise take it, sets this; the floating panel scrolls its own
+     * WebView and needs nothing.
+     */
+    panArbitration: Boolean = false,
     /** Reported true while the page holds a non-empty text selection. */
     onSelectionChanged: ((Boolean) -> Unit)? = null,
     /** Bumped when the host releases focus and the page must drop its selection. */
@@ -79,6 +89,10 @@ fun AnswerWebView(
     val currentFollowOutput by rememberUpdatedState(followOutput)
     val currentOnSelectionChanged by rememberUpdatedState(onSelectionChanged)
     var following by remember { mutableStateOf(true) }
+    // The page reports formula rects in CSS px (dp here); the view's touch coordinates are
+    // physical px, so the bridge callback scales them by the current density.
+    val density = LocalDensity.current.density
+    val rectsPx = remember { mutableStateOf(emptyList<Rect>()) }
 
     Box(modifier = modifier) {
         AndroidView(
@@ -88,7 +102,15 @@ fun AnswerWebView(
             factory = { context ->
                 // A static preview (the question card) must not consume the host's drags, so its
                 // touch is dropped here and the Compose scroll container keeps the gesture.
-                val webView = if (interactive) WebView(context) else PreviewWebView(context)
+                val webView = when {
+                    !interactive -> PreviewWebView(context)
+                    panArbitration -> FormulaPanWebView(
+                        context = context,
+                        touchSlop = ViewConfiguration.get(context).scaledTouchSlop,
+                        rects = { rectsPx.value },
+                    )
+                    else -> WebView(context)
+                }
                 webView.apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -114,6 +136,20 @@ fun AnswerWebView(
                         onCopyCode = { text -> copyTextToClipboard(context, text) },
                         onSelectionChanged = if (onSelectionChanged != null) {
                             { has -> currentOnSelectionChanged?.invoke(has) }
+                        } else {
+                            null
+                        },
+                        onScrollableRects = if (panArbitration) {
+                            { cssRects ->
+                                rectsPx.value = cssRects.map { rect ->
+                                    Rect(
+                                        (rect.left * density).toInt(),
+                                        (rect.top * density).toInt(),
+                                        (rect.right * density).toInt(),
+                                        (rect.bottom * density).toInt(),
+                                    )
+                                }
+                            }
                         } else {
                             null
                         },
@@ -210,6 +246,28 @@ private class PreviewWebView(context: Context) : WebView(context) {
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
 
     override fun dispatchTouchEvent(event: MotionEvent?): Boolean = false
+}
+
+/**
+ * A [WebView] that asks the host to stay out of the gesture once a horizontal drag starts on a wide
+ * formula, so the formula scrolls instead of the enclosing page.
+ */
+private class FormulaPanWebView(
+    context: Context,
+    touchSlop: Int,
+    rects: () -> List<Rect>,
+) : WebView(context) {
+
+    private val gate = FormulaPanGate(
+        touchSlop = touchSlop,
+        rects = rects,
+        requestDisallow = { disallow -> parent?.requestDisallowInterceptTouchEvent(disallow) },
+    )
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        gate.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
 }
 
 /**
