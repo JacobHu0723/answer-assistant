@@ -66,6 +66,11 @@
      * an odd run of backslashes is left alone: doubling it would turn `\*` into `\\*`, a fresh
      * emphasis run. A `$` the source already escaped (`\$5`) is masked out before pairing, so it
      * is neither a delimiter nor an opening delimiter for the next formula.
+     *
+     * Every backslash in the body is doubled first. Markdown processes that body before KaTeX
+     * sees it and collapses `\\` to `\`, deletes `\&`, `\{`, `\|`…; a matrix row break
+     * (`\begin{vmatrix} a \\ b \end{vmatrix}`) would lose its break and put every row on one
+     * line. Doubling makes the Markdown pass give each backslash back unchanged.
      */
     function escapeInlineMath(text) {
         var masked = maskEscapedDollars(text);
@@ -73,7 +78,8 @@
             if (!looksLikeMath(body)) {
                 return match;
             }
-            return '$' + body.replace(/[*_]/g, function (mark, markOffset, markWhole) {
+            var doubled = body.replace(/\\/g, '\\\\');
+            return '$' + doubled.replace(/[*_]/g, function (mark, markOffset, markWhole) {
                 return isEscapedAt(markWhole, markOffset) ? mark : '\\' + mark;
             }) + '$';
         });

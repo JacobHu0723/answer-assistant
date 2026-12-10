@@ -145,6 +145,25 @@ class RenderMathDeviceTest {
     }
 
     @Test
+    fun an_inline_matrix_keeps_its_rows() {
+        // Exact list item of a Cramer-rule answer: `\\` breaks the rows of an inline vmatrix.
+        // Markdown collapses `\\` to `\` when the formula is not shielded from it, and KaTeX then
+        // paints the leftover backslash in red with every cell on one line.
+        withPage { webView ->
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(INLINE_MATRIX)}, false); 'ok'",
+            )
+
+            val report = evalJs(webView, INLINE_MATRIX_SCRIPT)
+            assertTrue("no KaTeX error node may appear, saw $report",
+                report.contains("\"red\":0"))
+            assertTrue("the vmatrix must keep its two rows, saw $report",
+                report.contains("\"rows\":2"))
+        }
+    }
+
+    @Test
     fun display_math_keeps_its_asterisk() {
         // Display math is stashed before the Markdown pass, so its `*` never opens emphasis.
         val report = renderAndInspect("${'$'}${'$'}a*b${'$'}${'$'}")
@@ -474,6 +493,21 @@ class RenderMathDeviceTest {
                 "viewport:window.innerWidth," +
                 "touchAction:s.touchAction," +
                 "mask:s.maskImage||s.webkitMaskImage||'none'});})()"
+        /** The stored list item that exposed the row-break loss, minus the surrounding list. */
+        const val INLINE_MATRIX =
+            "\$\\begin{vmatrix}-1&2\\\\1&1\\end{vmatrix}=(-1)(1)-(2)(1)=-1-2=-3\$"
+
+        /**
+         * `rows` counts the row spans of the matrix's first column: two for a 2×2, one when the
+         * row break is gone and all four cells land on a single line.
+         */
+        const val INLINE_MATRIX_SCRIPT =
+            "JSON.stringify({" +
+                "katex:document.querySelectorAll('.katex').length," +
+                "red:document.querySelectorAll('.katex-error,mstyle[mathcolor]').length," +
+                "rows:(function(){var c=document.querySelector('.katex .mtable .vlist');" +
+                "return c?c.querySelectorAll(':scope > span').length:-1;})()})"
+
         const val SCROLL_MATH_TO_END_SCRIPT =
             "(function(){var b=document.querySelector('.katex-display');" +
                 "b.scrollLeft=b.scrollWidth;b.dispatchEvent(new Event('scroll'));return 'ok';})()"
