@@ -284,6 +284,48 @@ class RenderMathDeviceTest {
         }
     }
 
+    @Test
+    fun a_wide_formula_reports_its_scroll_rect() {
+        withPage { webView ->
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
+            )
+            val report = evalJs(
+                webView,
+                "JSON.stringify((function(){var r=window.AnswerRender.scrollableRects();" +
+                    "return {count:r.length,first:r[0]||null};})())",
+            )
+            assertTrue("exactly one scrollable rect, saw $report", report.contains("\"count\":1"))
+            assertTrue("the rect must be reported, saw $report", report.contains("\"first\":["))
+        }
+    }
+
+    @Test
+    fun a_fitting_formula_and_the_question_card_report_no_scroll_rect() {
+        withPage { webView ->
+            evalJs(webView, "window.AnswerRender.setMarkdown(\"\\\$\\\$x=1\\\$\\\$\", false); 'ok'")
+            val fitting = evalJs(
+                webView,
+                "JSON.stringify({count:window.AnswerRender.scrollableRects().length})",
+            )
+            assertTrue("a fitting formula must report none, saw $fitting",
+                fitting.contains("\"count\":0"))
+
+            evalJs(webView, "window.AnswerRender.setQuestion(true); 'ok'")
+            evalJs(
+                webView,
+                "window.AnswerRender.setMarkdown(${JSONObject.quote(WIDE_FORMULA)}, false); 'ok'",
+            )
+            val question = evalJs(
+                webView,
+                "JSON.stringify({count:window.AnswerRender.scrollableRects().length})",
+            )
+            assertTrue("the question card must report none, saw $question",
+                question.contains("\"count\":0"))
+        }
+    }
+
     private fun normalizeInline(text: String): String {
         val script = "JSON.stringify({text: window.AnswerMath.normalizeInlineMath(" +
             JSONObject.quote(text) + ")})"

@@ -28,6 +28,9 @@
     // empty-selection event at load must not be reported as a release.
     var lastSelectionState = false;
     var pendingWhileSelected = '';
+    // Last rect payload handed to the host. Scrolling a formula re-measures without moving its
+    // rect, so comparing the payload keeps a scroll gesture from posting a report per frame.
+    var lastReportedRects = null;
     var stats = {
         appendCalls: 0,
         // Incremented by every scroll-state measurement. A monotonic "something was measured"
@@ -237,6 +240,45 @@
             var atEnd = block.scrollLeft + block.clientWidth >= block.scrollWidth - 1;
             block.classList.toggle('is-scrollable', scrollable);
             block.classList.toggle('is-scrolled-end', scrollable && atEnd);
+        }
+        reportScrollableRects();
+    }
+
+    /**
+     * The viewport rect of every display formula that can scroll horizontally, in CSS px (which
+     * equal dp in this page). The host uses these to tell a horizontal drag that starts on a
+     * formula from one that starts on ordinary text. The page itself never scrolls in the detail
+     * page, so viewport coordinates need no scroll offset; a self-scrolling host would.
+     */
+    function collectScrollableRects() {
+        var rects = [];
+        var blocks = content.querySelectorAll('.katex-display.is-scrollable');
+        for (var i = 0; i < blocks.length; i += 1) {
+            var rect = blocks[i].getBoundingClientRect();
+            rects.push([
+                Math.round(rect.left),
+                Math.round(rect.top),
+                Math.round(rect.right),
+                Math.round(rect.bottom)
+            ]);
+        }
+        return rects;
+    }
+
+    /** Hands the rects to the host, skipping identical payloads. Best-effort, like the rest. */
+    function reportScrollableRects() {
+        var json = JSON.stringify(collectScrollableRects());
+        if (json === lastReportedRects) {
+            return;
+        }
+        lastReportedRects = json;
+        try {
+            if (window.AnswerAndroid &&
+                typeof window.AnswerAndroid.onScrollableRects === 'function') {
+                window.AnswerAndroid.onScrollableRects(json);
+            }
+        } catch (error) {
+            // Reporting is best-effort; never break rendering.
         }
     }
 
@@ -504,6 +546,7 @@
         scrollToBottom: scrollToBottom,
         clearSelection: clearSelection,
         getMarkdown: function () { return markdown; },
+        scrollableRects: collectScrollableRects,
         stats: stats
     };
 })();

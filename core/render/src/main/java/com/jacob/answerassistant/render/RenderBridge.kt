@@ -3,6 +3,7 @@ package com.jacob.answerassistant.render
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -11,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.VisibleForTesting
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -28,6 +30,9 @@ import org.json.JSONObject
  * copies it to the clipboard (Spec §9). When [onSelectionChanged] is provided, it
  * reports whether the page holds a non-empty text selection; the page also holds
  * back streamed chunks while a selection exists so a re-render cannot destroy it.
+ * When [onScrollableRects] is provided, the page reports the viewport rect of every
+ * display formula that can scroll horizontally, so the host can tell a horizontal drag
+ * that starts on one from a drag that starts on ordinary text.
  */
 class RenderBridge(
     private val webView: WebView,
@@ -35,6 +40,7 @@ class RenderBridge(
     onFollowState: ((Boolean) -> Unit)? = null,
     onCopyCode: ((String) -> Unit)? = null,
     onSelectionChanged: ((Boolean) -> Unit)? = null,
+    onScrollableRects: ((List<Rect>) -> Unit)? = null,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -60,10 +66,16 @@ class RenderBridge(
         configureSettings()
         webView.webViewClient = RenderWebViewClient()
         if (onContentHeight != null || onFollowState != null || onCopyCode != null ||
-            onSelectionChanged != null
+            onSelectionChanged != null || onScrollableRects != null
         ) {
             webView.addJavascriptInterface(
-                PageBridge(onContentHeight, onFollowState, onCopyCode, onSelectionChanged),
+                PageBridge(
+                    onContentHeight,
+                    onFollowState,
+                    onCopyCode,
+                    onSelectionChanged,
+                    onScrollableRects,
+                ),
                 INTERFACE_NAME,
             )
         }
@@ -206,6 +218,7 @@ class RenderBridge(
         private val onFollowState: ((Boolean) -> Unit)?,
         private val onCopyCode: ((String) -> Unit)?,
         private val onSelectionChanged: ((Boolean) -> Unit)?,
+        private val onScrollableRects: ((List<Rect>) -> Unit)?,
     ) {
 
         @JavascriptInterface
@@ -245,6 +258,17 @@ class RenderBridge(
             mainHandler.post {
                 if (!released) {
                     callback(hasSelection)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onScrollableRects(json: String) {
+            val callback = onScrollableRects ?: return
+            val rects = parseScrollableRects(json)
+            mainHandler.post {
+                if (!released) {
+                    callback(rects)
                 }
             }
         }
@@ -297,3 +321,21 @@ internal fun transparentScript(transparent: Boolean): String =
 /** The one script that flips the question-card layout on or off. */
 internal fun questionScript(question: Boolean): String =
     "window.AnswerRender.setQuestion($question)"
+
+/**
+ * Parses the page's `[[left, top, right, bottom], …]` payload. Anything unreadable becomes an
+ * empty list: a malformed report must never crash the gesture gate or the renderer.
+ */
+internal fun parseScrollableRects(json: String?): List<Rect> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(json)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONArray(index) ?: continue
+                if (item.length() < 4) continue
+                add(Rect(item.getInt(0), item.getInt(1), item.getInt(2), item.getInt(3)))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
