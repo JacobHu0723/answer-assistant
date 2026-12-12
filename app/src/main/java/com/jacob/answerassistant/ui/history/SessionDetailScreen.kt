@@ -604,6 +604,8 @@ private fun AnswerSection(
                             .fillMaxWidth()
                             .height(answerHeight),
                         onContentHeight = { measuredPx = it },
+                        // A wide formula's horizontal drag must scroll the formula, not this page.
+                        panArbitration = true,
                     )
                 }
 
