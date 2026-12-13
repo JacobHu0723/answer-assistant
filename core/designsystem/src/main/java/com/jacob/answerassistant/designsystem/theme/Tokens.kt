@@ -19,10 +19,10 @@ object Tokens {
     val TabBarShapeRadius: Dp = 30.dp
     val TabBarBottomMargin: Dp = 16.dp
     val TabBarItemWidth: Dp = 82.dp
-    val TabBarItemHeight: Dp = 48.dp
-    val TabBarIconSize: Dp = 21.dp
-    val TabBarHighlightRadius: Dp = 24.dp
-    val TabBarPadding: Dp = 6.dp
+    val TabBarItemHeight: Dp = 52.dp
+    val TabBarIconSize: Dp = 24.dp
+    val TabBarHighlightRadius: Dp = 26.dp
+    val TabBarPadding: Dp = 4.dp
 
     // --- Page frame --------------------------------------------------------------------------
     /** Screen horizontal padding (prototype `.screen { padding: 66px 20px 112px }`). */
@@ -107,6 +107,12 @@ data class GlassColors(
     val opaqueFill: Color,
     val edgeHighlight: Color,
     val shadow: Color,
+    /**
+     * Lighter tint for surfaces that do get a real backdrop blur. [fill] is the prototype's
+     * no-blur stop; painted over an actual blur it hides the refraction, so the blur-backed bar
+     * uses this instead.
+     */
+    val blurFill: Color,
 )
 
 internal val LightGlassColors = GlassColors(
@@ -117,6 +123,9 @@ internal val LightGlassColors = GlassColors(
     opaqueFill = Color(0xFFFFF5F6),
     edgeHighlight = LightAppColors.edgeHighlight,
     shadow = LightAppColors.shadow,
+    // Enough milk to keep dark text legible over any backdrop, thin enough to let the blurred
+    // mesh gradients show through.
+    blurFill = Color(0x8CFFFFFF),
 )
 
 internal val DarkGlassColors = GlassColors(
@@ -125,6 +134,7 @@ internal val DarkGlassColors = GlassColors(
     opaqueFill = Color(0xFF261B22),
     edgeHighlight = DarkAppColors.edgeHighlight,
     shadow = DarkAppColors.shadow,
+    blurFill = Color(0x99261B22),
 )
 
 /** Provided by AnswerTheme so components follow the selected theme, not the system. */

@@ -40,10 +40,11 @@ private enum class TopLevelDestination(
     val route: String,
     val labelRes: Int,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
 ) {
-    Launch(AppRoutes.LAUNCH, R.string.tab_launch, AnswerIcons.Scan),
-    History(AppRoutes.HISTORY, R.string.tab_history, AnswerIcons.Clock),
-    Settings(AppRoutes.SETTINGS, R.string.tab_settings, AnswerIcons.Gear),
+    Launch(AppRoutes.LAUNCH, R.string.tab_launch, AnswerIcons.ScanFrame, AnswerIcons.ScanFilled),
+    History(AppRoutes.HISTORY, R.string.tab_history, AnswerIcons.Clock, AnswerIcons.ClockFilled),
+    Settings(AppRoutes.SETTINGS, R.string.tab_settings, AnswerIcons.Gear, AnswerIcons.GearFilled),
 }
 
 /**
@@ -76,12 +77,18 @@ fun AnswerApp(
 
         // R67: the app module owns Haze; designsystem only receives the resulting Modifier.
         val hazeState = remember { HazeState() }
-        val glassFill = LocalAppColors.current.glass
+        val appColors = LocalAppColors.current
+        val meshBase = appColors.meshBase
+        val tabBarTint = if (appColors.isDark) {
+            Color(0xFF281C24).copy(alpha = 0.36f)
+        } else {
+            Color(0xFFFFFAF8).copy(alpha = 0.26f)
+        }
         val tabBarHaze = Modifier.hazeChild(state = hazeState) {
-            backgroundColor = Color.Transparent
-            blurRadius = 28.dp
-            noiseFactor = 0.03f
-            tints = listOf(HazeTint(glassFill.copy(alpha = 0.55f)))
+            backgroundColor = meshBase
+            blurRadius = 24.dp
+            noiseFactor = 0.04f
+            tints = listOf(HazeTint(tabBarTint))
             // GlassSurface already draws the translucent fill used when blur is unavailable
             // (API 29-30), so the fallback must not tint the surface a second time (R67).
             fallbackTint = HazeTint(Color.Transparent)
@@ -99,16 +106,19 @@ fun AnswerApp(
                 route = TopLevelDestination.Launch.route,
                 label = stringResource(TopLevelDestination.Launch.labelRes),
                 icon = TopLevelDestination.Launch.icon,
+                selectedIcon = TopLevelDestination.Launch.selectedIcon,
             ),
             TabItem(
                 route = TopLevelDestination.History.route,
                 label = stringResource(TopLevelDestination.History.labelRes),
                 icon = TopLevelDestination.History.icon,
+                selectedIcon = TopLevelDestination.History.selectedIcon,
             ),
             TabItem(
                 route = TopLevelDestination.Settings.route,
                 label = stringResource(TopLevelDestination.Settings.labelRes),
                 icon = TopLevelDestination.Settings.icon,
+                selectedIcon = TopLevelDestination.Settings.selectedIcon,
             ),
         )
         // The detail screen is not a tab; hiding the bar keeps it out of the answer content.
@@ -117,24 +127,30 @@ fun AnswerApp(
         // route alone keeps the window's full height; the tab screens stay above the system bar.
         val isDetail = currentRoute == AppRoutes.SESSION
 
-        MeshBackground {
-            Scaffold(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .haze(hazeState),
-                containerColor = Color.Transparent,
-            ) { innerPadding ->
-                AppNavHost(
-                    navController = navController,
-                    launchViewModel = viewModel,
-                    darkTheme = darkTheme,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            top = innerPadding.calculateTopPadding(),
-                            bottom = if (isDetail) 0.dp else innerPadding.calculateBottomPadding(),
-                        ),
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Capture both the warm mesh backdrop and scrolling screen content into hazeState,
+            // while keeping FloatingTabBar outside as a sibling so it never blurs itself.
+            MeshBackground(modifier = Modifier.haze(hazeState)) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = Color.Transparent,
+                ) { innerPadding ->
+                    AppNavHost(
+                        navController = navController,
+                        launchViewModel = viewModel,
+                        darkTheme = darkTheme,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = innerPadding.calculateTopPadding(),
+                                bottom = if (isDetail) {
+                                    0.dp
+                                } else {
+                                    innerPadding.calculateBottomPadding()
+                                },
+                            ),
+                    )
+                }
             }
 
             if (showTabBar) {

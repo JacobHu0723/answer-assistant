@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.designsystem.icon
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -26,6 +27,17 @@ object AnswerIcons {
         "M4 12h16",
     )
 
+    /**
+     * Outline twin of [ScanFilled]: the same closed frame and centre bar at a 1.9 stroke, so the
+     * inactive tab glyph lines up with the solid one instead of switching to the corner-bracket
+     * frame the rest of the app uses.
+     */
+    val ScanFrame: ImageVector = strokeIcon(
+        "ScanFrame",
+        "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z",
+        "M4 12h16",
+    )
+
     /** Viewfinder with a centre shutter dot (`#i-capture`). */
     val Capture: ImageVector = strokeIcon(
         "Capture",
@@ -44,19 +56,54 @@ object AnswerIcons {
         "M6 12h10",
     )
 
+    /** Ring clock at 3 o'clock: the inactive tab glyph that pairs with [ClockFilled]. */
     val Clock: ImageVector = strokeIcon(
         "Clock",
         "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0",
-        "M12 7.5V12l3 2",
+        "M12 7.5V12h3.6",
+    )
+
+    /** Solid scan frame with a centre bar, for the filled tab bar (`i-scan-fill`). */
+    val ScanFilled: ImageVector = filledIcon(
+        "ScanFilled",
+        // Thick rounded ring: outer and inner rounded rect, even-odd leaves the frame only.
+        "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z" +
+            "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
+        // Centre bar crossing the ring's opening.
+        "M4 11h16v2H4Z",
+    )
+
+    /** Solid clock face with the hands punched out (`i-clock-fill`), showing 3 o'clock. */
+    val ClockFilled: ImageVector = filledIcon(
+        "ClockFilled",
+        // Even-odd subtracts the hand shape from the disc. Long minute hand points up, short
+        // hour hand points at 3, so the glyph reads as 3 o'clock.
+        "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z" +
+            "M10.9 8a1.1 1.1 0 0 1 2.2 0V10.9H15.4a1.1 1.1 0 0 1 0 2.2H10.9Z",
+    )
+
+    /** Solid gear with a punched centre (`i-gear-fill`). */
+    val GearFilled: ImageVector = filledIcon(
+        "GearFilled",
+        // The hole must live in the same path as the outline for even-odd to cut it out.
+        GEAR_OUTLINE + "M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0",
+    )
+
+    /**
+     * Lighter scan mark for the brand chip: the same silhouette as [ScanFilled] with a thinner
+     * frame and bar, so the 24dp logo does not read as heavily as the tab bar glyph.
+     */
+    val ScanMark: ImageVector = filledIcon(
+        "ScanMark",
+        "M8.5 4h7a4.5 4.5 0 0 1 4.5 4.5v7a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 15.5v-7A4.5 4.5 0 0 1 8.5 4Z" +
+            "M9 6.6h6a2.4 2.4 0 0 1 2.4 2.4v6a2.4 2.4 0 0 1-2.4 2.4H9a2.4 2.4 0 0 1-2.4-2.4V9A2.4 2.4 0 0 1 9 6.6Z",
+        "M4 11.1h16v1.8H4Z",
     )
 
     val Gear: ImageVector = strokeIcon(
         "Gear",
         "M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0",
-        "M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4" +
-            "l-.3 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4" +
-            " 2.4-1a7 7 0 0 0 2 1.2l.3 2.6h4.4l.3-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4" +
-            "-2-1.6c.1-.4.1-.8.1-1.2Z",
+        GEAR_OUTLINE,
     )
 
     val Search: ImageVector = strokeIcon(
@@ -171,6 +218,13 @@ object AnswerIcons {
     )
 }
 
+/** Shared outer contour of the gear, used by both the stroked and the filled glyph. */
+private const val GEAR_OUTLINE =
+    "M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4" +
+        "l-.3 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4" +
+        " 2.4-1a7 7 0 0 0 2 1.2l.3 2.6h4.4l.3-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4" +
+        "-2-1.6c.1-.4.1-.8.1-1.2Z"
+
 private fun strokeIcon(
     name: String,
     vararg paths: String,
@@ -191,6 +245,44 @@ private fun strokeIcon(
             strokeLineWidth = strokeWidth,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
+        )
+    }
+    return builder.build()
+}
+
+private const val TAB_GLYPH_SCALE = 1.22f
+
+/**
+ * Solid glyph for the tab bar: each path is filled, and even-odd turns an inner subpath into a
+ * cut-out (the clock face's dial, the gear's axle) instead of drawing it on top.
+ */
+private fun filledIcon(
+    name: String,
+    vararg paths: String,
+    scale: Float = TAB_GLYPH_SCALE,
+): ImageVector {
+    val builder = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    )
+    // The glyphs keep a 3-unit optical margin on the 24-unit grid. Scaling them up about the
+    // centre lets a 24dp box show ~22dp of ink, close to the reference image's icon-to-bar
+    // ratio, instead of the 16.5dp the unscaled glyphs showed.
+    builder.addGroup(
+        name = "tabGlyphScale",
+        scaleX = scale,
+        scaleY = scale,
+        pivotX = 12f,
+        pivotY = 12f,
+    )
+    paths.forEach { path ->
+        builder.addPath(
+            pathData = PathParser().parsePathString(path).toNodes(),
+            pathFillType = PathFillType.EvenOdd,
+            fill = SolidColor(Color.Black),
         )
     }
     return builder.build()

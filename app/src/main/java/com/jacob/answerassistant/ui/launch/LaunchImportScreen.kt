@@ -142,7 +142,7 @@ private fun BrandRow() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = AnswerIcons.Scan,
+                imageVector = AnswerIcons.ScanMark,
                 contentDescription = null,
                 tint = colors.meshBase,
                 modifier = Modifier.size(24.dp),

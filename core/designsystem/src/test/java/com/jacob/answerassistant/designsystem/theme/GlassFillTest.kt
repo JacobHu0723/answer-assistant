@@ -34,4 +34,18 @@ class GlassFillTest {
         assertThat(LightGlassColors.fill.alpha).isLessThan(1f)
         assertThat(DarkGlassColors.fill.alpha).isLessThan(1f)
     }
+
+    @Test
+    fun the_blur_backed_fill_is_lighter_than_the_opaque_glass() {
+        // A real backdrop blur sits under this fill; it must stay translucent so the blurred
+        // mesh gradients remain visible instead of reading as flat paint.
+        assertThat(LightGlassColors.blurFill.alpha).isGreaterThan(0f)
+        assertThat(LightGlassColors.blurFill.alpha).isLessThan(1f)
+        assertThat(DarkGlassColors.blurFill.alpha).isGreaterThan(0f)
+        assertThat(DarkGlassColors.blurFill.alpha).isLessThan(1f)
+        assertThat(LightGlassColors.blurFill.alpha)
+            .isLessThan(LightGlassColors.opaqueFill.alpha)
+        assertThat(DarkGlassColors.blurFill.alpha)
+            .isLessThan(DarkGlassColors.opaqueFill.alpha)
+    }
 }

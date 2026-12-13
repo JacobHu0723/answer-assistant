@@ -61,9 +61,9 @@ internal object Palette {
     val ChipLight = Color(0x1FA06E82)
     val ChipDark = Color(0x1AFFFFFF)
 
-    /** rgba(255,252,250,.90) / rgba(255,255,255,.10). */
-    val TabActiveLight = Color(0xE6FFFCFA)
-    val TabActiveDark = Color(0x1AFFFFFF)
+    /** rgba(0,0,0,.07) / rgba(255,255,255,.14): the flat grey that marks the selected tab. */
+    val TabSelectionLight = Color(0x12000000)
+    val TabSelectionDark = Color(0x24FFFFFF)
 
     /** inset 0 1px 0 rgba(255,255,255,.78) / rgba(255,255,255,.09). */
     val EdgeLight = Color(0xC7FFFFFF)
@@ -110,7 +110,7 @@ data class AppColors(
     val glass: Color,
     val chip: Color,
     val line: Color,
-    val tabActive: Color,
+    val tabSelection: Color,
     val edgeHighlight: Color,
     val shadow: Color,
     val shadowSoft: Color,
@@ -150,7 +150,7 @@ internal val LightAppColors = AppColors(
     glass = Palette.GlassLight,
     chip = Palette.ChipLight,
     line = Palette.LineLight,
-    tabActive = Palette.TabActiveLight,
+    tabSelection = Palette.TabSelectionLight,
     edgeHighlight = Palette.EdgeLight,
     shadow = Palette.ShadowLight,
     shadowSoft = Palette.ShadowSoftLight,
@@ -180,7 +180,7 @@ internal val DarkAppColors = AppColors(
     glass = Palette.GlassDark,
     chip = Palette.ChipDark,
     line = Palette.LineDark,
-    tabActive = Palette.TabActiveDark,
+    tabSelection = Palette.TabSelectionDark,
     edgeHighlight = Palette.EdgeDark,
     shadow = Palette.ShadowDark,
     shadowSoft = Palette.ShadowSoftDark,
