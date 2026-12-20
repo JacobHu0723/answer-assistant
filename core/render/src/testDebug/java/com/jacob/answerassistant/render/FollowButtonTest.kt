@@ -1,5 +1,7 @@
 package com.jacob.answerassistant.render
 
+import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -9,8 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,9 +30,11 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.view.drawToBitmap
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.designsystem.theme.AppColors
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The prototype's `.follow-pill`: a 40dp opaque circle centred at the bottom of the answer. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,10 +52,12 @@ class FollowButtonTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun setFollowButton(visible: Boolean) {
+    private fun setFollowButton(visible: Boolean, darkTheme: Boolean = false): View {
+        lateinit var host: View
         compose.setContent {
-            AnswerTheme {
-                Box(modifier = Modifier.fillMaxSize()) {
+            AnswerTheme(darkTheme = darkTheme) {
+                host = LocalView.current
+                Box(Modifier.fillMaxSize().background(LocalGlassColors.current.opaqueFill)) {
                     FollowButton(
                         visible = visible,
                         contentDescription = FOLLOW_LABEL,
@@ -61,6 +70,7 @@ class FollowButtonTest {
             }
         }
         compose.waitForIdle()
+        return host
     }
 
     @Test
@@ -214,6 +224,40 @@ class FollowButtonTest {
         compose.onNodeWithTag(FOLLOW_BUTTON_TAG).performTouchInput { click() }
 
         assertEquals("a tap during the exit must not resume following", 0, taps)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun the_light_shadow_stays_close_to_the_button() {
+        assertCompactShadow(darkTheme = false, maxDarkening = 0.18f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun the_dark_shadow_stays_close_to_the_button() {
+        assertCompactShadow(darkTheme = true, maxDarkening = 0.32f)
+    }
+
+    private fun assertCompactShadow(darkTheme: Boolean, maxDarkening: Float) {
+        val host = setFollowButton(visible = true, darkTheme = darkTheme)
+        val bounds = compose.onNodeWithTag(FOLLOW_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
+        // Draw the host because the shadow extends outside the button's own bounds.
+        val image = compose.runOnIdle { host.drawToBitmap() }
+        val background = image.getPixel(0, 0)
+        val x = bounds.center.x.toInt()
+        val bottom = bounds.bottom.toInt()
+        with(compose.density) {
+            assertEquals("10dp below the button", background, image.getPixel(x, bottom + 10.dp.roundToPx()))
+            assertEquals(
+                "6dp beside the button",
+                background,
+                image.getPixel(bounds.right.toInt() + 6.dp.roundToPx(), bounds.center.y.toInt()),
+            )
+            val near = image.getPixel(x, bottom + 2.dp.roundToPx())
+            val darkening = 1f - Color(near).luminance() / Color(background).luminance()
+            // At 2dp the rim should still cast a shadow, with room for 8-bit color rounding.
+            assertTrue("unexpected darkening at 2dp: $darkening", darkening in 0.02f..maxDarkening)
+        }
     }
 
     private companion object {

@@ -79,9 +79,7 @@ internal fun FollowButton(
                 scaleY = pressScale
             }
             .drawBehind {
-                // The prototype's `box-shadow: 0 8px 20px rgba(120, 66, 86, .16)`. A platform
-                // elevation shadow is too faint at this size and follows the virtual light
-                // instead of a fixed downward offset, so the drop shadow is painted here.
+                // Keep the shadow close to the rim so it fades before the next line of text.
                 val centre = Offset(size.width / 2f, size.height / 2f + SHADOW_OFFSET.toPx())
                 val radius = size.minDimension / 2f + SHADOW_SPREAD.toPx()
                 val shadow = followShadowColor(colors)
@@ -89,8 +87,8 @@ internal fun FollowButton(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0f to shadow,
-                            0.62f to shadow,
-                            0.82f to shadow.copy(alpha = shadow.alpha * 0.45f),
+                            0.45f to shadow,
+                            0.8f to shadow.copy(alpha = shadow.alpha * 0.35f),
                             1f to shadow.copy(alpha = 0f),
                         ),
                         center = centre,
@@ -130,9 +128,9 @@ private const val PRESSED_SCALE = 0.92f
 private val BUTTON_SIZE = 40.dp
 private val ICON_SIZE = 18.dp
 
-/** The prototype's `0 8px 20px rgba(120, 66, 86, .16)`, painted as a radial falloff. */
-private val SHADOW_OFFSET = 8.dp
-private val SHADOW_SPREAD = 12.dp
+/** The prototype's `0 4px 10px rgba(120, 66, 86, .16)`, painted as a radial falloff. */
+private val SHADOW_OFFSET = 4.dp
+private val SHADOW_SPREAD = 5.dp
 private const val SHADOW_ALPHA = 0.16f
 
 /**
@@ -149,7 +147,7 @@ internal fun followShadowColor(colors: AppColors): Color =
         colors.shadow.copy(alpha = SHADOW_ALPHA)
     }
 
-/** The prototype's `--shadow: 0 14px 38px rgba(0, 0, 0, .50)`, toned down for a 12dp spread. */
+/** A lighter version of the dark theme's black surface shadow. */
 private const val SHADOW_ALPHA_DARK = 0.30f
 
 /** The prototype's `translateY(6px)` to `translateY(0)` on show. */
