@@ -10,13 +10,21 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.render.FOLLOW_BUTTON_TAG
 import com.jacob.answerassistant.session.SessionState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.json.JSONArray
@@ -800,6 +808,51 @@ class OverlayWindowDeviceTest {
     }
 
     @Test
+    fun scrolling_up_the_answer_shows_the_follow_button_and_tapping_it_returns_to_the_bottom() {
+        val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
+        panel = window
+        onMain { window.show(PanelUiState(lastAnswer = LONG_ANSWER)) }
+        awaitLaidOut(window)
+        settle()
+
+        val webView = awaitAnswerWebView(window)
+        awaitJsContains(webView, LONG_ANSWER_TAIL)
+        // The page opens stuck to the newest line, so the pill has nothing to offer yet.
+        assertNull("the pill must stay away while the answer is following", followButtonCenter(window))
+
+        val rect = rectOnScreen(webView)
+        swipe(
+            startX = rect.center.x,
+            startY = rect.top + rect.height * 0.75f,
+            endX = rect.center.x,
+            endY = rect.top + rect.height * 0.25f,
+            steps = 40,
+        )
+        settle(600)
+
+        val center = awaitNotNull("scrolling away from the bottom must show the follow pill") {
+            followButtonCenter(window)
+        }
+        assertEquals(
+            "the page must not be at its bottom after the swipe, was '${evalJs(webView, AT_BOTTOM_SCRIPT)}'",
+            "false",
+            evalJs(webView, AT_BOTTOM_SCRIPT),
+        )
+
+        tap(center.x, center.y)
+        settle(600)
+
+        assertEquals(
+            "tapping the pill must resume following, was '${evalJs(webView, AT_BOTTOM_SCRIPT)}'",
+            "true",
+            evalJs(webView, AT_BOTTOM_SCRIPT),
+        )
+        awaitTrue("the pill must go away once the page follows again") {
+            followButtonCenter(window) == null
+        }
+    }
+
+    @Test
     fun docking_while_input_focused_restores_not_focusable_flags() {
         val window = AnswerPanelWindow(context, AnswerPanelWindow.Callbacks())
         panel = window
@@ -826,6 +879,53 @@ class OverlayWindowDeviceTest {
         assertTrue(window.isDocked)
         assertFalse(window.isFocusableWindow)
         assertFalse(window.passesOutsideTouches)
+    }
+
+    /**
+     * Screen-space centre of the follow pill, or null while it is not composed. The pill is a
+     * Compose node, not a View, so it is found through the composition's semantics tree: a tag
+     * match proves the reader-visible control exists, not merely that space was reserved for it.
+     */
+    private fun followButtonCenter(window: AnswerPanelWindow): Offset? {
+        val root = window.rootView ?: return null
+        val composeRoot = findComposeRoot(root) ?: return null
+        val node = findTagged(composeRoot.semanticsOwner.rootSemanticsNode, FOLLOW_BUTTON_TAG)
+            ?: return null
+        val topLeft = node.positionOnScreen
+        return Offset(
+            x = topLeft.x + node.size.width / 2f,
+            y = topLeft.y + node.size.height / 2f,
+        )
+    }
+
+    private fun findComposeRoot(view: View): ViewRootForTest? {
+        if (view is ViewRootForTest) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findComposeRoot(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findTagged(node: SemanticsNode, tag: String): SemanticsNode? {
+        if (node.config.getOrNull(SemanticsProperties.TestTag) == tag) return node
+        for (child in node.children) {
+            findTagged(child, tag)?.let { return it }
+        }
+        return null
+    }
+
+    /** The WebView's screen rectangle. */
+    private fun rectOnScreen(webView: WebView): Rect {
+        val location = IntArray(2)
+        instrumentation.runOnMainSync { webView.getLocationOnScreen(location) }
+        return Rect(
+            left = location[0].toFloat(),
+            top = location[1].toFloat(),
+            right = location[0] + webView.width.toFloat(),
+            bottom = location[1] + webView.height.toFloat(),
+        )
     }
 
     private fun focusByLongPress(window: AnswerPanelWindow) {
@@ -949,7 +1049,10 @@ class OverlayWindowDeviceTest {
     private fun awaitLaidOut(window: AnswerPanelWindow) =
         awaitTrue { window.isContentLaidOut }
 
-    private fun awaitTrue(condition: () -> Boolean) {
+    private fun awaitTrue(
+        message: String = "window content was not laid out within ${LAYOUT_TIMEOUT_MS}ms",
+        condition: () -> Boolean,
+    ) {
         val deadline = SystemClock.uptimeMillis() + LAYOUT_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             var ready = false
@@ -957,7 +1060,19 @@ class OverlayWindowDeviceTest {
             if (ready) return
             Thread.sleep(50)
         }
-        throw AssertionError("window content was not laid out within ${LAYOUT_TIMEOUT_MS}ms")
+        throw AssertionError(message)
+    }
+
+    /** Polls [value] until it is non-null; fails with [message] when it never is. */
+    private fun <T : Any> awaitNotNull(message: String, value: () -> T?): T {
+        val deadline = SystemClock.uptimeMillis() + LAYOUT_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            var found: T? = null
+            instrumentation.runOnMainSync { found = value() }
+            found?.let { return it }
+            Thread.sleep(50)
+        }
+        throw AssertionError(message)
     }
 
     private fun settle(extraMs: Long = 350) {
@@ -999,6 +1114,23 @@ class OverlayWindowDeviceTest {
         const val TAG = "OverlayWindowDeviceTest"
         const val LAYOUT_TIMEOUT_MS = 5_000L
         const val LONG_PRESS_HOLD_MS = 1_000L
+
+        /** Long enough that the panel's viewport cannot show it all, so scrolling up is possible. */
+        val LONG_ANSWER: String = buildString {
+            append("## 第 1 题\n\n")
+            for (index in 1..40) {
+                append("第 $index 行：答案正文需要足够长，才能把最后一行推到面板可视区之外。\n\n")
+            }
+            append("答案：$LONG_ANSWER_TAIL")
+        }
+
+        /** The last line; its presence in the page proves the whole answer rendered. */
+        const val LONG_ANSWER_TAIL = "跟随按钮的验收行"
+
+        /** `isNearBottom()`'s own definition, so the test reads the page's real state. */
+        const val AT_BOTTOM_SCRIPT =
+            "String(window.scrollY + window.innerHeight >=" +
+                " document.documentElement.scrollHeight - 64)"
         const val CONTENT_TEXT_SCRIPT = "document.getElementById('content').innerText"
         const val SELECTION_TEXT_SCRIPT = "String(window.getSelection())"
         const val CLEAR_PAGE_SELECTION_SCRIPT = "window.getSelection().removeAllRanges(); 'ok'"
