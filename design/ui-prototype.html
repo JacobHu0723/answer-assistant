@@ -209,6 +209,9 @@
     transition: transform .12s ease, opacity .18s ease, background .18s ease;
   }
   .btn:active { transform: scale(.97); }
+  .btn[hidden] { display: none; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn:disabled:active { transform: none; }
   .btn-primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--accent-shadow); }
   .btn-danger { background: var(--red); color: #fff; box-shadow: 0 10px 24px rgba(229, 72, 77, .22); }
   .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--line); }
@@ -492,8 +495,35 @@
     margin: 4px 0 14px; height: 48px; border-radius: 14px; border: 1px solid var(--line);
     background: var(--chip); display: flex; align-items: center; padding: 0 15px;
     font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; color: var(--text);
-    letter-spacing: .5px;
+    letter-spacing: .5px; gap: 8px; cursor: text;
+    transition: border-color .18s ease, background .18s ease;
   }
+  /* Editing turns the saved hint into a real password input in the same box, like the app. */
+  .key-field.editing { border-color: var(--accent); background: var(--card); }
+  /* The custom provider stacks 模型地址 / 模型名称 / API Key, so its key box needs a label too. */
+  .key-label {
+    display: block; font-size: 13px; font-weight: 560; color: var(--muted);
+    margin: 2px 2px 0;
+  }
+  .key-label[hidden] { display: none; }
+  .key-field .key-hint {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .key-field .key-hint.muted {
+    color: var(--muted); opacity: .8; font-family: inherit; letter-spacing: 0;
+  }
+  .key-field .key-input {
+    flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent;
+    font-family: inherit; font-size: 14px; letter-spacing: .5px; color: var(--text);
+  }
+  .key-field .key-input[hidden] { display: none; }
+  .key-field .key-input::placeholder { color: var(--muted); opacity: .7; letter-spacing: 0; }
+  .key-status { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 2px 6px; }
+  .key-status[hidden] { display: none; }
+  .key-status .dot { width: 6px; height: 6px; border-radius: 3px; background: currentColor; flex: 0 0 auto; }
+  .key-status.ok { color: var(--green); }
+  .key-status.err { color: var(--red); }
+  .key-status.busy { color: var(--muted); }
   .custom-fields { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 14px; }
   .custom-fields[hidden] { display: none; }
   .custom-fields:not([hidden]) { animation: fadeIn .16s ease both; }
@@ -1013,16 +1043,20 @@
               <span class="field-label">模型名称</span>
               <input type="text" placeholder="deepseek-chat">
             </label>
-            <label class="field">
-              <span class="field-label">API Key</span>
-              <input type="password" placeholder="sk-...">
-            </label>
           </div>
-          <div class="key-field" id="builtinKeyField">sk-••••••••••••••••3f2a <span class="tail">已保存</span></div>
+          <div class="key-label" id="keyLabel" hidden>API Key</div>
+          <div class="key-field" id="keyField" role="group" aria-label="API Key" tabindex="0">
+            <span class="key-hint" id="keyHint">sk-••••••••••••••••3f2a</span>
+            <input class="key-input" id="keyInput" type="password" placeholder="留空则不修改 Key"
+                   aria-label="新的 API Key" autocomplete="off" spellcheck="false" hidden>
+            <span class="tail" id="keyTail">已保存</span>
+          </div>
           <div class="inline-actions">
-            <button class="btn btn-secondary btn-sm" style="flex:1">测试连接</button>
-            <button class="btn btn-secondary btn-sm" style="flex:1">更换 Key</button>
+            <button class="btn btn-secondary btn-sm" id="testKeyBtn" style="flex:1" onclick="testKey()">测试连接</button>
+            <button class="btn btn-secondary btn-sm" id="cancelKeyBtn" style="flex:1" onclick="cancelEdit()" hidden>取消</button>
+            <button class="btn btn-secondary btn-sm" id="changeKeyBtn" style="flex:1" onclick="toggleKeyEdit()">更换 Key</button>
           </div>
+          <div class="key-status" id="keyStatus" hidden><span class="dot"></span><span id="keyStatusText"></span></div>
           <div class="row action" style="border-bottom:none;margin-top:6px">
             <div class="row-icon"><svg><use href="#i-key"/></svg></div>
             <div class="row-main"><div class="row-title">清除全部 Key</div><div class="row-sub">移除本机保存的所有 API Key</div></div>
@@ -1297,7 +1331,7 @@
       </div>
     </div>
   </div>
-  <p class="hint">所有元素均为静态原型示意；「版本」行可点击查看更新弹窗，「开始识屏」可切换运行状态。浮窗页默认只有识屏/退出两颗悬浮按钮，可拖动到屏幕边缘隐藏；点识屏展开答案浮窗并流式输出。</p>
+  <p class="hint">所有元素均为静态原型示意；「版本」行可点击查看更新弹窗，「开始识屏」可切换运行状态。设置页可更换 DeepSeek 与自定义模型的 Key、编辑自定义接口并测试连接；编辑时按钮变为「取消 / 保存」，点空白处或离开设置页会放弃。浮窗页默认只有识屏/退出两颗悬浮按钮，可拖动到屏幕边缘隐藏；点识屏展开答案浮窗并流式输出。</p>
 </div>
 
 <script>
@@ -1311,6 +1345,8 @@
   let historyCards = [];
 
   function openScreen(name, push = true) {
+    // Leaving the settings card drops any draft, the same as 取消.
+    if (name !== 'settings') cancelEdit();
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     const screen = document.getElementById('screen-' + name);
     if (screen) screen.classList.add('active');
@@ -1528,8 +1564,7 @@
     const button = document.getElementById('quickModeSwitch');
     button.classList.toggle('on', quickMode);
     button.setAttribute('aria-checked', String(quickMode));
-    document.getElementById('quickModeSub').textContent = quickMode
-      ? '减少思考耗时，适合选择与填空' : '展示完整思考过程，适合复杂题目';
+    // The row's subtitle stays fixed; only the switch and the panel chip reflect the state.
     // The panel's mode chip is the same switch: tapping it flips the setting too.
     const overlayMode = document.getElementById('overlayMode');
     overlayMode.textContent = quickMode ? '快速模式' : '思考模式';
@@ -1811,16 +1846,194 @@
     closeClearHistory();
   }
 
+  // The provider card has one edit state covering the custom endpoint fields and the key box:
+  // 保存 commits the draft, 取消 restores it, and leaving the screen cancels. DeepSeek and 自定义
+  // each keep their own saved key; the endpoint fields are shared by both.
+  const savedKeys = { deepseek: 'sk-secret-3f2a', custom: '' };
+  let activeProvider = 'deepseek';
+  let editing = false;
+  let editSnapshot = null;
+  let keyStatusTimer = null;
+  let keyTestTimer = null;
+
+  function maskKey(key) {
+    if (!key) return '';
+    return (key.startsWith('sk-') ? 'sk-' : '') + '••••••••••••••••' + key.slice(-4);
+  }
+
+  function activeKey() {
+    return activeProvider === 'custom' ? savedKeys.custom : savedKeys.deepseek;
+  }
+
+  function customInputs() {
+    const inputs = document.querySelectorAll('#customFields input');
+    return { baseUrl: inputs[0], model: inputs[1] };
+  }
+
+  function renderEditor() {
+    const hint = document.getElementById('keyHint');
+    const input = document.getElementById('keyInput');
+    const tail = document.getElementById('keyTail');
+    const field = document.getElementById('keyField');
+    const key = activeKey();
+    field.classList.toggle('editing', editing);
+    document.getElementById('keyLabel').hidden = activeProvider !== 'custom';
+    input.hidden = !editing;
+    hint.hidden = editing;
+    if (!editing) {
+      hint.textContent = key ? maskKey(key) : '尚未保存 Key';
+      hint.classList.toggle('muted', !key);
+    }
+    tail.hidden = editing || !key;
+    renderEditButtons();
+  }
+
+  function renderEditButtons() {
+    const change = document.getElementById('changeKeyBtn');
+    change.textContent = editing ? '保存' : '更换 Key';
+    // Editing the endpoint fields is a draft too, so 保存 must not depend on the key box.
+    change.disabled = false;
+    document.getElementById('cancelKeyBtn').hidden = !editing;
+    document.getElementById('testKeyBtn').hidden = editing;
+  }
+
+  function startEdit(focusKey) {
+    if (editing) return;
+    editing = true;
+    hideKeyStatus();
+    const { baseUrl, model } = customInputs();
+    editSnapshot = { baseUrl: baseUrl.value, model: model.value };
+    const input = document.getElementById('keyInput');
+    input.value = '';
+    renderEditor();
+    if (focusKey) input.focus();
+  }
+
+  function cancelEdit() {
+    if (!editing) return;
+    if (editSnapshot) {
+      const { baseUrl, model } = customInputs();
+      baseUrl.value = editSnapshot.baseUrl;
+      model.value = editSnapshot.model;
+    }
+    document.getElementById('keyInput').value = '';
+    editing = false;
+    editSnapshot = null;
+    renderEditor();
+  }
+
+  function saveEdit() {
+    const input = document.getElementById('keyInput');
+    const value = input.value.trim();
+    if (value) savedKeys[activeProvider] = value;
+    input.value = '';
+    editing = false;
+    editSnapshot = null;
+    renderEditor();
+    showKeyStatus('ok', '配置已保存，只存本机');
+  }
+
+  function toggleKeyEdit() {
+    if (editing) {
+      saveEdit();
+    } else {
+      startEdit(true);
+    }
+  }
+
+  function showKeyStatus(kind, text) {
+    const status = document.getElementById('keyStatus');
+    status.className = 'key-status ' + kind;
+    status.hidden = false;
+    document.getElementById('keyStatusText').textContent = text;
+    clearTimeout(keyStatusTimer);
+    if (kind !== 'busy') {
+      keyStatusTimer = setTimeout(hideKeyStatus, 3200);
+    }
+  }
+
+  function hideKeyStatus() {
+    clearTimeout(keyStatusTimer);
+    const status = document.getElementById('keyStatus');
+    if (status) status.hidden = true;
+  }
+
+  function testKey() {
+    const typed = document.getElementById('keyInput').value.trim();
+    const key = typed || activeKey();
+    clearTimeout(keyTestTimer);
+    if (!key) {
+      showKeyStatus('err', '还没有填写 Key');
+      return;
+    }
+    if (key.length < 8) {
+      showKeyStatus('err', '连接失败：Key 无效');
+      return;
+    }
+    showKeyStatus('busy', '正在测试连接…');
+    keyTestTimer = setTimeout(() => showKeyStatus('ok', '连接成功'), 900);
+  }
+
   function initProviderSelection() {
     const providers = [...document.querySelectorAll('.provider')];
     const customFields = document.getElementById('customFields');
-    const builtinKey = document.getElementById('builtinKeyField');
     providers.forEach(provider => provider.addEventListener('click', () => {
       providers.forEach(item => item.classList.toggle('selected', item === provider));
       const isCustom = provider.querySelector('.provider-name').textContent === '自定义';
+      // Drop any draft before the provider changes, so the snapshot restores against the card
+      // it was taken from.
+      cancelEdit();
+      activeProvider = isCustom ? 'custom' : 'deepseek';
       customFields.hidden = !isCustom;
-      builtinKey.style.display = isCustom ? 'none' : 'flex';
+      hideKeyStatus();
+      renderEditor();
     }));
+  }
+
+  function initKeyEditor() {
+    const field = document.getElementById('keyField');
+    const input = document.getElementById('keyInput');
+    field.addEventListener('click', event => {
+      if (event.target === input) return;
+      if (editing) {
+        input.focus();
+      } else {
+        startEdit(true);
+      }
+    });
+    field.addEventListener('keydown', event => {
+      if (!editing && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        startEdit(true);
+      }
+    });
+    document.getElementById('keyLabel').addEventListener('click', () => {
+      if (!editing) startEdit(true);
+    });
+    // Focusing either endpoint field starts the same draft, so 模型地址 / 模型名称 get the same
+    // 取消 / 保存 row as the key box.
+    document.querySelectorAll('#customFields input').forEach(customInput => {
+      customInput.addEventListener('focus', () => startEdit(false));
+    });
+    input.addEventListener('input', renderEditButtons);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveEdit();
+      } else if (event.key === 'Escape') {
+        cancelEdit();
+      }
+    });
+    // Tapping anywhere else leaves the draft behind, the same as 取消; clicks on the card's own
+    // controls are excluded so they keep working.
+    document.addEventListener('click', event => {
+      if (!editing) return;
+      if (event.target.closest('#keyField') || event.target.closest('#keyLabel') ||
+          event.target.closest('#customFields') || event.target.closest('.inline-actions') ||
+          event.target.closest('#keyStatus')) return;
+      cancelEdit();
+    });
+    renderEditor();
   }
 
   function initHistoryGestures() {
@@ -1907,6 +2120,8 @@
       }
     }, 260);
   }
+
+  initKeyEditor();
 </script>
 </body>
 </html>
