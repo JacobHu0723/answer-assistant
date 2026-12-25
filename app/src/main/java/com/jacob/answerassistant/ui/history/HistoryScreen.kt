@@ -514,6 +514,7 @@ private fun EmptyHistory(
             height = Tokens.SmallButtonHeight,
             radius = Tokens.SmallButtonRadius,
             fontSize = 14.sp,
+            horizontalPadding = Tokens.SmallButtonHorizontalPadding,
         )
     }
 }

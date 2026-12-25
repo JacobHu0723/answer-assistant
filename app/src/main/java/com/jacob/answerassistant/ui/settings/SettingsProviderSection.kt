@@ -401,6 +401,7 @@ internal fun KeyField(
                 height = Tokens.SmallButtonHeight,
                 radius = Tokens.SmallButtonRadius,
                 fontSize = 14.sp,
+                horizontalPadding = Tokens.SmallButtonHorizontalPadding,
             )
             if (keyInput.isNotBlank()) {
                 AppButton(
@@ -416,6 +417,7 @@ internal fun KeyField(
                     height = Tokens.SmallButtonHeight,
                     radius = Tokens.SmallButtonRadius,
                     fontSize = 14.sp,
+                    horizontalPadding = Tokens.SmallButtonHorizontalPadding,
                 )
             } else {
                 AppButton(
@@ -429,6 +431,7 @@ internal fun KeyField(
                     height = Tokens.SmallButtonHeight,
                     radius = Tokens.SmallButtonRadius,
                     fontSize = 14.sp,
+                    horizontalPadding = Tokens.SmallButtonHorizontalPadding,
                 )
             }
         }

@@ -41,7 +41,8 @@ import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 enum class ButtonTone { Primary, Secondary, Danger }
 
 /**
- * The prototype's `.btn`: 56dp tall, 18dp radius, 16sp/620 label with an optional 20dp icon.
+ * The prototype's `.btn`: 56dp tall, 18dp radius, 16sp/620 label with an optional 20dp icon and
+ * `0 22px` horizontal padding (`.btn-sm` narrows both height and padding).
  * Primary uses the accent fill with an accent-tinted shadow, secondary the glass fill with a
  * hairline border, danger the red fill. Press shrinks to 97%.
  */
@@ -56,6 +57,7 @@ fun AppButton(
     height: Dp = Tokens.ButtonHeight,
     radius: Dp = Tokens.ButtonRadius,
     fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
+    horizontalPadding: Dp = Tokens.ButtonHorizontalPadding,
 ) {
     val colors = LocalAppColors.current
     val reducedMotion = rememberReducedMotion()
@@ -97,7 +99,9 @@ fun AppButton(
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
-            ),
+            )
+            // Innermost so the padding is inside the clip, fill and touch target.
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

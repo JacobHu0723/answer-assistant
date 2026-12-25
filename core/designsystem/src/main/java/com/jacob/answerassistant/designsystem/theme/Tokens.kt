@@ -38,8 +38,10 @@ object Tokens {
     // --- Buttons -----------------------------------------------------------------------------
     val ButtonHeight: Dp = 56.dp
     val ButtonRadius: Dp = 18.dp
+    val ButtonHorizontalPadding: Dp = 22.dp
     val SmallButtonHeight: Dp = 40.dp
     val SmallButtonRadius: Dp = 14.dp
+    val SmallButtonHorizontalPadding: Dp = 16.dp
     val DialogButtonHeight: Dp = 46.dp
     val DialogButtonRadius: Dp = 15.dp
 
