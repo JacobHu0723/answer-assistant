@@ -2,6 +2,7 @@ package com.jacob.answerassistant.ui.launch
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jacob.answerassistant.R
@@ -13,11 +14,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -25,21 +23,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** One-shot requests the album screen needs the Activity to perform. */
-sealed interface AlbumEvent {
+/** What the launch screen should do when the user taps an album error's action. */
+enum class AlbumImportAction { Repick, RetrySubmit, OpenSettings }
 
-    /** Navigate to the session detail screen of a freshly started album session. */
-    data class NavigateToSession(val sessionId: String) : AlbumEvent
-
-    /** Ask the Activity to launch the system photo picker. */
-    data object OpenPicker : AlbumEvent
+/** Inline album-import failures; each carries the executable action the launch screen offers. */
+enum class AlbumImportError(
+    @StringRes val messageRes: Int,
+    @StringRes val actionLabelRes: Int,
+    val action: AlbumImportAction,
+) {
+    Decode(R.string.album_error_decode, R.string.album_action_repick, AlbumImportAction.Repick),
+    TooLarge(R.string.album_error_oom, R.string.album_action_repick, AlbumImportAction.Repick),
+    MissingConfig(
+        R.string.album_error_config,
+        R.string.album_action_open_settings,
+        AlbumImportAction.OpenSettings,
+    ),
+    SubmitFailed(R.string.album_error_submit, R.string.launch_retry, AlbumImportAction.RetrySubmit),
 }
 
 /**
- * Album import (R59–R62): preview a picked image, decode it once on [ioDispatcher], hand it to
- * [SessionManager] as an `album` capture, and follow the manager until it publishes the session
- * id. Nothing is created when decoding fails; a missing API key surfaces inline instead of
- * navigating. Submits are single-flight so a double tap can never start two streams.
+ * Album import (R59–R62): picking an image decodes it once on [ioDispatcher], hands it to
+ * [SessionManager] as an `album` capture, and publishes the created session id for the screen
+ * to navigate to. Nothing is created when decoding fails; a missing API key surfaces inline
+ * instead of navigating. Imports are single-flight so a double pick can never start two streams.
  */
 @HiltViewModel
 class AlbumImportViewModel @Inject constructor(
@@ -48,54 +55,58 @@ class AlbumImportViewModel @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    private val _previewUri = MutableStateFlow<Uri?>(null)
-    val previewUri: StateFlow<Uri?> = _previewUri.asStateFlow()
+    private val _isImporting = MutableStateFlow(false)
+    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
-    private val _isSubmitting = MutableStateFlow(false)
-    val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+    /** The inline error's kind, or null when there is none. */
+    private val _error = MutableStateFlow<AlbumImportError?>(null)
+    val error: StateFlow<AlbumImportError?> = _error.asStateFlow()
 
-    /** The inline error's string resource, or null when there is none. */
-    private val _error = MutableStateFlow<Int?>(null)
-    val error: StateFlow<Int?> = _error.asStateFlow()
+    /** Session id once an import created its session; the screen navigates and acknowledges. */
+    private val _createdSessionId = MutableStateFlow<String?>(null)
+    val createdSessionId: StateFlow<String?> = _createdSessionId.asStateFlow()
 
-    private val _events = MutableSharedFlow<AlbumEvent>(extraBufferCapacity = EVENTS_BUFFER)
-    val events: SharedFlow<AlbumEvent> = _events.asSharedFlow()
+    private var lastPickedUri: Uri? = null
 
-    /** Picker button: ask the Activity to open the photo picker; ignored while submitting. */
-    fun onPickPressed() {
-        if (_isSubmitting.value) return
-        _events.tryEmit(AlbumEvent.OpenPicker)
+    /** Clears the previous error before the user starts a new import or leaves for settings. */
+    fun clearError() {
+        _error.value = null
     }
 
-    /** A single image was picked; show it as the preview and clear any previous error. */
+    /**
+     * A single image was picked: decode it and start answering right away. Ignored while an
+     * import is already in flight, so a duplicate pick can never start a second stream.
+     */
     fun onImagePicked(uri: Uri) {
-        _previewUri.value = uri
+        if (_isImporting.value) return
+        lastPickedUri = uri
         _error.value = null
-    }
-
-    /** Decodes the preview and starts an album capture; success navigates, failures stay inline. */
-    fun submit() {
-        if (_isSubmitting.value) return
-        val uri = _previewUri.value ?: return
-        _isSubmitting.value = true
-        _error.value = null
+        _isImporting.value = true
 
         viewModelScope.launch {
             try {
                 val bitmap = decodeOrReportError(uri) ?: return@launch
                 sessionManager.startCapture(bitmap, SOURCE_ALBUM)
                 when (val outcome = awaitSession()) {
-                    is Outcome.Created ->
-                        _events.emit(AlbumEvent.NavigateToSession(outcome.sessionId))
-                    Outcome.Configuration ->
-                        _error.value = R.string.album_error_config
-                    Outcome.Failed, null ->
-                        _error.value = R.string.album_error_submit
+                    is Outcome.Created -> _createdSessionId.value = outcome.sessionId
+                    Outcome.Configuration -> _error.value = AlbumImportError.MissingConfig
+                    Outcome.Failed, null -> _error.value = AlbumImportError.SubmitFailed
                 }
             } finally {
-                _isSubmitting.value = false
+                _isImporting.value = false
             }
         }
+    }
+
+    /** Retries submitting the last picked image after a transient submit failure. */
+    fun retry() {
+        if (_error.value != AlbumImportError.SubmitFailed) return
+        lastPickedUri?.let(::onImagePicked)
+    }
+
+    /** Called by the screen once it navigated to [createdSessionId]. */
+    fun onSessionNavigationHandled() {
+        _createdSessionId.value = null
     }
 
     /** Decodes [uri], mapping every failure to an inline error and returning null after one. */
@@ -103,20 +114,20 @@ class AlbumImportViewModel @Inject constructor(
         val bitmap = try {
             withContext(ioDispatcher) { decoder.decode(uri) }
         } catch (outOfMemory: OutOfMemoryError) {
-            _error.value = R.string.album_error_oom
+            _error.value = AlbumImportError.TooLarge
             return null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
-        if (bitmap == null) _error.value = R.string.album_error_decode
+        if (bitmap == null) _error.value = AlbumImportError.Decode
         return bitmap
     }
 
     /**
      * Waits for the manager to publish a session id or a terminal error. Returns null on timeout,
-     * so a submit can never hang `isSubmitting` forever.
+     * so an import can never hang `isImporting` forever.
      */
     private suspend fun awaitSession(): Outcome? = withTimeoutOrNull(SUBMIT_TIMEOUT_MS) {
         combine(sessionManager.currentSessionId, sessionManager.state) { sessionId, sessionState ->
@@ -138,7 +149,6 @@ class AlbumImportViewModel @Inject constructor(
 
     private companion object {
         const val SOURCE_ALBUM = "album"
-        const val EVENTS_BUFFER = 4
 
         /** Session creation saves the image first; allow for a slow device before giving up. */
         const val SUBMIT_TIMEOUT_MS = 15_000L

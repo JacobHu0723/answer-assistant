@@ -8,6 +8,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,8 +24,7 @@ import com.jacob.answerassistant.ui.history.HistoryScreen
 import com.jacob.answerassistant.ui.history.HistoryViewModel
 import com.jacob.answerassistant.ui.history.SessionDetailScreen
 import com.jacob.answerassistant.ui.history.SessionDetailViewModel
-import com.jacob.answerassistant.ui.launch.AlbumEvent
-import com.jacob.answerassistant.ui.launch.AlbumImportScreen
+import com.jacob.answerassistant.ui.launch.AlbumImportAction
 import com.jacob.answerassistant.ui.launch.AlbumImportViewModel
 import com.jacob.answerassistant.ui.launch.LaunchImportScreen
 import com.jacob.answerassistant.ui.launch.LaunchImportViewModel
@@ -34,7 +36,6 @@ object AppRoutes {
     const val LAUNCH = "launch"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
-    const val ALBUM = "album"
 
     const val SESSION_ARG = "sessionId"
     const val SESSION = "session/{$SESSION_ARG}"
@@ -59,65 +60,83 @@ fun NavHostController.navigateToTab(route: String) {
 fun AppNavHost(
     navController: NavHostController,
     launchViewModel: LaunchImportViewModel,
+    albumViewModel: AlbumImportViewModel = hiltViewModel(),
     darkTheme: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier,
 ) {
+    val isImporting by albumViewModel.isImporting.collectAsStateWithLifecycle()
+    val albumError by albumViewModel.error.collectAsStateWithLifecycle()
+    val createdSessionId by albumViewModel.createdSessionId.collectAsStateWithLifecycle()
+    // R61: single-image picker, no crop. A cancelled pick leaves the launch screen unchanged.
+    var pickerOpen by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        pickerOpen = false
+        uri?.let(albumViewModel::onImagePicked)
+    }
+    // One picker at a time: a double tap or a tap during an in-flight import must not open a
+    // second picker whose result the single-flight import would silently drop.
+    val launchPicker = {
+        if (!albumViewModel.isImporting.value && !pickerOpen) {
+            pickerOpen = true
+            albumViewModel.clearError()
+            launchViewModel.clearError()
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+    // The import may finish after the user switched tabs: navigate from state, not a one-shot
+    // event, so the answer still opens instead of being dropped.
+    LaunchedEffect(createdSessionId) {
+        val sessionId = createdSessionId ?: return@LaunchedEffect
+        albumViewModel.onSessionNavigationHandled()
+        navController.navigate(AppRoutes.session(sessionId))
+    }
+
     NavHost(
         navController = navController,
         startDestination = AppRoutes.LAUNCH,
         modifier = modifier,
     ) {
         composable(AppRoutes.LAUNCH) {
+            // Entering the launch destination dismisses a stale album error (e.g. after fixing
+            // the key in settings and coming back to the launch tab).
+            LaunchedEffect(Unit) { albumViewModel.clearError() }
             val isCapturing by launchViewModel.isCapturing.collectAsStateWithLifecycle()
             val error by launchViewModel.error.collectAsStateWithLifecycle()
+            // A capture error (e.g. the overlay permission revoked while an import is in flight)
+            // takes the single inline slot; drop any album error so it cannot resurface later.
+            LaunchedEffect(error) { if (error != null) albumViewModel.clearError() }
             val permissionStatus by
                 launchViewModel.permissionStatus.collectAsStateWithLifecycle()
             LaunchImportScreen(
                 isCapturing = isCapturing,
                 error = error,
+                albumError = albumError,
+                isImporting = isImporting,
                 permissionStatus = permissionStatus,
-                onStartCapture = launchViewModel::onCapturePressed,
-                onRetry = launchViewModel::onCapturePressed,
-                onImportAlbum = { navController.navigate(AppRoutes.ALBUM) },
+                onStartCapture = {
+                    albumViewModel.clearError()
+                    launchViewModel.onCapturePressed()
+                },
+                onRetry = {
+                    albumViewModel.clearError()
+                    launchViewModel.onCapturePressed()
+                },
+                onImportAlbum = launchPicker,
+                onAlbumErrorAction = { action ->
+                    when (action) {
+                        AlbumImportAction.Repick -> launchPicker()
+                        AlbumImportAction.RetrySubmit -> albumViewModel.retry()
+                        AlbumImportAction.OpenSettings -> {
+                            albumViewModel.clearError()
+                            navController.navigateToTab(AppRoutes.SETTINGS)
+                        }
+                    }
+                },
                 onOpenPermissions = { navController.navigateToTab(AppRoutes.SETTINGS) },
                 onRefreshPermissions = launchViewModel::refreshPermissions,
                 onExit = launchViewModel::onExitPressed,
-            )
-        }
-
-        composable(AppRoutes.ALBUM) {
-            val viewModel: AlbumImportViewModel = hiltViewModel()
-            val previewUri by viewModel.previewUri.collectAsStateWithLifecycle()
-            val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
-            val error by viewModel.error.collectAsStateWithLifecycle()
-            // R61: single-image picker, no crop. A cancelled pick leaves the screen unchanged.
-            val picker = rememberLauncherForActivityResult(
-                ActivityResultContracts.PickVisualMedia(),
-            ) { uri -> uri?.let(viewModel::onImagePicked) }
-            LaunchedEffect(viewModel) {
-                viewModel.events.collect { event ->
-                    when (event) {
-                        AlbumEvent.OpenPicker -> picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-
-                        is AlbumEvent.NavigateToSession ->
-                            navController.navigate(AppRoutes.session(event.sessionId)) {
-                                // The album entry is finished once its session exists: Back from
-                                // the answer returns to the launch tab, not the stale preview.
-                                popUpTo(AppRoutes.ALBUM) { inclusive = true }
-                            }
-                    }
-                }
-            }
-            AlbumImportScreen(
-                previewUri = previewUri,
-                isSubmitting = isSubmitting,
-                error = error,
-                onPick = viewModel::onPickPressed,
-                onSubmit = viewModel::submit,
-                onRetry = viewModel::submit,
-                onBack = { navController.popBackStack() },
             )
         }
 

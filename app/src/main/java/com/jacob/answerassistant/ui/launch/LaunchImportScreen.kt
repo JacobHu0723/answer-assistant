@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.ui.launch
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,23 +53,31 @@ const val LAUNCH_RUN_TAG = "launch_run"
 /** Test tag of the permission strip that opens the settings tab. */
 const val LAUNCH_PERMISSION_STRIP_TAG = "launch_permission_strip"
 
+/** Test tag of the album import button. */
+const val LAUNCH_IMPORT_TAG = "launch_import"
+
 /**
  * Launch screen, ported from the prototype's `#screen-launch`: brand row, two-line hero title,
  * a live status card, the dual-state run button (start / exit), album import, a permission strip
  * that leads to the settings tab, and the capture tips card.
  *
  * A denied permission shows an inline error with a retry action. The run button never starts a
- * second capture while one is running; it stops the running one instead (spec §12.1).
+ * second capture while one is running; it stops the running one instead (spec §12.1). Album
+ * import opens the system photo picker directly; its failures surface in the same inline slot
+ * with their own action.
  */
 @Composable
 fun LaunchImportScreen(
     isCapturing: Boolean = false,
     error: LaunchError? = null,
+    albumError: AlbumImportError? = null,
+    isImporting: Boolean = false,
     permissionStatus: PermissionStatus = GRANTED_PERMISSIONS,
     onStartCapture: () -> Unit = {},
     onRetry: () -> Unit = {},
     onExit: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
+    onAlbumErrorAction: (AlbumImportAction) -> Unit = {},
     onOpenPermissions: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -92,17 +101,39 @@ fun LaunchImportScreen(
             Spacer(Modifier.height(16.dp))
             StatusCard(isCapturing = isCapturing)
             Spacer(Modifier.height(16.dp))
-            RunButton(isCapturing = isCapturing, onStartCapture = onStartCapture, onExit = onExit)
+            RunButton(
+                isCapturing = isCapturing,
+                isImporting = isImporting,
+                onStartCapture = onStartCapture,
+                onExit = onExit,
+            )
             Spacer(Modifier.height(10.dp))
             AppButton(
-                text = stringResource(R.string.launch_import_album),
+                text = stringResource(
+                    if (isImporting) R.string.launch_importing else R.string.launch_import_album,
+                ),
                 onClick = onImportAlbum,
-                modifier = Modifier.fillMaxWidth(),
+                enabled = !isImporting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(LAUNCH_IMPORT_TAG),
                 tone = ButtonTone.Secondary,
                 icon = AnswerIcons.Image,
             )
             if (error != null) {
-                ErrorRow(error = error, onRetry = onRetry)
+                ErrorRow(
+                    messageRes = error.messageRes,
+                    actionLabelRes = R.string.launch_retry,
+                    onAction = onRetry,
+                    actionEnabled = !isImporting,
+                )
+            } else if (albumError != null) {
+                ErrorRow(
+                    messageRes = albumError.messageRes,
+                    actionLabelRes = albumError.actionLabelRes,
+                    onAction = { onAlbumErrorAction(albumError.action) },
+                    actionEnabled = !isImporting,
+                )
             }
             Spacer(Modifier.height(14.dp))
             PermissionStrip(status = permissionStatus, onClick = onOpenPermissions)
@@ -199,6 +230,7 @@ private fun StatusCard(isCapturing: Boolean) {
 @Composable
 private fun RunButton(
     isCapturing: Boolean,
+    isImporting: Boolean,
     onStartCapture: () -> Unit,
     onExit: () -> Unit,
 ) {
@@ -216,6 +248,7 @@ private fun RunButton(
         AppButton(
             text = stringResource(R.string.launch_start_screen),
             onClick = onStartCapture,
+            enabled = !isImporting,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(LAUNCH_RUN_TAG),
@@ -225,7 +258,12 @@ private fun RunButton(
 }
 
 @Composable
-private fun ErrorRow(error: LaunchError, onRetry: () -> Unit) {
+private fun ErrorRow(
+    @StringRes messageRes: Int,
+    @StringRes actionLabelRes: Int,
+    onAction: () -> Unit,
+    actionEnabled: Boolean = true,
+) {
     val colors = LocalAppColors.current
     Row(
         modifier = Modifier
@@ -241,18 +279,18 @@ private fun ErrorRow(error: LaunchError, onRetry: () -> Unit) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = stringResource(error.messageRes),
+            text = stringResource(messageRes),
             modifier = Modifier.weight(1f),
             color = colors.red,
             fontSize = 13.5.sp,
             lineHeight = 19.sp,
         )
         Text(
-            text = stringResource(R.string.launch_retry),
+            text = stringResource(actionLabelRes),
             modifier = Modifier
-                .clickable(role = Role.Button, onClick = onRetry)
+                .clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
                 .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-            color = colors.accent,
+            color = if (actionEnabled) colors.accent else colors.muted,
             fontSize = 13.5.sp,
             fontWeight = FontWeight(600),
         )

@@ -7,6 +7,7 @@
     <string name="launch_hero_title">看到题目，\n直接识屏。</string>
     <string name="launch_start_screen">开始识屏</string>
     <string name="launch_import_album">从相册导入</string>
+    <string name="launch_importing">正在导入…</string>
     <string name="launch_retry">重试</string>
     <string name="launch_status_title">识屏运行中</string>
     <string name="launch_status_body">悬浮胶囊可在任意应用上识屏。</string>
@@ -19,16 +20,12 @@
     <string name="launch_permission_battery">电池优化</string>
     <string name="launch_tips_title">使用提示</string>
     <string name="launch_tips_body">识屏期间系统会显示录屏指示，这是 Android 的隐私要求。遇到禁止截屏的页面时，可改用相册导入。</string>
-    <string name="album_title">从相册导入</string>
-    <string name="album_pick">选择图片</string>
-    <string name="album_change">重新选择</string>
-    <string name="album_submit">开始解答</string>
-    <string name="album_empty_hint">选择一张包含题目的截图</string>
-    <string name="album_preview_description">已选择的题目图片</string>
     <string name="album_error_decode">图片读取失败，请重新选择</string>
     <string name="album_error_oom">图片过大，请选择较小的图片</string>
     <string name="album_error_config">未配置 API Key，请先在设置中添加</string>
     <string name="album_error_submit">提交失败，请重试</string>
+    <string name="album_action_repick">重新选择</string>
+    <string name="album_action_open_settings">去设置</string>
     <string name="launch_error_capture_denied">未获得录屏权限，无法开始识屏</string>
     <string name="launch_error_overlay_required">需要悬浮窗权限才能开始识屏</string>
     <string name="launch_error_overlay_revoked">悬浮窗权限已被撤销，识屏已停止。请重新授权后开始</string>

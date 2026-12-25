@@ -159,6 +159,11 @@ class LaunchImportViewModel @Inject constructor(
         _error.value = null
     }
 
+    /** Clears the inline capture/permission error, e.g. when starting an album import instead. */
+    fun clearError() {
+        _error.value = null
+    }
+
     /** Re-reads the three system grants after returning from a permission page (I10). */
     fun refreshPermissions() {
         _permissionStatus.value = permissionStatusProvider.status()

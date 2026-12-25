@@ -308,6 +308,17 @@ class LaunchImportViewModelTest {
         assertThat(overlayPermissionLost.value).isFalse()
     }
 
+    @Test
+    fun clear_error_dismisses_the_inline_capture_error() = runTest {
+        val vm = newViewModel()
+        vm.onCapturePermissionGranted(Activity.RESULT_CANCELED, Intent())
+        assertThat(vm.error.value).isEqualTo(LaunchError.CapturePermissionDenied)
+
+        vm.clearError()
+
+        assertThat(vm.error.value).isNull()
+    }
+
     private class FakePermissionStatusProvider(
         var current: PermissionStatus = PermissionStatus(
             overlayGranted = true,

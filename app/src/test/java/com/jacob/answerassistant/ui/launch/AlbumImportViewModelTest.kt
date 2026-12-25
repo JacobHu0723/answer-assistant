@@ -3,7 +3,6 @@ package com.jacob.answerassistant.ui.launch
 import android.graphics.Bitmap
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
-import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.AiErrorKind
 import com.jacob.answerassistant.image.AlbumImageDecoder
 import com.jacob.answerassistant.session.SessionManager
@@ -16,9 +15,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -34,9 +31,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Behavior of the album-import ViewModel (R59–R62): picking a single image fills the preview,
- * submitting decodes once and starts an `album` capture, success navigates to the created
- * session, and decode/config failures stay inline without creating a session.
+ * Behavior of the album import ViewModel: picking an image decodes it once and starts an `album`
+ * capture immediately; success publishes the created session id until acknowledged; decode,
+ * config and submit failures map to an inline error with an executable action and never navigate.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -58,7 +55,7 @@ class AlbumImportViewModelTest {
         }
     }
 
-    /** Decoder fake: returns [bitmap], optionally gated to keep a submit in flight. */
+    /** Decoder fake: returns [bitmap], optionally gated to keep an import in flight. */
     private class FakeDecoder : AlbumImageDecoder {
         var bitmap: Bitmap? = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         var failure: Throwable? = null
@@ -82,6 +79,7 @@ class AlbumImportViewModelTest {
     private val currentSessionId = MutableStateFlow<String?>(null)
     private val state = MutableStateFlow<SessionState>(SessionState.Idle)
     private val uri: Uri = Uri.parse("content://media/picker/0/1")
+    private val secondUri: Uri = Uri.parse("content://media/picker/0/2")
 
     @Before
     fun setUp() {
@@ -101,31 +99,11 @@ class AlbumImportViewModelTest {
         ioDispatcher = ioDispatcher,
     )
 
-    /** Subscribes before the action so the replay-free SharedFlow deliveries are observed. */
-    private fun TestScope.collectEvents(vm: AlbumImportViewModel): List<AlbumEvent> {
-        val events = mutableListOf<AlbumEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            vm.events.collect { events += it }
-        }
-        return events
-    }
-
     @Test
-    fun picking_single_image_loads_preview() = runTest {
+    fun picking_an_image_decodes_once_and_starts_album_capture() = runTest {
         val vm = newViewModel()
 
         vm.onImagePicked(uri)
-
-        assertThat(vm.previewUri.value).isEqualTo(uri)
-        assertThat(vm.error.value).isNull()
-    }
-
-    @Test
-    fun submit_decodes_once_and_starts_album_capture() = runTest {
-        val vm = newViewModel()
-        vm.onImagePicked(uri)
-
-        vm.submit()
         runCurrent()
 
         assertThat(decoder.decodeCalls).isEqualTo(1)
@@ -135,51 +113,52 @@ class AlbumImportViewModelTest {
     }
 
     @Test
-    fun success_navigates_to_created_session() = runTest {
+    fun success_publishes_the_created_session_until_acknowledged() = runTest {
         val vm = newViewModel()
-        val events = collectEvents(vm)
-        vm.onImagePicked(uri)
 
-        vm.submit()
+        vm.onImagePicked(uri)
         runCurrent()
 
-        assertThat(events).containsExactly(AlbumEvent.NavigateToSession(CREATED_SESSION_ID))
-        assertThat(vm.isSubmitting.value).isFalse()
+        assertThat(vm.createdSessionId.value).isEqualTo(CREATED_SESSION_ID)
+        assertThat(vm.isImporting.value).isFalse()
         assertThat(vm.error.value).isNull()
+
+        vm.onSessionNavigationHandled()
+
+        assertThat(vm.createdSessionId.value).isNull()
     }
 
     @Test
-    fun decode_failure_shows_inline_error_without_creating_session() = runTest {
+    fun decode_failure_maps_to_decode_error_without_creating_session() = runTest {
         decoder.bitmap = null
         val vm = newViewModel()
-        val events = collectEvents(vm)
-        vm.onImagePicked(uri)
 
-        vm.submit()
+        vm.onImagePicked(uri)
         runCurrent()
 
-        assertThat(vm.error.value).isEqualTo(R.string.album_error_decode)
-        assertThat(vm.isSubmitting.value).isFalse()
-        assertThat(events.filterIsInstance<AlbumEvent.NavigateToSession>()).isEmpty()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.Decode)
+        assertThat(vm.error.value?.action).isEqualTo(AlbumImportAction.Repick)
+        assertThat(vm.isImporting.value).isFalse()
+        assertThat(vm.createdSessionId.value).isNull()
         verify(exactly = 0) { sessionManager.startCapture(any(), any()) }
     }
 
     @Test
-    fun out_of_memory_shows_size_error_without_creating_session() = runTest {
+    fun out_of_memory_maps_to_too_large_error_without_creating_session() = runTest {
         decoder.failure = OutOfMemoryError("bitmap too large")
         val vm = newViewModel()
-        vm.onImagePicked(uri)
 
-        vm.submit()
+        vm.onImagePicked(uri)
         runCurrent()
 
-        assertThat(vm.error.value).isEqualTo(R.string.album_error_oom)
-        assertThat(vm.isSubmitting.value).isFalse()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.TooLarge)
+        assertThat(vm.error.value?.action).isEqualTo(AlbumImportAction.Repick)
+        assertThat(vm.isImporting.value).isFalse()
         verify(exactly = 0) { sessionManager.startCapture(any(), any()) }
     }
 
     @Test
-    fun missing_key_shows_configuration_error_and_does_not_navigate() = runTest {
+    fun missing_key_maps_to_configuration_error_and_does_not_publish_a_session() = runTest {
         every { sessionManager.startCapture(any(), any()) } answers {
             state.value = SessionState.Error(
                 sessionId = "",
@@ -188,60 +167,123 @@ class AlbumImportViewModelTest {
             )
         }
         val vm = newViewModel()
-        val events = collectEvents(vm)
-        vm.onImagePicked(uri)
 
-        vm.submit()
+        vm.onImagePicked(uri)
         runCurrent()
 
-        assertThat(vm.error.value).isEqualTo(R.string.album_error_config)
-        assertThat(vm.isSubmitting.value).isFalse()
-        assertThat(events.filterIsInstance<AlbumEvent.NavigateToSession>()).isEmpty()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.MissingConfig)
+        assertThat(vm.error.value?.action).isEqualTo(AlbumImportAction.OpenSettings)
+        assertThat(vm.isImporting.value).isFalse()
+        assertThat(vm.createdSessionId.value).isNull()
     }
 
     @Test
-    fun duplicate_submit_while_decoding_is_ignored() = runTest {
+    fun session_failure_maps_to_submit_error_and_does_not_publish_a_session() = runTest {
+        every { sessionManager.startCapture(any(), any()) } answers {
+            state.value = SessionState.Error(
+                sessionId = "s1",
+                message = "failed",
+                kind = AiErrorKind.UNKNOWN,
+            )
+        }
+        val vm = newViewModel()
+
+        vm.onImagePicked(uri)
+        runCurrent()
+
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.SubmitFailed)
+        assertThat(vm.error.value?.action).isEqualTo(AlbumImportAction.RetrySubmit)
+        assertThat(vm.isImporting.value).isFalse()
+        assertThat(vm.createdSessionId.value).isNull()
+    }
+
+    @Test
+    fun picking_again_while_importing_is_ignored() = runTest {
         decoder.gate = CompletableDeferred()
         val vm = newViewModel()
-        vm.onImagePicked(uri)
 
-        vm.submit()
-        vm.submit()
+        vm.onImagePicked(uri)
+        vm.onImagePicked(secondUri)
 
         assertThat(decoder.decodeCalls).isEqualTo(1)
+        assertThat(vm.isImporting.value).isTrue()
         verify(exactly = 0) { sessionManager.startCapture(any(), any()) }
 
         decoder.gate?.complete(Unit)
         runCurrent()
 
+        assertThat(decoder.lastUri).isEqualTo(uri)
         verify(exactly = 1) { sessionManager.startCapture(any(), eq(SOURCE_ALBUM)) }
-        assertThat(vm.isSubmitting.value).isFalse()
+        assertThat(vm.isImporting.value).isFalse()
     }
 
     @Test
-    fun picking_again_clears_a_previous_error() = runTest {
+    fun retry_resubmits_the_last_image_after_a_submit_failure() = runTest {
+        var attempts = 0
+        every { sessionManager.startCapture(any(), any()) } answers {
+            attempts++
+            if (attempts == 1) {
+                state.value = SessionState.Error("s1", "failed", AiErrorKind.UNKNOWN)
+            } else {
+                currentSessionId.value = CREATED_SESSION_ID
+            }
+        }
+        val vm = newViewModel()
+        vm.onImagePicked(uri)
+        runCurrent()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.SubmitFailed)
+
+        vm.retry()
+        runCurrent()
+
+        assertThat(decoder.decodeCalls).isEqualTo(2)
+        assertThat(decoder.lastUri).isEqualTo(uri)
+        assertThat(vm.error.value).isNull()
+        assertThat(vm.createdSessionId.value).isEqualTo(CREATED_SESSION_ID)
+    }
+
+    @Test
+    fun retry_is_ignored_when_the_error_offers_reselect_instead() = runTest {
         decoder.bitmap = null
         val vm = newViewModel()
         vm.onImagePicked(uri)
-        vm.submit()
         runCurrent()
-        assertThat(vm.error.value).isEqualTo(R.string.album_error_decode)
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.Decode)
 
-        decoder.bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-        vm.onImagePicked(Uri.parse("content://media/picker/0/2"))
+        vm.retry()
+        runCurrent()
+
+        assertThat(decoder.decodeCalls).isEqualTo(1)
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.Decode)
+    }
+
+    @Test
+    fun clear_error_dismisses_a_previous_failure() = runTest {
+        decoder.bitmap = null
+        val vm = newViewModel()
+        vm.onImagePicked(uri)
+        runCurrent()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.Decode)
+
+        vm.clearError()
 
         assertThat(vm.error.value).isNull()
     }
 
     @Test
-    fun submit_without_a_picked_image_does_nothing() = runTest {
+    fun picking_a_new_image_clears_the_previous_error() = runTest {
+        decoder.bitmap = null
         val vm = newViewModel()
+        vm.onImagePicked(uri)
+        runCurrent()
+        assertThat(vm.error.value).isEqualTo(AlbumImportError.Decode)
 
-        vm.submit()
+        decoder.bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        vm.onImagePicked(secondUri)
         runCurrent()
 
-        assertThat(decoder.decodeCalls).isEqualTo(0)
-        verify(exactly = 0) { sessionManager.startCapture(any(), any()) }
+        assertThat(vm.error.value).isNull()
+        assertThat(vm.createdSessionId.value).isEqualTo(CREATED_SESSION_ID)
     }
 
     private companion object {
