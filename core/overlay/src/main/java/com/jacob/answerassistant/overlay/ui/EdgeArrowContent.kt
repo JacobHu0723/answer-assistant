@@ -1,7 +1,6 @@
 package com.jacob.answerassistant.overlay.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +63,6 @@ fun EdgeArrowContent(
             .clip(shape)
             // Overlay windows cannot blur what is behind them, so the tab is opaque.
             .background(glass.opaqueFill)
-            .border(width = Tokens.GlassBorderWidth, color = colors.line, shape = shape)
             .clickable(role = Role.Button, onClick = onExpand)
             .semantics { contentDescription = "展开答案浮窗" }
             .testTag(EDGE_ARROW_TAG),

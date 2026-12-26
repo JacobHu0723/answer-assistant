@@ -2,7 +2,6 @@ package com.jacob.answerassistant.ui.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -69,6 +68,8 @@ import com.jacob.answerassistant.data.secure.apiKeyId
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.component.AppButton
 import com.jacob.answerassistant.designsystem.component.ButtonTone
+import com.jacob.answerassistant.designsystem.component.insetSurface
+import com.jacob.answerassistant.designsystem.component.raisedSurface
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
 import kotlinx.coroutines.CancellationException
@@ -77,8 +78,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The prototype's `.provider-grid`: two equal tiles. The built-in tile shows the provider's
- * model, the custom tile a 自定义 / OpenAI 兼容 pair. The selected tile takes the accent border
- * and the accent-soft fill; its logo chip switches to the accent fill.
+ * model, the custom tile a 自定义 / OpenAI 兼容 pair. The selected tile uses the accent
+ * tint on its title and background.
  */
 @Composable
 internal fun ProviderGrid(
@@ -134,16 +135,15 @@ private fun ProviderTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
             .fillMaxHeight()
             .testTag(tag)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) colors.accent else colors.line,
-                shape = RoundedCornerShape(16.dp),
+            .raisedSurface(
+                shape = shape,
+                fill = if (selected) colors.accentSoft else colors.card,
+                elevation = if (selected) 3.dp else 0.dp,
             )
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(13.dp),
@@ -153,8 +153,7 @@ private fun ProviderTile(
         Box(
             modifier = Modifier
                 .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (selected) colors.accentFill else colors.chip),
+                .background(if (selected) colors.accentFill else colors.chip, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -168,7 +167,7 @@ private fun ProviderTile(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name,
-                color = colors.text,
+                color = if (selected) colors.accent else colors.text,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight(620),
@@ -497,13 +496,7 @@ private fun LabeledInput(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(FieldHeight)
-                .clip(FieldShape)
-                .background(colors.card)
-                .border(
-                    width = 1.dp,
-                    color = if (focused) colors.accent else colors.line,
-                    shape = FieldShape,
-                )
+                .insetSurface(FieldShape, focused = focused)
                 .testTag(tag)
                 .semantics { contentDescription = label }
                 .focusRequester(focusRequester)
@@ -566,9 +559,7 @@ private fun KeyField(
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 14.dp)
             .height(KeyFieldHeight)
-            .clip(shape)
-            .background(if (editing) colors.card else colors.chip)
-            .border(1.dp, if (editing) colors.accent else colors.line, shape)
+            .insetSurface(shape, if (editing) colors.card else colors.chip, focused = editing)
             .testTag(settingsKeyFieldTag(providerId))
             .semantics { contentDescription = label }
             .focusRequester(focusRequester)

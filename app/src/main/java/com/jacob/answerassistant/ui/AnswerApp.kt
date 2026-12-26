@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.ui
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.jacob.answerassistant.R
@@ -70,6 +73,16 @@ fun AnswerApp(
     val settings by settingsSource.settings.collectAsState(initial = AppSettings())
     val darkTheme = resolveDarkTheme(settings, isSystemInDarkTheme())
 
+    // An explicit in-app theme can differ from the system's initial edge-to-edge icon colors.
+    val view = LocalView.current
+    LaunchedEffect(view, darkTheme) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
     AnswerTheme(darkTheme = darkTheme) {
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
@@ -80,14 +93,14 @@ fun AnswerApp(
         val appColors = LocalAppColors.current
         val meshBase = appColors.meshBase
         val tabBarTint = if (appColors.isDark) {
-            Color(0xFF281C24).copy(alpha = 0.36f)
+            Color(0xFF2B2D39).copy(alpha = 0.36f)
         } else {
-            Color(0xFFFFFAF8).copy(alpha = 0.26f)
+            Color(0xFFF9FCFF).copy(alpha = 0.36f)
         }
         val tabBarHaze = Modifier.hazeChild(state = hazeState) {
             backgroundColor = meshBase
             blurRadius = 24.dp
-            noiseFactor = 0.04f
+            noiseFactor = 0.018f
             tints = listOf(HazeTint(tabBarTint))
             // GlassSurface already draws the translucent fill used when blur is unavailable
             // (API 29-30), so the fallback must not tint the surface a second time (R67).

@@ -1,10 +1,5 @@
 package com.jacob.answerassistant.overlay.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,16 +15,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.jacob.answerassistant.designsystem.component.buttonFace
+import com.jacob.answerassistant.designsystem.component.buttonPress
+import com.jacob.answerassistant.designsystem.component.raisedSurface
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
@@ -60,18 +55,8 @@ fun ControlPillContent(
 
     Row(
         modifier = modifier
-            .shadow(
-                elevation = Tokens.GlassShadowElevation,
-                shape = shape,
-                clip = false,
-                ambientColor = glass.shadow,
-                spotColor = glass.shadow,
-            )
-            .clip(shape)
-            // Overlay windows cannot blur what is behind them, so the pill is opaque rather than
-            // letting the other app show through.
-            .background(glass.opaqueFill)
-            .border(width = Tokens.GlassBorderWidth, color = colors.line, shape = shape)
+            // Overlay windows need an opaque base to keep other apps from showing through.
+            .raisedSurface(shape, glass.opaqueFill, Tokens.GlassShadowElevation)
             .padding(Tokens.PillPadding)
             .semantics { contentDescription = "识屏控制" }
             .testTag("overlay_pill"),
@@ -84,7 +69,6 @@ fun ControlPillContent(
             tag = PILL_CAPTURE_TAG,
             tint = colors.onAccent,
             background = colors.accentFill,
-            accentShadow = true,
             onClick = onCapture,
         )
         PillActionButton(
@@ -92,8 +76,7 @@ fun ControlPillContent(
             contentDescription = "退出识屏",
             tag = PILL_EXIT_TAG,
             tint = colors.text,
-            background = colors.chip,
-            accentShadow = false,
+            background = null,
             onClick = onExit,
         )
     }
@@ -106,44 +89,20 @@ private fun PillActionButton(
     contentDescription: String,
     tag: String,
     tint: Color,
-    background: Color,
-    accentShadow: Boolean,
+    background: Color?,
     onClick: () -> Unit,
 ) {
-    val colors = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = tween(durationMillis = Tokens.PressDurationMs),
-        label = "pillActionPressScale",
-    )
 
     Box(
         modifier = Modifier
             .size(Tokens.PillButtonSize)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .then(
-                if (accentShadow) {
-                    Modifier.shadow(
-                        elevation = 6.dp,
-                        shape = RoundedCornerShape(Tokens.PillButtonSize / 2),
-                        clip = false,
-                        ambientColor = colors.accent.copy(alpha = 0.4f),
-                        spotColor = colors.accent.copy(alpha = 0.4f),
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .clip(RoundedCornerShape(Tokens.PillButtonSize / 2))
-            .background(background)
+            .buttonPress(pressed, pressedScale = 0.93f)
+            .buttonFace(RoundedCornerShape(50), pressed, tint = background, elevation = 3.dp)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )

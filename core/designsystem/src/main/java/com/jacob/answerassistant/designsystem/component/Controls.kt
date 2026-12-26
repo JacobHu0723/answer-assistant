@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -31,10 +32,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 
 /**
  * The prototype's `.segmented`: a chip-colored track with 4dp inset and one selected segment on a
@@ -53,18 +56,13 @@ fun <T> SegmentedControl(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.chip)
+            .insetSurface(RoundedCornerShape(14.dp), colors.chip)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { option ->
             val active = option == selected
-            val background by animateColorAsState(
-                targetValue = if (active) colors.cardSolid else Color.Transparent,
-                animationSpec = tween(Tokens.SelectionDurationMs),
-                label = "segmentBackground",
-            )
+            val shape = RoundedCornerShape(11.dp)
             val contentColor by animateColorAsState(
                 targetValue = if (active) colors.text else colors.muted,
                 animationSpec = tween(Tokens.SelectionDurationMs),
@@ -74,8 +72,10 @@ fun <T> SegmentedControl(
                 modifier = Modifier
                     .weight(1f)
                     .height(36.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(background)
+                    .then(
+                        if (active) Modifier.raisedSurface(shape, colors.cardSolid, 2.dp)
+                        else Modifier.clip(shape),
+                    )
                     .then(if (tagFor != null) Modifier.testTag(tagFor(option)) else Modifier)
                     .clickable(role = Role.RadioButton) { onSelect(option) }
                     .semantics {
@@ -112,17 +112,18 @@ fun AppSwitch(
         animationSpec = tween(200),
         label = "switchTrack",
     )
+    val reducedMotion = rememberReducedMotion()
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = tween(durationMillis = 220, easing = Tokens.EaseOut),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220, easing = Tokens.EaseOut),
         label = "switchThumb",
     )
 
     Box(
         modifier = modifier
             .size(width = 50.dp, height = 30.dp)
-            .clip(CircleShape)
-            .background(trackColor)
+            .insetSurface(CircleShape, trackColor)
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
@@ -134,10 +135,10 @@ fun AppSwitch(
         Box(
             modifier = Modifier
                 .padding(start = 3.dp)
-                .offset(x = thumbOffset)
                 .size(24.dp)
-                .clip(CircleShape)
-                .background(Color.White),
+                .graphicsLayer { translationX = thumbOffset.toPx() * direction }
+                .surfaceShadow(CircleShape, 2.dp, Color.Black.copy(alpha = 0.18f))
+                .background(Color.White, CircleShape),
         )
     }
 }

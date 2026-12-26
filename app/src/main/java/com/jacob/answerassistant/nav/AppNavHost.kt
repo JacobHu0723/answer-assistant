@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +99,10 @@ fun AppNavHost(
         navController = navController,
         startDestination = AppRoutes.LAUNCH,
         modifier = modifier,
+        // Each destination already uses ScreenEnter. A second crossfade keeps both pages
+        // visible through their translucent cards after the tab indicator has settled.
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
     ) {
         composable(AppRoutes.LAUNCH) {
             // Entering the launch destination dismisses a stale album error (e.g. after fixing

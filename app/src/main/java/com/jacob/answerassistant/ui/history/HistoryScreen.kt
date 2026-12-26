@@ -4,7 +4,6 @@ import android.text.format.Formatter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +66,9 @@ import com.jacob.answerassistant.designsystem.component.PageTitle
 import com.jacob.answerassistant.designsystem.component.ScreenEnter
 import com.jacob.answerassistant.designsystem.component.SolidCard
 import com.jacob.answerassistant.designsystem.component.TabBarSpacer
+import com.jacob.answerassistant.designsystem.component.insetSurface
+import com.jacob.answerassistant.designsystem.component.raisedSurface
+import com.jacob.answerassistant.designsystem.component.surfaceShadow
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.MathFontFamily
@@ -244,9 +246,7 @@ private fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.card)
-            .border(1.dp, colors.line, RoundedCornerShape(16.dp))
+            .insetSurface(RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -312,10 +312,13 @@ private fun SwipeableHistoryCard(
     val openThreshold = with(LocalDensity.current) { SwipeOpenThreshold.toPx() }
     var offsetPx by remember(session.id) { mutableFloatStateOf(0f) }
 
+    // Only the moving content and delete action are clipped. Keep the shadow on the fixed row.
+    val shape = RoundedCornerShape(Tokens.CardRadius)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Tokens.CardRadius)),
+            .surfaceShadow(shape, 5.dp, colors.shadow)
+            .clip(shape),
     ) {
         // The delete action sits underneath the content and is revealed by the 92dp slide.
         //
@@ -401,7 +404,7 @@ private fun SwipeableHistoryCard(
 @Composable
 private fun HistoryCard(session: SessionEntity) {
     val colors = LocalAppColors.current
-    SolidCard(modifier = Modifier.fillMaxWidth(), elevation = 3.dp) {
+    SolidCard(modifier = Modifier.fillMaxWidth(), elevation = 0.dp) {
         Row(
             modifier = Modifier.padding(13.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -475,9 +478,7 @@ private fun EmptyHistory(
         Box(
             modifier = Modifier
                 .size(76.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.card)
-                .border(1.dp, colors.line, RoundedCornerShape(24.dp)),
+                .raisedSurface(RoundedCornerShape(Tokens.CardRadius)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

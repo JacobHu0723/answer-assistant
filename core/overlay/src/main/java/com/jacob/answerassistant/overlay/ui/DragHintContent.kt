@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -104,7 +102,6 @@ fun DragHintContent(visible: Boolean, modifier: Modifier = Modifier) {
                     // It uses the same opaque material as the panel and pill (#FFF5F6) instead of
                     // the translucent glass tint, which let the page underneath show through.
                     .background(glass.opaqueFill)
-                    .border(width = 1.dp, color = colors.line, shape = HintShape)
                     .padding(horizontal = 13.dp, vertical = 9.dp),
             ) {
                 Text(
@@ -116,10 +113,7 @@ fun DragHintContent(visible: Boolean, modifier: Modifier = Modifier) {
                     maxLines = 1,
                 )
             }
-            // Downward tail (`.drag-hint::after`): a 12dp square rotated 45° whose centre sits on
-            // the bubble's bottom edge, so only its lower half shows as a ~6dp diamond. Its upper
-            // half paints over the bubble's bottom hairline, exactly as the pseudo-element does,
-            // which is what makes the neck read as continuous.
+            // Overlap the diamond with the bubble to keep the neck continuous.
             Canvas(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -138,23 +132,6 @@ fun DragHintContent(visible: Boolean, modifier: Modifier = Modifier) {
                     close()
                 }
                 drawPath(diamond, color = glass.opaqueFill)
-
-                // Only the right and bottom hairlines exist on the pseudo-element. After the 45°
-                // rotation they become the diamond's two lower sides; the upper two would cross
-                // the bubble's face.
-                val stroke = 1.dp.toPx()
-                drawLine(
-                    color = colors.line,
-                    start = Offset(0f, half),
-                    end = Offset(half, size.height),
-                    strokeWidth = stroke,
-                )
-                drawLine(
-                    color = colors.line,
-                    start = Offset(half, size.height),
-                    end = Offset(size.width, half),
-                    strokeWidth = stroke,
-                )
             }
         }
     }

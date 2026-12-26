@@ -1,11 +1,8 @@
 package com.jacob.answerassistant.designsystem.component
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -40,12 +37,7 @@ import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 /** Visual role of a prototype button. */
 enum class ButtonTone { Primary, Secondary, Danger }
 
-/**
- * The prototype's `.btn`: 56dp tall, 18dp radius, 16sp/620 label with an optional 20dp icon and
- * `0 22px` horizontal padding (`.btn-sm` narrows both height and padding).
- * Primary uses the accent fill with an accent-tinted shadow, secondary the glass fill with a
- * hairline border, danger the red fill. Press shrinks to 97%.
- */
+/** Capsule action with a translucent tint and an optional leading icon. */
 @Composable
 fun AppButton(
     text: String,
@@ -60,39 +52,24 @@ fun AppButton(
     horizontalPadding: Dp = Tokens.ButtonHorizontalPadding,
 ) {
     val colors = LocalAppColors.current
-    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (!reducedMotion && pressed) 0.97f else 1f,
-        animationSpec = if (reducedMotion) snap() else tween(120),
-        label = "buttonPressScale",
-    )
-
-    val background = when (tone) {
+    val tint = when (tone) {
         ButtonTone.Primary -> colors.accentFill
-        ButtonTone.Secondary -> colors.card
-        ButtonTone.Danger -> colors.red
+        ButtonTone.Secondary -> null
+        ButtonTone.Danger -> colors.red.copy(alpha = 0.12f)
     }
     val contentColor = when (tone) {
         ButtonTone.Primary -> colors.onAccent
         ButtonTone.Secondary -> colors.text
-        ButtonTone.Danger -> Color.White
+        ButtonTone.Danger -> if (colors.isDark) Color(0xFFFFA8AA) else Color(0xFFAF2434)
     }
-    val borderColor = if (tone == ButtonTone.Secondary) colors.line else Color.Transparent
 
     Row(
         modifier = modifier
             .height(height)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = if (enabled) 1f else 0.5f
-            }
-            .clip(RoundedCornerShape(radius))
-            .background(background)
-            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(radius))
+            .buttonPress(pressed, enabled)
+            .buttonFace(RoundedCornerShape(radius), pressed, enabled, tint)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -126,7 +103,7 @@ fun AppButton(
 
 /**
  * The prototype's `.icon-btn`: a 40dp round glass button with a 19dp icon. [plain] removes the
- * fill and border, leaving only the glyph (used for the detail back/delete actions).
+ * fill and shadow, leaving only the glyph (used for the detail back/delete actions).
  */
 @Composable
 fun CircleIconButton(
@@ -140,36 +117,15 @@ fun CircleIconButton(
     tint: Color? = null,
 ) {
     val colors = LocalAppColors.current
-    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (!reducedMotion && pressed) 0.94f else 1f,
-        animationSpec = if (reducedMotion) snap() else tween(120),
-        label = "iconButtonPressScale",
-    )
-    val background by animateColorAsState(
-        targetValue = if (plain) Color.Transparent else colors.card,
-        animationSpec = tween(Tokens.SelectionDurationMs),
-        label = "iconButtonBackground",
-    )
+    val shape = RoundedCornerShape(size / 2)
 
     Box(
         modifier = modifier
             .size(size)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(RoundedCornerShape(size / 2))
-            .background(background)
-            .then(
-                if (plain) {
-                    Modifier
-                } else {
-                    Modifier.border(1.dp, colors.line, RoundedCornerShape(size / 2))
-                },
-            )
+            .buttonPress(pressed, pressedScale = 0.94f)
+            .then(if (plain) Modifier.clip(shape) else Modifier.buttonFace(shape, pressed))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -187,6 +143,26 @@ fun CircleIconButton(
     }
 }
 
+/** Keep feedback in the draw layer so pressing a button never moves its neighbours. */
+@Composable
+fun Modifier.buttonPress(
+    pressed: Boolean,
+    enabled: Boolean = true,
+    pressedScale: Float = Tokens.PressedScale,
+): Modifier {
+    val reduced = rememberReducedMotion()
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && pressed && !reduced) pressedScale else 1f,
+        animationSpec = if (reduced) snap() else tween(Tokens.PressDurationMs, easing = Tokens.EaseOut),
+        label = "buttonPress",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+        alpha = if (enabled) 1f else 0.5f
+    }
+}
+
 /** Section heading above a card group (`15sp/650`). */
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -200,7 +176,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Page title (`32sp/730/-0.6`). */
+/** Page title with a slightly tighter tracking than body text. */
 @Composable
 fun PageTitle(text: String, modifier: Modifier = Modifier) {
     val colors = LocalAppColors.current
@@ -210,7 +186,7 @@ fun PageTitle(text: String, modifier: Modifier = Modifier) {
         color = colors.text,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        fontWeight = FontWeight(730),
+        fontWeight = FontWeight(650),
         letterSpacing = (-0.6).sp,
     )
 }

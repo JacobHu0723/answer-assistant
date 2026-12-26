@@ -30,20 +30,18 @@ object Tokens {
 
     // --- Surfaces ----------------------------------------------------------------------------
     val CardRadius: Dp = 24.dp
-    val CardBorderWidth: Dp = 1.dp
     val PanelRadius: Dp = 26.dp
-    val GlassBorderWidth: Dp = 1.dp
     val GlassShadowElevation: Dp = 12.dp
 
     // --- Buttons -----------------------------------------------------------------------------
     val ButtonHeight: Dp = 56.dp
-    val ButtonRadius: Dp = 18.dp
+    val ButtonRadius: Dp = ButtonHeight / 2
     val ButtonHorizontalPadding: Dp = 22.dp
     val SmallButtonHeight: Dp = 40.dp
-    val SmallButtonRadius: Dp = 14.dp
+    val SmallButtonRadius: Dp = SmallButtonHeight / 2
     val SmallButtonHorizontalPadding: Dp = 16.dp
     val DialogButtonHeight: Dp = 46.dp
-    val DialogButtonRadius: Dp = 15.dp
+    val DialogButtonRadius: Dp = DialogButtonHeight / 2
 
     // --- Floating overlay --------------------------------------------------------------------
     /** Control pill: 7dp padding + 46dp buttons + 8dp gap = 60dp tall, 29dp radius. */
@@ -90,7 +88,7 @@ object Tokens {
     const val CaptureFlashDurationMs = 220
 
     const val SelectedScale = 1.06f
-    const val PressedScale = 0.97f
+    const val PressedScale = 0.985f
 
     /** Strong ease-out used for selection and entrance motion. */
     val EaseOut: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
@@ -119,24 +117,21 @@ data class GlassColors(
 
 internal val LightGlassColors = GlassColors(
     fill = LightAppColors.glass,
-    // The light `--glass` tint resolved to a solid warm off-white. It is a touch pinker than the
-    // raw tint (which is #FFFAF8) so the panel still separates from the cream #FBF4F1 background
-    // now that no blur is softening what is behind it.
+    // Separate windows use an opaque, warm base for legibility.
     opaqueFill = Color(0xFFFFF5F6),
     edgeHighlight = LightAppColors.edgeHighlight,
     shadow = LightAppColors.shadow,
     // Enough milk to keep dark text legible over any backdrop, thin enough to let the blurred
     // mesh gradients show through.
-    blurFill = Color(0x8CFFFFFF),
+    blurFill = Color(0x99F9FCFF),
 )
 
 internal val DarkGlassColors = GlassColors(
     fill = DarkAppColors.glass,
-    // The dark `--glass` stop with its alpha removed, so the panel keeps the prototype's hue.
     opaqueFill = Color(0xFF261B22),
     edgeHighlight = DarkAppColors.edgeHighlight,
     shadow = DarkAppColors.shadow,
-    blurFill = Color(0x99261B22),
+    blurFill = Color(0x992B2D39),
 )
 
 /** Provided by AnswerTheme so components follow the selected theme, not the system. */

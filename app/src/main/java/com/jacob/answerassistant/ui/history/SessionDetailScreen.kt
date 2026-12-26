@@ -1,10 +1,6 @@
 package com.jacob.answerassistant.ui.history
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,11 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -80,10 +74,12 @@ import com.jacob.answerassistant.designsystem.component.DialogActionButton
 import com.jacob.answerassistant.designsystem.component.GlassCard
 import com.jacob.answerassistant.designsystem.component.ScreenEnter
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
+import com.jacob.answerassistant.designsystem.component.buttonFace
+import com.jacob.answerassistant.designsystem.component.buttonPress
+import com.jacob.answerassistant.designsystem.component.insetSurface
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
-import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.render.AnswerRenderState
 import com.jacob.answerassistant.render.AnswerWebView
 import com.jacob.answerassistant.session.RecoveryAction
@@ -860,9 +856,7 @@ private fun ComposerInput(
     Box(
         modifier = modifier
             .height(50.dp)
-            .clip(RoundedCornerShape(25.dp))
-            .background(colors.card)
-            .border(1.dp, colors.line, RoundedCornerShape(25.dp))
+            .insetSurface(RoundedCornerShape(25.dp))
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -902,41 +896,16 @@ private fun RoundComposerButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
-    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (!reducedMotion && pressed) 0.94f else 1f,
-        animationSpec = if (reducedMotion) snap() else tween(120),
-        label = "composerPressScale",
-    )
     val background = if (stop) colors.text else colors.accentFill
     val contentColor = if (stop) colors.meshBase else colors.onAccent
 
     Box(
         modifier = modifier
             .size(50.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = if (enabled) 1f else 0.5f
-            }
-            .then(
-                if (stop) {
-                    Modifier
-                } else {
-                    // `0 10px 24px rgba(accent, .24)`
-                    Modifier.shadow(
-                        elevation = 10.dp,
-                        shape = CircleShape,
-                        clip = false,
-                        ambientColor = colors.accent.copy(alpha = 0.24f),
-                        spotColor = colors.accent.copy(alpha = 0.24f),
-                    )
-                },
-            )
-            .clip(CircleShape)
-            .background(background)
+            .buttonPress(pressed, enabled, pressedScale = 0.94f)
+            .buttonFace(CircleShape, pressed, enabled, background, elevation = 5.dp)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

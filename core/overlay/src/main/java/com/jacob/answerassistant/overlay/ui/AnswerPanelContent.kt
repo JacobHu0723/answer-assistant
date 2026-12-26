@@ -3,7 +3,6 @@ package com.jacob.answerassistant.overlay.ui
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,7 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.geometry.Offset
@@ -77,6 +76,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jacob.answerassistant.designsystem.component.PrimaryButton
 import com.jacob.answerassistant.designsystem.component.ThinkingCard
+import com.jacob.answerassistant.designsystem.component.buttonFace
+import com.jacob.answerassistant.designsystem.component.buttonPress
+import com.jacob.answerassistant.designsystem.component.insetSurface
+import com.jacob.answerassistant.designsystem.component.raisedSurface
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.LocalGlassColors
@@ -316,7 +319,7 @@ fun AnswerPanelContent(
 }
 
 /**
- * The prototype's `.panel .thinking`: a hairline bordered box with no fill or shadow, sitting in
+ * The prototype's `.panel .thinking`: a softly tinted surface with no shadow, sitting in
  * the panel body above the answer.
  */
 @Composable
@@ -332,7 +335,7 @@ private fun ThinkingBox(
             .fillMaxWidth()
             .padding(bottom = 12.dp)
             .clip(shape)
-            .border(width = 1.dp, color = colors.line, shape = shape)
+            .background(colors.chip)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(PANEL_THINKING_TAG),
     ) {
@@ -355,18 +358,8 @@ private fun PanelSurface(
     val shape = RoundedCornerShape(Tokens.PanelRadius)
     Box(
         modifier = modifier
-            .shadow(
-                elevation = PANEL_SHADOW_ELEVATION,
-                shape = shape,
-                clip = false,
-                ambientColor = colors.shadow,
-                spotColor = colors.shadow,
-            )
-            .clip(shape)
-            // The panel is its own overlay window, so nothing can be blurred behind it; an
-            // opaque fill is the prototype's glass resolved against the app's own background.
-            .background(glass.opaqueFill)
-            .border(width = 1.dp, color = colors.line, shape = shape),
+            // The opaque base keeps the host app from bleeding through the panel.
+            .raisedSurface(shape, glass.opaqueFill, PANEL_SHADOW_ELEVATION),
     ) {
         content()
         // Capture-success edge highlight. `graphicsLayer` alpha reads the animation state in the
@@ -423,11 +416,6 @@ private fun PanelHeader(
             // `.overlay-mode`: the 快速模式 switch, mirroring the settings row both ways.
             val chipInteraction = remember { MutableInteractionSource() }
             val chipPressed by chipInteraction.collectIsPressedAsState()
-            val chipScale by animateFloatAsState(
-                targetValue = if (chipPressed) 0.94f else 1f,
-                animationSpec = tween(durationMillis = PRESS_MS),
-                label = "modeChipPressScale",
-            )
             // The label names the action, not the state, like the prototype's aria-label:
             // "快速模式" plus ToggleableState.Off would otherwise read as "快速模式, 关闭".
             val chipLabel = stringResource(
@@ -440,12 +428,8 @@ private fun PanelHeader(
             Box(
                 modifier = Modifier
                     .onGloballyPositioned { onModeChipBoundsChanged(it.boundsInWindow()) }
-                    .graphicsLayer {
-                        scaleX = chipScale
-                        scaleY = chipScale
-                    }
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(colors.accentSoft)
+                    .buttonPress(chipPressed, pressedScale = 0.94f)
+                    .raisedSurface(RoundedCornerShape(9.dp), colors.accentSoft, 2.dp)
                     .toggleable(
                         value = !quickMode,
                         interactionSource = chipInteraction,
@@ -514,19 +498,11 @@ private fun HeaderIconButton(
     val colors = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(durationMillis = PRESS_MS),
-        label = "headerIconPressScale",
-    )
 
     Box(
         modifier = Modifier
             .size(34.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .buttonPress(pressed, pressedScale = 0.94f)
             .clip(RoundedCornerShape(17.dp))
             .clickable(
                 interactionSource = interactionSource,
@@ -573,7 +549,9 @@ private fun InputBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .border(width = 1.dp, color = colors.line)
+            .drawBehind {
+                drawLine(colors.line, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+            }
             .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 12.dp),
     ) {
         Row(
@@ -581,14 +559,12 @@ private fun InputBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // `.input`: 44dp tall, r22, hairline border, `--card` fill, 15dp side padding.
+            // The 44dp input sits inside the panel with 15dp horizontal padding.
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(44.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.card)
-                    .border(width = 1.dp, color = colors.line, shape = RoundedCornerShape(22.dp))
+                    .insetSurface(RoundedCornerShape(22.dp))
                     .padding(horizontal = 15.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -654,32 +630,15 @@ private fun RoundActionButton(
     val colors = LocalAppColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(durationMillis = PRESS_MS),
-        label = "roundActionPressScale",
-    )
 
     Box(
         modifier = Modifier
             .size(44.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = if (enabled) 1f else 0.5f
-            }
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = colors.accent.copy(alpha = 0.4f),
-                spotColor = colors.accent.copy(alpha = 0.4f),
-            )
-            .clip(CircleShape)
-            .background(colors.accentFill)
+            .buttonPress(pressed, enabled, pressedScale = 0.94f)
+            .buttonFace(CircleShape, pressed, enabled, colors.accentFill, elevation = 4.dp)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.Button,
                 enabled = enabled,
                 onClick = onClick,
@@ -819,11 +778,8 @@ private fun EmptyBody() {
     }
 }
 
-/** `.panel` shadow is `0 26px 60px rgba(0,0,0,.22)`, stronger than the ordinary glass card. */
-private val PANEL_SHADOW_ELEVATION = 26.dp
-
-/** `.icon-btn:active { transform: scale(.94) }` / `.round:active` with `transition .12s`. */
-private const val PRESS_MS = 120
+/** A separate window has little room beyond its perimeter for a shadow. */
+private val PANEL_SHADOW_ELEVATION = 10.dp
 
 /** `.drag-hint` transition is `opacity .2s, transform .2s`. */
 private const val HINT_FADE_MS = 200

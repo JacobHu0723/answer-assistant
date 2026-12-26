@@ -5,77 +5,51 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-/**
- * Raw colors transcribed from the confirmed prototype (`design/ui-prototype.html`).
- *
- * The palette is warm pink + cream: background `#FBF4F1` light / `#171114` dark, accent
- * `#C9527D` light / `#FF9BB8` dark. Alpha values match the prototype's rgba() stops.
- */
+/** The pink accent is reserved for selected controls. Larger surfaces let the mesh show through. */
 internal object Palette {
-    val BgLight = Color(0xFFFBF4F1)
-    val BgDark = Color(0xFF171114)
+    val BgLight = Color(0xFFF4F3F5)
+    val BgDark = Color(0xFF17171E)
 
-    val TextLight = Color(0xFF2B2227)
-    val TextDark = Color(0xFFF8EFF3)
+    val TextLight = Color(0xFF202128)
+    val TextDark = Color(0xFFF7F6FA)
+    val MutedLight = Color(0xFF666774)
+    val MutedDark = Color(0xFFBABBC8)
 
-    val MutedLight = Color(0xFF7D6A72)
-    val MutedDark = Color(0xFFB5A2AB)
+    val AccentLight = Color(0xFFAC3E6D)
+    val AccentDark = Color(0xFFFFABCC)
+    val AccentFillLight = Color(0xFFFFD7E5)
+    val AccentFillDark = Color(0xFF654058)
+    val OnAccentLight = Color(0xFF472439)
+    val OnAccentDark = Color(0xFFFFF3FA)
+    val AccentSoftLight = Color(0x54FFCDDF)
+    val AccentSoftDark = Color(0x2EFF9FC6)
 
-    val AccentLight = Color(0xFFC9527D)
-    val AccentDark = Color(0xFFFF9BB8)
+    val CardLight = Color(0xA8FFFFFF)
+    val CardDark = Color(0x99363843)
+    val CardSolidLight = Color(0xFFFEFDFF)
+    val CardSolidDark = Color(0xFF32333D)
 
-    val AccentFillLight = Color(0xFFC9527D)
-    val AccentFillDark = Color(0xFFF08AAC)
+    val GlassLight = Color(0x9EF9FCFF)
+    val GlassDark = Color(0x9E2B2D39)
+    val LineLight = Color(0x14525B75)
+    val LineDark = Color(0x1CFFFFFF)
+    val ShadowLight = Color(0x16536188)
+    val ShadowDark = Color(0x45030814)
+    val ShadowSoftLight = Color(0x0E536188)
+    val ShadowSoftDark = Color(0x2E030814)
+    val ChipLight = Color(0x1053607B)
+    val ChipDark = Color(0x18FFFFFF)
 
-    val OnAccentLight = Color(0xFFFFFFFF)
-    val OnAccentDark = Color(0xFF2B111B)
-
-    /** rgba(201,82,125,.11) / rgba(255,155,184,.14). */
-    val AccentSoftLight = Color(0x1CC9527D)
-    val AccentSoftDark = Color(0x24FF9BB8)
-
-    /** rgba(255,252,250,.64) / rgba(42,31,38,.58). */
-    val CardLight = Color(0xA3FFFCFA)
-    val CardDark = Color(0x942A1F26)
-
-    val CardSolidLight = Color(0xFFFFFBF9)
-    val CardSolidDark = Color(0xFF241A20)
-
-    /** rgba(255,250,248,.58) / rgba(38,27,34,.56). */
-    val GlassLight = Color(0x94FFFAF8)
-    val GlassDark = Color(0x8F261B22)
-
-    /** rgba(86,49,64,.09) / rgba(255,240,246,.09). */
-    val LineLight = Color(0x17563140)
-    val LineDark = Color(0x17FFF0F6)
-
-    /** rgba(120,66,86,.10) / rgba(0,0,0,.50). */
-    val ShadowLight = Color(0x1A784256)
-    val ShadowDark = Color(0x80000000)
-
-    /** rgba(120,66,86,.07) / rgba(0,0,0,.32). */
-    val ShadowSoftLight = Color(0x12784256)
-    val ShadowSoftDark = Color(0x52000000)
-
-    /** rgba(160,110,130,.12) / rgba(255,255,255,.10). */
-    val ChipLight = Color(0x1FA06E82)
-    val ChipDark = Color(0x1AFFFFFF)
-
-    /** rgba(0,0,0,.07) / rgba(255,255,255,.14): the flat grey that marks the selected tab. */
-    val TabSelectionLight = Color(0x12000000)
+    val TabSelectionLight = Color(0x13576377)
     val TabSelectionDark = Color(0x24FFFFFF)
+    val EdgeLight = Color(0x5CFFFFFF)
+    val EdgeDark = Color(0x18FFFFFF)
 
-    /** inset 0 1px 0 rgba(255,255,255,.78) / rgba(255,255,255,.09). */
-    val EdgeLight = Color(0xC7FFFFFF)
-    val EdgeDark = Color(0x17FFFFFF)
-
-    val GreenLight = Color(0xFF4CAF83)
+    val GreenLight = Color(0xFF34AE78)
     val GreenDark = Color(0xFF6FD3A2)
-
     val RedLight = Color(0xFFE5484D)
-    val RedDark = Color(0xFFFF6B6B)
-
-    val OrangeLight = Color(0xFFD98A3D)
+    val RedDark = Color(0xFFFF797D)
+    val OrangeLight = Color(0xFFC46C23)
     val OrangeDark = Color(0xFFF0AE63)
 }
 
@@ -124,17 +98,19 @@ data class AppColors(
 )
 
 private val LightMeshLayers = listOf(
-    MeshLayer(Color(0xEBFFFFFF), 0.08f, 0.00f, 1.20f, 0.90f, 0.48f),
-    MeshLayer(Color(0xD9FFD5E0), 0.88f, 0.10f, 0.95f, 0.75f, 0.56f),
-    MeshLayer(Color(0xEBFFEBDB), 0.08f, 0.85f, 0.85f, 0.80f, 0.60f),
-    MeshLayer(Color(0xB8ECDEFF), 0.95f, 0.92f, 0.90f, 0.80f, 0.58f),
+    MeshLayer(Color(0xB6D6EAE9), 0.17f, 0.13f, 0.82f, 0.62f, 0.65f),
+    MeshLayer(Color(0xABFFE1E6), 0.89f, 0.26f, 0.94f, 0.69f, 0.69f),
+    MeshLayer(Color(0xC9FFF2D1), 0.39f, 0.54f, 0.75f, 0.56f, 0.66f),
+    MeshLayer(Color(0xB1DBE6FF), 0.02f, 0.83f, 0.88f, 0.58f, 0.72f),
+    MeshLayer(Color(0x99F7DBF1), 0.86f, 0.94f, 0.84f, 0.63f, 0.76f),
 )
 
 private val DarkMeshLayers = listOf(
-    MeshLayer(Color(0x8C602E44), 0.10f, 0.00f, 1.00f, 0.80f, 0.55f),
-    MeshLayer(Color(0x7A492A4F), 0.92f, 0.14f, 0.80f, 0.70f, 0.60f),
-    MeshLayer(Color(0x665A372E), 0.08f, 0.90f, 0.80f, 0.70f, 0.60f),
-    MeshLayer(Color(0x75362C50), 0.95f, 0.96f, 0.90f, 0.80f, 0.58f),
+    MeshLayer(Color(0x8C28474E), 0.17f, 0.13f, 0.82f, 0.62f, 0.65f),
+    MeshLayer(Color(0x854C3044), 0.89f, 0.26f, 0.94f, 0.69f, 0.69f),
+    MeshLayer(Color(0x663F3432), 0.39f, 0.54f, 0.75f, 0.56f, 0.66f),
+    MeshLayer(Color(0x8C2B3858), 0.02f, 0.83f, 0.88f, 0.58f, 0.72f),
+    MeshLayer(Color(0x80472C4D), 0.86f, 0.94f, 0.84f, 0.63f, 0.76f),
 )
 
 internal val LightAppColors = AppColors(
@@ -159,11 +135,11 @@ internal val LightAppColors = AppColors(
     orange = Palette.OrangeLight,
     meshBase = Palette.BgLight,
     meshLayers = LightMeshLayers,
-    meshLinear = listOf(Color(0xFFFFF9F4), Color(0xFFFCEDF1), Color(0xFFF7E9F4)),
+    meshLinear = listOf(Color(0xFFF4F4F3), Color(0xFFF7F3F1), Color(0xFFEEEFF8)),
     thumbs = listOf(
-        ThumbGradient(Color(0xFFFFE6ED), Color(0xFFFFD3E0)),
-        ThumbGradient(Color(0xFFF1E8FF), Color(0xFFE4D7FA)),
-        ThumbGradient(Color(0xFFFFF1DE), Color(0xFFFBE0D0)),
+        ThumbGradient(Color(0xFFD0E3FF), Color(0xFFFFE3EC)),
+        ThumbGradient(Color(0xFFDBF4F1), Color(0xFFE9DDFF)),
+        ThumbGradient(Color(0xFFFFEDCB), Color(0xFFFFE2EE)),
     ),
 )
 
@@ -189,7 +165,7 @@ internal val DarkAppColors = AppColors(
     orange = Palette.OrangeDark,
     meshBase = Palette.BgDark,
     meshLayers = DarkMeshLayers,
-    meshLinear = listOf(Color(0xFF1C1318), Color(0xFF1A1217), Color(0xFF160F14)),
+    meshLinear = listOf(Color(0xFF191C23), Color(0xFF19181F), Color(0xFF14151F)),
     thumbs = listOf(
         ThumbGradient(Color(0xFF4A2533), Color(0xFF3A1F2B)),
         ThumbGradient(Color(0xFF33254A), Color(0xFF2A203D)),
@@ -202,11 +178,11 @@ val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 
 internal val LightColorScheme = lightColorScheme(
     primary = Palette.AccentLight,
-    onPrimary = Palette.OnAccentLight,
+    onPrimary = Color.White,
     primaryContainer = Palette.AccentSoftLight,
     onPrimaryContainer = Palette.AccentLight,
     secondary = Palette.AccentLight,
-    onSecondary = Palette.OnAccentLight,
+    onSecondary = Color.White,
     background = Palette.BgLight,
     onBackground = Palette.TextLight,
     surface = Palette.CardSolidLight,
@@ -220,11 +196,11 @@ internal val LightColorScheme = lightColorScheme(
 
 internal val DarkColorScheme = darkColorScheme(
     primary = Palette.AccentDark,
-    onPrimary = Palette.OnAccentDark,
+    onPrimary = Palette.OnAccentLight,
     primaryContainer = Palette.AccentSoftDark,
     onPrimaryContainer = Palette.AccentDark,
     secondary = Palette.AccentDark,
-    onSecondary = Palette.OnAccentDark,
+    onSecondary = Palette.OnAccentLight,
     background = Palette.BgDark,
     onBackground = Palette.TextDark,
     surface = Palette.CardSolidDark,
@@ -233,5 +209,5 @@ internal val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = Palette.MutedDark,
     outline = Palette.LineDark,
     error = Palette.RedDark,
-    onError = Palette.OnAccentDark,
+    onError = Palette.OnAccentLight,
 )

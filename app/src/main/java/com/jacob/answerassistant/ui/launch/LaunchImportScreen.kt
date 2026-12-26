@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -22,6 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -160,6 +164,29 @@ internal val GRANTED_PERMISSIONS = PermissionStatus(
     batteryOptimizationIgnored = true,
 )
 
+/** A small iridescent mark carries the mesh colors without adding a dark tile to the header. */
+private fun Modifier.brandGlass(): Modifier = clip(CircleShape).drawWithCache {
+    val diameter = size.minDimension
+    val sky = Brush.linearGradient(
+        0f to Color(0xFFE4FFFB),
+        0.36f to Color(0xFFB3CEFB),
+        0.58f to Color(0xFFFBD8F1),
+        0.82f to Color(0xFFCDC8FE),
+        1f to Color(0xFFB1EEFB),
+        start = Offset(diameter * 0.26f, 0f),
+        end = Offset(diameter * 0.74f, diameter),
+    )
+    val light = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.80f), Color.Transparent),
+        center = Offset(diameter * 0.30f, diameter * 0.16f),
+        radius = diameter * 0.41f,
+    )
+    onDrawBehind {
+        drawCircle(sky)
+        drawCircle(light)
+    }
+}
+
 @Composable
 private fun BrandRow() {
     val colors = LocalAppColors.current
@@ -167,15 +194,14 @@ private fun BrandRow() {
         Row(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.text),
+                .brandGlass(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = AnswerIcons.ScanMark,
+                imageVector = AnswerIcons.Scan,
                 contentDescription = null,
-                tint = colors.meshBase,
+                tint = Color(0xFF36344E),
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -184,7 +210,7 @@ private fun BrandRow() {
             text = stringResource(R.string.app_name),
             color = colors.text,
             fontSize = 20.sp,
-            fontWeight = FontWeight(700),
+            fontWeight = FontWeight(620),
         )
     }
 }
@@ -300,15 +326,13 @@ private fun ErrorRow(
 @Composable
 private fun PermissionStrip(status: PermissionStatus, onClick: () -> Unit) {
     val colors = LocalAppColors.current
-    GlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Tokens.CardRadius))
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag(LAUNCH_PERMISSION_STRIP_TAG),
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .testTag(LAUNCH_PERMISSION_STRIP_TAG)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -347,7 +371,7 @@ private fun PermissionChip(label: String, granted: Boolean) {
     val colors = LocalAppColors.current
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CircleShape)
             .background(colors.chip)
             .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

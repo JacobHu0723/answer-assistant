@@ -27,8 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,9 +106,7 @@ fun AppDialog(
                             scaleY = 0.94f + 0.06f * progress
                             alpha = progress
                         }
-                        .shadow(30.dp, RoundedCornerShape(Tokens.PanelRadius), clip = false)
-                        .clip(RoundedCornerShape(Tokens.PanelRadius))
-                        .background(colors.cardSolid)
+                        .raisedSurface(RoundedCornerShape(Tokens.PanelRadius), colors.cardSolid, 14.dp)
                         // Clicks inside the card must not reach the dismiss scrim behind it. This
                         // is a bare pointer consumer rather than `clickable`, so the card's texts
                         // stay separate semantics nodes for accessibility and tests.
@@ -139,7 +135,7 @@ fun AppDialog(
     }
 }
 
-/** One button of the dialog action row: equal width, 46dp tall, 15dp radius, 15sp label. */
+/** One button of the dialog action row: equal width, 46dp tall, 23dp radius, 15sp label. */
 @Composable
 fun RowScope.DialogActionButton(
     text: String,

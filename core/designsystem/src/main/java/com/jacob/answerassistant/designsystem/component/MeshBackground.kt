@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 
 /**
- * The prototype's background: a warm base color under four soft elliptical radial gradients and
+ * The prototype's background: a pale base color under soft elliptical radial gradients and
  * one 160° linear gradient (`--bg-image`). Drawn as brushes behind the content so every screen
  * shares the same mesh without any per-screen setup.
  *
