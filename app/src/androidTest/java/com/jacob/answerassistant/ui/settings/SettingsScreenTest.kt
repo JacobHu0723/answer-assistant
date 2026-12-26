@@ -7,7 +7,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -18,6 +24,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,9 +53,8 @@ class SettingsScreenTest {
         settings: AppSettings = AppSettings(),
         testResult: TestResult = TestResult.Idle,
         keyHints: Map<String, String?> = emptyMap(),
-        customError: Int? = null,
-        onSaveKey: (String, String) -> Unit = { _, _ -> },
-        onSaveCustom: (String, String) -> Unit = { _, _ -> },
+        onSaveKey: suspend (String, String) -> Unit = { _, _ -> },
+        onSaveCustom: suspend (String, String) -> Unit = { _, _ -> },
         onTestConnection: (String, String) -> Unit = { _, _ -> },
         onSelectProvider: (String, String) -> Unit = { _, _ -> },
         onSetQuickMode: (Boolean) -> Unit = {},
@@ -67,7 +74,6 @@ class SettingsScreenTest {
                     settings = settings,
                     testResult = testResult,
                     keyHints = keyHints,
-                    customError = customError,
                     onSaveKey = onSaveKey,
                     onSaveCustom = onSaveCustom,
                     onTestConnection = onTestConnection,
@@ -116,26 +122,29 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithTag(settingsTestTag("deepseek")).performScrollTo().performClick()
         composeRule.runOnIdle { result = TestResult.Testing }
-        composeRule.onNodeWithText("测试中…").assertIsDisplayed()
+        composeRule.onNodeWithText("正在测试连接…").assertIsDisplayed()
 
         composeRule.runOnIdle { result = TestResult.Ok }
         composeRule.onNodeWithText("连接成功").assertIsDisplayed()
 
         composeRule.runOnIdle { result = TestResult.Failed(R.string.settings_test_auth_failed) }
-        composeRule.onNodeWithText("认证失败，请检查 API Key").assertIsDisplayed()
+        composeRule.onNodeWithText("连接失败：Key 无效").assertIsDisplayed()
     }
 
     @Test
-    fun testing_reports_the_provider_and_the_typed_key() {
+    fun testing_uses_saved_credentials_only_after_the_draft_is_closed() {
         var tested: Pair<String, String>? = null
         setSettingsContent(onTestConnection = { providerId, key -> tested = providerId to key })
 
         composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
             .performScrollTo()
+            .performClick()
             .performTextInput("sk-typed")
+        composeRule.onNodeWithTag(settingsTestTag("deepseek")).assertDoesNotExist()
+        composeRule.onNodeWithText("取消").performScrollTo().performClick()
         composeRule.onNodeWithTag(settingsTestTag("deepseek")).performScrollTo().performClick()
 
-        assertEquals("deepseek" to "sk-typed", tested)
+        assertEquals("deepseek" to "", tested)
     }
 
     @Test
@@ -145,6 +154,7 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
             .performScrollTo()
+            .performClick()
             .performTextInput("sk-deepseek")
         composeRule.onNodeWithTag(settingsSaveKeyTag("deepseek")).performScrollTo().performClick()
 
@@ -159,13 +169,67 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun quick_mode_switch_reports_the_new_value() {
-        var quickMode = false
-        setSettingsContent(onSetQuickMode = { quickMode = it })
+    fun quick_mode_switch_changes_state_but_the_subtitle_never_changes() {
+        var quickMode by mutableStateOf(false)
+        composeRule.setContent {
+            AnswerTheme {
+                SettingsScreen(settings = AppSettings(quickMode = quickMode), onSetQuickMode = { quickMode = it })
+            }
+        }
+        val toggle = composeRule.onNodeWithTag(SETTINGS_QUICK_MODE_TAG)
+        val subtitle = composeRule.onNodeWithText("减少思考耗时，适合选择与填空")
+        toggle.performScrollTo().assertIsOff()
+        val before = subtitle.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        toggle.performTouchInput { click() }
+        toggle.assertIsOn()
+        assertEquals(before, subtitle.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        toggle.performTouchInput { click() }
+        toggle.assertIsOff()
+        assertEquals(before, subtitle.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+    }
 
-        composeRule.onNodeWithTag(SETTINGS_QUICK_MODE_TAG).performScrollTo().performClick()
+    @Test
+    fun replace_and_cancel_preserve_the_mask_and_never_submit_the_typed_key() {
+        val saved = mutableListOf<String>()
+        setSettingsContent(
+            keyHints = mapOf("deepseek" to "sk-••••1234"),
+            onSaveKey = { _, key -> saved += key },
+        )
+        composeRule.onNodeWithText("更换 Key").assertIsEnabled().performTouchInput { click() }
+        composeRule.onNodeWithText("测试连接").assertDoesNotExist()
+        composeRule.onNodeWithText("保存").assertIsEnabled()
+        composeRule.onNodeWithText("留空则不修改 Key").assertExists()
+        val key = composeRule.onNodeWithTag(settingsKeyFieldTag("deepseek"))
+        key.assertIsFocused().performTextInput("unsaved-draft")
+        composeRule.onNodeWithText("取消").performScrollTo().performTouchInput { click() }
+        composeRule.onNodeWithText("测试连接").assertExists()
+        composeRule.onNodeWithText("已保存").assertExists()
+        composeRule.onNodeWithTag(settingsKeyHintTag("deepseek"), useUnmergedTree = true)
+            .assertTextContains("••••1234", substring = true)
+        assertEquals(emptyList<String>(), saved)
+    }
 
-        assertEquals(true, quickMode)
+    @Test
+    fun tapping_outside_the_custom_form_restores_both_fields_without_saving() {
+        val saved = mutableListOf<String>()
+        setSettingsContent(
+            settings = AppSettings(
+                defaultProviderId = CUSTOM_PROVIDER_ID,
+                customBaseUrl = "https://example.com/v1",
+                customModel = "vision",
+            ),
+            onSaveCustom = { url, _ -> saved += url },
+        )
+        val url = composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
+        val model = composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG)
+        url.performScrollTo().performClick().performTextReplacement("https://draft.example/v1")
+        model.performScrollTo().performClick().performTextReplacement("draft")
+        composeRule.onNodeWithText("保存").assertExists()
+        composeRule.onNodeWithText("模型与 Key").performScrollTo().performTouchInput { click() }
+        url.assertTextEquals("https://example.com/v1")
+        model.assertTextEquals("vision")
+        composeRule.onNodeWithText("测试连接").assertExists()
+        assertEquals(emptyList<String>(), saved)
     }
 
     @Test
@@ -198,7 +262,31 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun custom_fields_commit_the_base_url_and_model_on_done() {
+    fun changing_the_endpoint_clears_the_old_draft_key_before_saving() {
+        var saved: Triple<String, String, String>? = null
+        composeRule.setContent {
+            AnswerTheme {
+                SettingsScreen(
+                    settings = AppSettings(
+                        defaultProviderId = CUSTOM_PROVIDER_ID,
+                        customBaseUrl = "https://first.example/v1",
+                        customModel = "vision",
+                    ),
+                    onSaveCustom = { url, model -> saved = Triple(url, model, "") },
+                    onSaveCustomKey = { url, model, key -> saved = Triple(url, model, key) },
+                )
+            }
+        }
+        composeRule.onNodeWithTag(settingsKeyFieldTag(CUSTOM_PROVIDER_ID))
+            .performScrollTo().performClick().performTextInput("old-draft")
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
+            .performScrollTo().performTextReplacement("https://second.example/v1")
+        composeRule.onNodeWithTag(settingsSaveKeyTag(CUSTOM_PROVIDER_ID)).performScrollTo().performClick()
+        assertEquals(Triple("https://second.example/v1", "vision", ""), saved)
+    }
+
+    @Test
+    fun custom_fields_commit_the_base_url_and_model_only_on_save() {
         var custom: Pair<String, String>? = null
         setSettingsContent(
             settings = AppSettings(defaultProviderId = CUSTOM_PROVIDER_ID),
@@ -212,6 +300,8 @@ class SettingsScreenTest {
             .performScrollTo()
             .performTextInput("qwen4-max")
         composeRule.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG).performImeAction()
+        assertEquals(null, custom)
+        composeRule.onNodeWithText("保存").performScrollTo().performClick()
 
         assertEquals("https://ws.example.com/v1" to "qwen4-max", custom)
     }
@@ -220,8 +310,10 @@ class SettingsScreenTest {
     fun a_custom_endpoint_error_is_shown_inline() {
         setSettingsContent(
             settings = AppSettings(defaultProviderId = CUSTOM_PROVIDER_ID),
-            customError = R.string.settings_custom_error_https_required,
         )
+        composeRule.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
+            .performScrollTo().performTextInput("http://example.com/v1")
+        composeRule.onNodeWithText("保存").performScrollTo().performClick()
 
         composeRule.onNodeWithTag(SETTINGS_CUSTOM_ERROR_TAG).performScrollTo().assertIsDisplayed()
     }

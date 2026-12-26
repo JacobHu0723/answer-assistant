@@ -383,6 +383,8 @@
   .thinking.open .thinking-body { display: block; }
   .thinking.open .thinking-meta svg { transform: rotate(180deg); }
   .answer-card { padding: 18px 18px 8px; }
+  .answer-card .answer-incomplete { display: none; color: var(--red); font-size: 14px; margin-top: 6px; }
+  .answer-card[data-status="error"] .answer-incomplete { display: block; }
   .answer-card h3 { font-size: 17px; margin: 0 0 12px; font-weight: 700; }
   .answer-card p { font-size: 15.5px; line-height: 1.75; margin: 0 0 12px; }
   .answer-card ul { margin: 0 0 12px; padding-left: 20px; font-size: 15.5px; line-height: 1.75; }
@@ -1131,6 +1133,7 @@
           <p><strong>方法二：求根公式</strong></p>
           <div class="math">x = (5 ± √(25 − 24)) / 2 = (5 ± 1) / 2</div>
           <p>同样得到 x₁ = 3，x₂ = 2。两种方法结果一致。</p>
+          <div class="answer-incomplete">回答未完成</div>
           <div class="answer-actions">
             <button class="btn btn-secondary" style="flex:1"><svg><use href="#i-copy"/></svg>复制全文</button>
             <button class="btn btn-secondary" style="flex:1"><svg><use href="#i-refresh"/></svg>重新生成</button>

@@ -11,9 +11,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
+import com.jacob.answerassistant.data.db.MessageEntity
 import com.jacob.answerassistant.data.db.SessionEntity
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.render.ANSWER_WEBVIEW_TAG
+import com.jacob.answerassistant.session.SessionState
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +52,26 @@ class DetailQuestionCardTest {
         )
         file.writeBytes(byteArrayOf(0))
         return file
+    }
+
+    @Test
+    fun reopening_a_failed_answer_marks_it_incomplete_even_without_a_live_error() {
+        compose.setContent {
+            AnswerTheme {
+                SessionDetailScreen(
+                    session = session(""),
+                    messages = listOf(MessageEntity("a", "s1", "assistant", "半截", null, null, "error", 1L)),
+                    state = SessionState.Idle,
+                    isLoaded = true,
+                    onBack = {},
+                    onSend = {},
+                    onStop = {},
+                    onRegenerate = {},
+                )
+            }
+        }
+        compose.onNodeWithText("回答未完成").assertExists()
+        compose.onNodeWithText("已停止").assertDoesNotExist()
     }
 
     @Test

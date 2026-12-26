@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Backs the history tab (R46): the newest-first session list, debounced search over titles
@@ -125,15 +124,8 @@ class HistoryViewModel @Inject constructor(
         _clearFailed.value = false
         viewModelScope.launch {
             try {
-                // Never clear underneath a live stream: it would keep billing and publish an
-                // answer for a session that no longer exists (I8). The manager flag, not the
-                // published state, covers the window between launch and the first Streaming
-                // emission (T18 review F8).
-                if (sessionManager.isStreaming) {
-                    sessionManager.exitAll()
-                    overlayController.dismissPanel()
-                }
-                withContext(ioDispatcher) { sessionStore.clearAll() }
+                overlayController.dismissPanel()
+                sessionManager.clearHistory()
                 // A retry after a partial clear has no rows left to delete, so the sessions flow
                 // does not emit; re-measure explicitly so the dialog leaves the orphan state.
                 usageRefresh.update { it + 1 }

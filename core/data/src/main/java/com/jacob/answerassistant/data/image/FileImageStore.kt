@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,7 +14,10 @@ import kotlinx.coroutines.withContext
  * Stores screenshots as WebP files under `filesDir/history/<id>.webp`.
  * The long side is downscaled to [MAX_LONG_SIDE] px before compression.
  */
-class FileImageStore(context: Context) : ImageStore {
+class FileImageStore(
+    context: Context,
+    private val removeHistory: (File) -> Boolean = File::deleteRecursively,
+) : ImageStore {
 
     private val filesDir: File = context.filesDir
 
@@ -58,7 +62,10 @@ class FileImageStore(context: Context) : ImageStore {
 
     override suspend fun deleteAll() {
         withContext(Dispatchers.IO) {
-            historyDir.deleteRecursively()
+            val dir = historyDirPath
+            if (dir.exists() && !removeHistory(dir) && dir.exists()) {
+                throw IOException("Could not remove all history screenshots")
+            }
         }
     }
 

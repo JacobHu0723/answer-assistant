@@ -15,6 +15,7 @@ import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -130,6 +132,63 @@ class SessionManagerTest {
         val liveSession = store.sessions.values.single { it.id != stale.id }
         assertThat(lastMessage(liveSession.id).status).isEqualTo("streaming")
         assertThat(store.reconcileCalls).isEqualTo(1)
+    }
+
+    @Test
+    fun clear_waits_for_the_last_write_even_after_an_explicit_stop() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        runCurrent()
+        val oldId = store.sessions.keys.single()
+        val allowWrite = CompletableDeferred<Unit>()
+        store.beforeStopped = { allowWrite.await() }
+        manager.stop()
+        runCurrent()
+        val clearing = launch { manager.clearHistory() }
+        runCurrent()
+        assertThat(store.sessions).containsKey(oldId)
+        assertThat(clearing.isCompleted).isFalse()
+        allowWrite.complete(Unit)
+        advanceUntilIdle()
+        assertThat(clearing.isCompleted).isTrue()
+        assertThat(store.sessions).isEmpty()
+        assertThat(manager.currentSessionId.value).isNull()
+    }
+
+    @Test
+    fun a_capture_during_clear_starts_only_after_deletion_and_survives() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        runCurrent()
+        val oldId = store.sessions.keys.single()
+        val allowClear = CompletableDeferred<Unit>()
+        store.beforeClear = { allowClear.await() }
+        launch { manager.clearHistory() }
+        runCurrent()
+        assertThat(aiClient.activeStreams).isEqualTo(0)
+        assertThat(manager.sendFollowUp(oldId, "追问")).isFalse()
+        assertThat(manager.regenerate(oldId)).isFalse()
+        manager.startCapture(bitmap(), "album")
+        runCurrent()
+        assertThat(imageStore.savedIds).hasSize(1)
+        assertThat(aiClient.streamCalls).isEqualTo(1)
+        allowClear.complete(Unit)
+        advanceUntilIdle()
+        val fresh = store.sessions.values.single()
+        assertThat(fresh.source).isEqualTo("album")
+        assertThat(manager.currentSessionId.value).isEqualTo(fresh.id)
+        assertThat(aiClient.activeStreams).isEqualTo(1)
+    }
+
+    @Test
+    fun failed_clear_releases_the_next_capture_and_propagates_the_error() = runTest {
+        val manager = newManager()
+        store.beforeClear = { error("clear failed") }
+        val failure = runCatching { manager.clearHistory() }.exceptionOrNull()
+        assertThat(failure).hasMessageThat().isEqualTo("clear failed")
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        assertThat(aiClient.activeStreams).isEqualTo(1)
     }
 
     @Test
@@ -837,6 +896,22 @@ class SessionManagerTest {
     }
 
     @Test
+    fun custom_capture_never_uses_a_key_from_another_endpoint_or_the_legacy_slot() = runTest {
+        settingsSource.settings.value = AppSettings(
+            defaultProviderId = "custom",
+            customBaseUrl = "https://other.example/v1",
+            customModel = "vision",
+        )
+        keyStore.allowedIds = setOf("custom", "custom:https://original.example/v1")
+        val manager = newManager()
+        manager.startCapture(bitmap(), "screen")
+        advanceUntilIdle()
+        assertThat(aiClient.streamCalls).isEqualTo(0)
+        assertThat(imageStore.savedIds).isEmpty()
+        assertThat((manager.state.value as SessionState.Error).kind).isEqualTo(AiErrorKind.AUTH)
+    }
+
+    @Test
     fun custom_provider_resolves_from_settings_and_uses_its_own_key() = runTest {
         settingsSource.settings.value = AppSettings(
             defaultProviderId = "custom",
@@ -845,6 +920,7 @@ class SessionManagerTest {
             customModel = "qwen4-max",
         )
         keyStore.key = "custom-key"
+        keyStore.allowedIds = setOf("custom:https://ws.example.com/compatible-mode/v1")
         val manager = newManager()
 
         manager.startCapture(bitmap(), "screen")
@@ -1313,6 +1389,8 @@ class SessionManagerTest {
         private var counter = 0
         private var messageCalls = 0
         var failOnMessageCall: Int? = null
+        var beforeStopped: suspend () -> Unit = {}
+        var beforeClear: suspend () -> Unit = {}
 
         override fun observeSessions(): Flow<List<SessionEntity>> = flowOf(sessions.values.toList())
 
@@ -1371,6 +1449,7 @@ class SessionManagerTest {
         }
 
         override suspend fun updateMessage(id: String, content: String, reasoning: String?, status: String) {
+            if (status == "stopped") beforeStopped()
             val index = messages.indexOfFirst { it.id == id }
             if (index >= 0) {
                 messages[index] = messages[index].copy(content = content, reasoning = reasoning, status = status)
@@ -1410,6 +1489,7 @@ class SessionManagerTest {
         }
 
         override suspend fun clearAll() {
+            beforeClear()
             sessions.clear()
             messages.clear()
         }
@@ -1440,7 +1520,8 @@ class SessionManagerTest {
     }
 
     private class FakeApiKeyStore(var key: String?) : ApiKeyStore {
-        override fun getKey(providerId: String): String? = key
+        var allowedIds: Set<String>? = null
+        override fun getKey(providerId: String): String? = key.takeIf { allowedIds?.contains(providerId) != false }
 
         override fun putKey(providerId: String, key: String) {
             this.key = key

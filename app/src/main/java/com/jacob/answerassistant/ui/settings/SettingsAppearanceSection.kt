@@ -18,9 +18,7 @@ internal fun QuickModeRow(enabled: Boolean, onToggle: (Boolean) -> Unit) {
     SettingsRow(
         icon = AnswerIcons.Spark,
         title = stringResource(R.string.settings_quick_mode),
-        subtitle = stringResource(
-            if (enabled) R.string.settings_quick_mode_desc else R.string.settings_quick_mode_desc_thinking,
-        ),
+        subtitle = stringResource(R.string.settings_quick_mode_desc),
         divider = false,
         onClick = { onToggle(!enabled) },
     ) {

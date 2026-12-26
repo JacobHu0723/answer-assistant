@@ -76,28 +76,27 @@ class OpenAiCompatibleClient(
 
                     val body = response.body
                     if (body == null) {
-                        emit(ChatStreamEvent.Done)
+                        emit(ChatStreamEvent.Failure(AiErrorKind.SERVER, "模型未返回数据，请重试"))
                         return@use
                     }
 
                     val sseParser = SseParser()
                     val chunkParser = ChatChunkParser()
                     val source = body.source()
-                    var finished = false
-                    while (!finished) {
+                    while (true) {
                         val line = source.readUtf8Line() ?: break
                         for (event in sseParser.feed(line)) {
-                            when (event) {
-                                SseEvent.Done -> finished = true
-                                is SseEvent.Data -> when (val parsed = chunkParser.parse(event.json)) {
-                                    null -> Unit
-                                    ChatStreamEvent.Done -> finished = true
-                                    else -> emit(parsed)
-                                }
+                            val events = when (event) {
+                                SseEvent.Done -> listOf(ChatStreamEvent.Done)
+                                is SseEvent.Data -> chunkParser.parseEvents(event.json)
+                            }
+                            for (parsed in events) {
+                                emit(parsed)
+                                if (parsed == ChatStreamEvent.Done || parsed is ChatStreamEvent.Failure) return@use
                             }
                         }
                     }
-                    emit(ChatStreamEvent.Done)
+                    emit(ChatStreamEvent.Failure(AiErrorKind.NETWORK, "回答中途断开，请重试"))
                 }
             } catch (e: IOException) {
                 // A cancelled flow closes the call, which surfaces as IOException; do

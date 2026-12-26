@@ -10,6 +10,7 @@ import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.image.ImageStore
 import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.data.secure.ApiKeyStore
+import com.jacob.answerassistant.data.secure.apiKeyId
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsSource
 import com.jacob.answerassistant.session.di.ApplicationScope
@@ -17,6 +18,7 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -71,13 +73,9 @@ class SessionManager @Inject constructor(
     private var activeToken: Any? = null
     private var streaming = false
 
-    /**
-     * Thread-safe view of the single-stream flag. It is set before the first
-     * [SessionState.Streaming] is published, so callers that must not clear data underneath a
-     * starting stream (clear-all history) cannot miss that window (T18 review F8).
-     */
-    val isStreaming: Boolean
-        get() = synchronized(lock) { streaming }
+    // Keep ownership through cancellation cleanup, even after stop() drops activeJob.
+    private val workMutex = Mutex()
+    private var pendingClear: CompletableDeferred<Result<Unit>>? = null
 
     private val reconcileMutex = Mutex()
     private var streamingRowsReconciled = false
@@ -107,7 +105,7 @@ class SessionManager @Inject constructor(
     suspend fun openSession(sessionId: String): Boolean {
         if (sessionStore.getSession(sessionId) == null) return false
         synchronized(lock) {
-            if (!streaming) {
+            if (!streaming && pendingClear == null) {
                 _currentSessionId.value = sessionId
                 _state.value = SessionState.Idle
             }
@@ -129,7 +127,7 @@ class SessionManager @Inject constructor(
     fun sendFollowUp(sessionId: String, text: String): Boolean {
         if (text.isBlank()) return false
         synchronized(lock) {
-            if (streaming) return false
+            if (streaming || pendingClear != null) return false
             launchStream { token -> runFollowUp(sessionId, text, token) }
             return true
         }
@@ -141,12 +139,12 @@ class SessionManager @Inject constructor(
      * is running, when the session is missing, or when its last message is not an answer.
      */
     suspend fun regenerate(sessionId: String): Boolean {
-        synchronized(lock) { if (streaming) return false }
+        synchronized(lock) { if (streaming || pendingClear != null) return false }
         val history = sessionStore.getMessages(sessionId)
         val last = history.lastOrNull() ?: return false
         if (last.role != ROLE_ASSISTANT) return false
         synchronized(lock) {
-            if (streaming) return false
+            if (streaming || pendingClear != null) return false
             launchStream { token -> runRegenerate(sessionId, last.id, token) }
             return true
         }
@@ -170,10 +168,32 @@ class SessionManager @Inject constructor(
     fun closePanel() = stop()
 
     /** Ends the stream and forgets the active session id. */
-    fun exitAll() {
+    fun exitAll() = synchronized(lock) {
         stop()
         _currentSessionId.value = null
         _state.value = SessionState.Idle
+    }
+
+    /** Drain all old writers before deleting. New captures wait for this specific clear. */
+    suspend fun clearHistory() {
+        val gate = CompletableDeferred<Result<Unit>>()
+        val existing = synchronized(lock) {
+            pendingClear.also {
+                if (it == null) {
+                    pendingClear = gate
+                    exitAll()
+                }
+            }
+        }
+        if (existing != null) return existing.await().getOrThrow()
+
+        // Once confirmed, leaving the screen must not interrupt deletion halfway through.
+        withContext(NonCancellable) {
+            val result = runCatching { workMutex.withLock { sessionStore.clearAll() } }
+            synchronized(lock) { pendingClear = null }
+            gate.complete(result)
+            result.getOrThrow()
+        }
     }
 
     /**
@@ -198,15 +218,16 @@ class SessionManager @Inject constructor(
                 _state.value = SessionState.Idle
                 _currentSessionId.value = null
             }
+            val clear = pendingClear
             val previous = activeJob
             activeJob = null
             activeToken = token
             streaming = true
             previous?.cancel()
             val job = scope.launch {
-                previous?.join()
-                if (isActiveToken(token)) {
-                    block(token)
+                clear?.join()
+                workMutex.withLock {
+                    if (isActiveToken(token)) block(token)
                 }
             }
             activeJob = job
@@ -568,9 +589,9 @@ class SessionManager @Inject constructor(
     private suspend fun lookupProvider(): ProviderLookup {
         val settings = settingsSource.settings.first()
         val provider = resolveProvider(settings)
-        val apiKey = apiKeyStore.getKey(settings.defaultProviderId)
+            ?: return ProviderLookup.Missing(MISSING_PROVIDER_MESSAGE, AiErrorKind.UNKNOWN)
+        val apiKey = apiKeyStore.getKey(apiKeyId(provider.id, provider.baseUrl))
         return when {
-            provider == null -> ProviderLookup.Missing(MISSING_PROVIDER_MESSAGE, AiErrorKind.UNKNOWN)
             apiKey.isNullOrBlank() -> ProviderLookup.Missing(MISSING_API_KEY_MESSAGE, AiErrorKind.AUTH)
             else -> ProviderLookup.Ready(ProviderSetup(provider, apiKey, settings.quickMode))
         }

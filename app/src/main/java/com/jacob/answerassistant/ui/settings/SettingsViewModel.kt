@@ -11,6 +11,7 @@ import com.jacob.answerassistant.ai.ChatStreamEvent
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
 import com.jacob.answerassistant.data.secure.ApiKeyStore
+import com.jacob.answerassistant.data.secure.apiKeyId
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.data.settings.SettingsStore
 import com.jacob.answerassistant.di.IoDispatcher
@@ -24,13 +25,20 @@ import java.net.URI
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -68,10 +76,24 @@ class SettingsViewModel @Inject constructor(
     private val _testResult = MutableStateFlow<TestResult>(TestResult.Idle)
     val testResult: StateFlow<TestResult> = _testResult.asStateFlow()
 
-    private val _keyHints = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val keyRevision = MutableStateFlow(0L)
+    // Acquire before dispatching to IO so a later test or clear cannot overtake a save.
+    private val keyAccess = Mutex()
 
-    /** providerId -> masked key (`••••` plus the last four characters), null when absent. */
-    val keyHints: StateFlow<Map<String, String?>> = _keyHints.asStateFlow()
+    private suspend fun <T> withKeys(operation: () -> T): T =
+        keyAccess.withLock { withContext(ioDispatcher) { operation() } }
+
+    /** Index hints by the same destination as the key, even during a DataStore update. */
+    val keyHints: StateFlow<Map<String, String?>> = combine(
+        settings.map { it.customBaseUrl }.distinctUntilChanged(),
+        keyRevision,
+    ) { address, _ ->
+        withKeys {
+            PROVIDER_IDS.map { apiKeyId(it, address) }.associateWith { id ->
+                keyStore.getKey(id)?.takeIf { it.isNotBlank() }?.let(::maskKeyHint)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private var testJob: Job? = null
 
@@ -92,24 +114,35 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { updateController.downloadAndInstall() }
     }
 
-    init {
-        viewModelScope.launch { refreshKeyHints() }
+    // The screen awaits these writes for feedback, but navigating away must not interrupt a save.
+    fun saveKey(providerId: String, key: String) = viewModelScope.async {
+        val config = configFor(providerId) ?: return@async
+        persistKey(config, key)
     }
 
-    /** Saves [key] for [providerId]; a blank value is ignored so the stored key is preserved. */
-    fun saveKey(providerId: String, key: String) {
+    fun saveCustomKey(baseUrl: String, model: String, key: String) = viewModelScope.async {
+        val config = validatedCustom(baseUrl, model) ?: return@async
+        persistKey(config, key, selectCustom = true)
+    }
+
+    private suspend fun persistKey(config: ProviderConfig, key: String, selectCustom: Boolean = false) {
         val trimmed = key.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            withContext(ioDispatcher) { keyStore.putKey(providerId, trimmed) }
-            refreshKeyHints()
+        keyAccess.withLock {
+            if (trimmed.isNotEmpty()) {
+                val id = apiKeyId(config.id, config.baseUrl)
+                withContext(ioDispatcher) { keyStore.putKey(id, trimmed) }
+                keyRevision.update { it + 1 }
+            }
+            if (selectCustom) {
+                settingsStore.setCustomProvider(config.baseUrl, config.model, select = true)
+            }
         }
     }
 
     fun clearAllKeys() {
         viewModelScope.launch {
-            withContext(ioDispatcher) { keyStore.clear() }
-            refreshKeyHints()
+            withKeys { keyStore.clear() }
+            keyRevision.update { it + 1 }
         }
     }
 
@@ -124,35 +157,36 @@ class SettingsViewModel @Inject constructor(
      * cleartext traffic, so an `http://` or malformed base URL would otherwise fail at request time
      * with no feedback (M2).
      */
-    fun saveCustom(baseUrl: String, model: String) {
+    fun saveCustom(baseUrl: String, model: String) = saveCustomKey(baseUrl, model, "")
+
+    private fun validatedCustom(baseUrl: String, model: String): ProviderConfig? {
         val normalizedUrl = baseUrl.trim().trimEnd('/')
         val normalizedModel = model.trim()
         val error = customProviderError(normalizedUrl, normalizedModel)
-        if (error != null) {
-            _customError.value = error
-            return
-        }
-        _customError.value = null
-        viewModelScope.launch {
-            settingsStore.setCustomProvider(baseUrl = normalizedUrl, model = normalizedModel)
-        }
+        _customError.value = error
+        if (error != null) return null
+        return ProviderPresets.custom(CUSTOM_PROVIDER_NAME, normalizedUrl, normalizedModel)
     }
+
+    fun testCustomConnection(baseUrl: String, model: String, key: String) =
+        testConnection(validatedCustom(baseUrl, model), key)
 
     /**
      * Sends a tiny text-only request to verify the key and model (R56). The stream is cancelled
      * as soon as its first terminal event arrives; the whole attempt has a 30 s timeout.
      */
-    fun testConnection(providerId: String, key: String) {
-        val config = configFor(providerId)
+    fun testConnection(providerId: String, key: String) = testConnection(configFor(providerId), key)
+
+    private fun testConnection(config: ProviderConfig?, key: String) {
+        testJob?.cancel()
         if (config == null) {
             _testResult.value = TestResult.Failed(R.string.settings_test_missing_config)
             return
         }
         _testResult.value = TestResult.Testing
-        testJob?.cancel()
         testJob = viewModelScope.launch {
             val apiKey = key.trim().ifBlank {
-                withContext(ioDispatcher) { keyStore.getKey(providerId) }.orEmpty()
+                withKeys { keyStore.getKey(apiKeyId(config.id, config.baseUrl)) }.orEmpty()
             }
             if (apiKey.isBlank()) {
                 _testResult.value = TestResult.Failed(R.string.settings_test_missing_key)
@@ -186,7 +220,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun selectProvider(providerId: String, modelId: String) {
-        viewModelScope.launch { settingsStore.setDefaultModel(providerId, modelId) }
+        viewModelScope.launch {
+            keyAccess.withLock { settingsStore.setDefaultModel(providerId, modelId) }
+        }
     }
 
     fun setQuickMode(enabled: Boolean) {
@@ -217,27 +253,12 @@ class SettingsViewModel @Inject constructor(
         return ProviderPresets.custom(CUSTOM_PROVIDER_NAME, baseUrl, model)
     }
 
-    private suspend fun refreshKeyHints() {
-        val hints = withContext(ioDispatcher) {
-            PROVIDER_IDS.associateWith { providerId ->
-                keyStore.getKey(providerId)
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let(::maskKeyHint)
-            }
-        }
-        _keyHints.value = hints
+    /** Never expose the entire secret, including for a short key with a standard prefix. */
+    private fun maskKeyHint(key: String): String {
+        val prefix = if (key.startsWith("sk-")) "sk-" else ""
+        if (key.length - prefix.length <= HINT_SUFFIX_LENGTH) return HINT_PREFIX
+        return prefix + HINT_PREFIX + key.takeLast(HINT_SUFFIX_LENGTH)
     }
-
-    /**
-     * Masks a stored key: `••••` plus its last four characters. A key of four characters or
-     * fewer gets the fixed mask only, so no character of it is ever shown.
-     */
-    private fun maskKeyHint(key: String): String =
-        if (key.length <= HINT_SUFFIX_LENGTH) {
-            HINT_PREFIX
-        } else {
-            HINT_PREFIX + key.takeLast(HINT_SUFFIX_LENGTH)
-        }
 
     @StringRes
     private fun messageResFor(kind: AiErrorKind): Int = when (kind) {

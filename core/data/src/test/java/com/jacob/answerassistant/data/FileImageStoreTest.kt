@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.jacob.answerassistant.data.image.FileImageStore
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
@@ -118,6 +119,19 @@ class FileImageStoreTest {
 
         assertThat(expected).isGreaterThan(0L)
         assertThat(store.totalBytes()).isEqualTo(expected)
+    }
+
+    @Test
+    fun deleteAll_reports_a_failed_removal_and_allows_retry() = runBlocking<Unit> {
+        val bitmap = Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888)
+        val path = store.saveScreenshot(bitmap, "retained")
+        val failing = FileImageStore(context) { false }
+        val result = runCatching { failing.deleteAll() }
+        assertThat(result.exceptionOrNull()).isInstanceOf(IOException::class.java)
+        assertThat(File(path).exists()).isTrue()
+        store.deleteAll()
+        failing.deleteAll()
+        assertThat(store.totalBytes()).isEqualTo(0L)
     }
 
     @Test

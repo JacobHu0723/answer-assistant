@@ -1,5 +1,9 @@
 package com.jacob.answerassistant.data.secure
 
+/** Never fall back to the legacy "custom" key: it has no recorded destination. */
+fun apiKeyId(providerId: String, baseUrl: String): String =
+    if (providerId == "custom") "custom:${baseUrl.trim().trimEnd('/')}" else providerId
+
 /**
  * Read access to the per-provider API keys.
  *

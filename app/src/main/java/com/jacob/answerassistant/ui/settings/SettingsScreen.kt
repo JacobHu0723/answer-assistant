@@ -1,5 +1,6 @@
 package com.jacob.answerassistant.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +44,7 @@ import com.jacob.answerassistant.BuildConfig
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
 import com.jacob.answerassistant.ai.ProviderPresets
+import com.jacob.answerassistant.data.secure.apiKeyId
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.component.GlassCard
 import com.jacob.answerassistant.designsystem.component.PageTitle
@@ -53,7 +57,7 @@ import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.update.UpdateUiState
 
-/** Test tags used by [SettingsScreen]; the settings screen is stateless so tests need no Hilt. */
+/** Test tags used by [SettingsScreen]; the screen can be tested without Hilt. */
 const val SETTINGS_QUICK_MODE_TAG = "settings_quick_mode"
 const val SETTINGS_THEME_SYSTEM_TAG = "settings_theme_system"
 const val SETTINGS_THEME_LIGHT_TAG = "settings_theme_light"
@@ -99,16 +103,18 @@ fun settingsKeyHintTag(providerId: String): String = "settings_key_hint_$provide
 
 /**
  * Defense in depth: re-masks any hint the screen is handed, so a caller bug that passes a full
- * key can never render it. A well-formed hint is the mask plus at most four characters.
+ * key can never render it. Only a pre-masked hint can carry the literal sk- prefix.
  */
-internal fun maskedKeyHint(hint: String): String =
-    if (hint.startsWith(KEY_HINT_MASK) &&
-        hint.length <= KEY_HINT_MASK.length + KEY_HINT_SUFFIX_LENGTH
-    ) {
-        hint
-    } else {
-        KEY_HINT_MASK + hint.takeLast(KEY_HINT_SUFFIX_LENGTH)
+internal fun maskedKeyHint(hint: String, mask: String = KEY_HINT_MASK): String {
+    val prefix = if (hint.startsWith("sk-$KEY_HINT_MASK")) "sk-" else ""
+    val value = hint.removePrefix(prefix)
+    val suffix = when {
+        value.startsWith(KEY_HINT_MASK) -> value.removePrefix(KEY_HINT_MASK).takeLast(KEY_HINT_SUFFIX_LENGTH)
+        value.removePrefix("sk-").length <= KEY_HINT_SUFFIX_LENGTH -> ""
+        else -> value.takeLast(KEY_HINT_SUFFIX_LENGTH)
     }
+    return prefix + mask + suffix
+}
 
 internal const val CUSTOM_PROVIDER_ID = "custom"
 
@@ -116,8 +122,7 @@ internal const val CUSTOM_PROVIDER_ID = "custom"
  * Settings screen (R52, R55, R58), ported from the prototype's `#screen-settings`: the 模型与 Key
  * card with a two-column provider grid (DeepSeek / 自定义) that expands the custom endpoint and
  * key fields inline, the 快速模式 switch, the appearance segmented control, the permission
- * check rows, 关于 and the closing privacy note. Stateless: all state arrives as parameters, so
- * the instrumented test renders it without Hilt.
+ * check rows, 关于 and the closing privacy note. Unsaved edits live only in this composition.
  *
  * A key is only ever shown as the masked hint from [keyHints]; the input field uses a password
  * transformation and is cleared locally after save.
@@ -128,9 +133,10 @@ fun SettingsScreen(
     settings: AppSettings = AppSettings(),
     testResult: TestResult = TestResult.Idle,
     keyHints: Map<String, String?> = emptyMap(),
-    customError: Int? = null,
-    onSaveKey: (String, String) -> Unit = { _, _ -> },
-    onSaveCustom: (String, String) -> Unit = { _, _ -> },
+    onSaveKey: suspend (String, String) -> Unit = { _, _ -> },
+    onSaveCustom: suspend (String, String) -> Unit = { _, _ -> },
+    onSaveCustomKey: suspend (String, String, String) -> Unit = { _, _, _ -> },
+    onTestCustomConnection: (String, String, String) -> Unit = { _, _, _ -> },
     onTestConnection: (String, String) -> Unit = { _, _ -> },
     onSelectProvider: (String, String) -> Unit = { _, _ -> },
     onSetQuickMode: (Boolean) -> Unit = {},
@@ -145,21 +151,29 @@ fun SettingsScreen(
     onDownloadAndInstall: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // The connection result belongs to the provider whose test was started last.
-    var lastTestedProvider by remember { mutableStateOf<String?>(null) }
-
-    // Returning from a system permission page must show the new grant without a restart (I10).
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
-
-    val customConfigured = settings.customBaseUrl.isNotBlank() && settings.customModel.isNotBlank()
     val customSelected = settings.defaultProviderId == CUSTOM_PROVIDER_ID
-    // The custom tile expands on tap even before its endpoint is configured.
-    var customExpanded by remember { mutableStateOf(customSelected) }
+    // The selected tile follows the visible form, even before the first custom save.
+    var customExpanded by remember(settings.defaultProviderId) { mutableStateOf(customSelected) }
+    val providerId = if (customExpanded) CUSTOM_PROVIDER_ID else builtInProvider.id
+    val editor = remember(providerId) { ProviderEditor() }
+    val focus = LocalFocusManager.current
+
+    fun cancelEdit() {
+        if (editor.saving) return
+        if (editor.draft != null) focus.clearFocus()
+        editor.reset()
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { cancelEdit() }
+    BackHandler(enabled = editor.draft != null) { cancelEdit() }
 
     ScreenEnter(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
+                .dismissOutsideEditor(editor, ::cancelEdit)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Tokens.PageHorizontalPadding),
         ) {
@@ -170,65 +184,51 @@ fun SettingsScreen(
 
             SectionTitle(stringResource(R.string.settings_section_models))
             GlassCard {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                     ProviderGrid(
                         builtIn = builtInProvider,
-                        builtInSelected = settings.defaultProviderId == builtInProvider.id,
-                        customSelected = customSelected,
+                        customSelected = customExpanded,
                         onSelectBuiltIn = {
+                            cancelEdit()
                             customExpanded = false
                             onSelectProvider(builtInProvider.id, builtInProvider.model)
                         },
                         onSelectCustom = {
+                            cancelEdit()
                             customExpanded = true
-                            if (customConfigured) {
+                            if (settings.customBaseUrl.isNotBlank() && settings.customModel.isNotBlank()) {
                                 onSelectProvider(CUSTOM_PROVIDER_ID, settings.customModel)
                             }
                         },
                     )
-
-                    if (customExpanded) {
-                        CustomFields(
-                            baseUrl = settings.customBaseUrl,
-                            model = settings.customModel,
-                            errorRes = customError,
-                            onCommit = onSaveCustom,
-                        )
-                        KeyField(
-                            providerId = CUSTOM_PROVIDER_ID,
-                            keyHint = keyHints[CUSTOM_PROVIDER_ID],
-                            testResult = if (lastTestedProvider == CUSTOM_PROVIDER_ID) {
-                                testResult
+                    ProviderFields(
+                        editor = editor,
+                        providerId = providerId,
+                        settings = settings,
+                        keyHint = keyHints[apiKeyId(providerId, settings.customBaseUrl)],
+                        testResult = testResult,
+                        onCancel = ::cancelEdit,
+                        onTest = {
+                            if (customExpanded) {
+                                onTestCustomConnection(settings.customBaseUrl, settings.customModel, "")
                             } else {
-                                TestResult.Idle
-                            },
-                            onSave = { key -> onSaveKey(CUSTOM_PROVIDER_ID, key) },
-                            onTest = { key ->
-                                lastTestedProvider = CUSTOM_PROVIDER_ID
-                                onSaveCustom(settings.customBaseUrl, settings.customModel)
-                                onTestConnection(CUSTOM_PROVIDER_ID, key)
-                            },
-                        )
-                    } else {
-                        KeyField(
-                            providerId = builtInProvider.id,
-                            keyHint = keyHints[builtInProvider.id],
-                            testResult = if (lastTestedProvider == builtInProvider.id) {
-                                testResult
-                            } else {
-                                TestResult.Idle
-                            },
-                            onSave = { key -> onSaveKey(builtInProvider.id, key) },
-                            onTest = { key ->
-                                lastTestedProvider = builtInProvider.id
-                                onTestConnection(builtInProvider.id, key)
-                            },
-                        )
-                    }
-
-                    ClearAllKeysRow(onClearAllKeys = onClearAllKeys)
+                                onTestConnection(providerId, "")
+                            }
+                        },
+                        onSave = { url, model, key ->
+                            when {
+                                providerId != CUSTOM_PROVIDER_ID -> {
+                                    if (key.isNotEmpty()) onSaveKey(providerId, key)
+                                }
+                                key.isEmpty() -> onSaveCustom(url, model)
+                                else -> onSaveCustomKey(url, model, key)
+                            }
+                        },
+                    )
+                    ClearAllKeysRow(onClearAllKeys = {
+                        cancelEdit()
+                        onClearAllKeys()
+                    })
                 }
             }
 
@@ -412,6 +412,7 @@ internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         color = LocalAppColors.current.muted,
         fontSize = 13.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight(560),
     )
 }

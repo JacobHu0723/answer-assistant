@@ -332,6 +332,7 @@ private fun DetailContent(
             // even though the stream continues (T18 review F5).
             val thinking = streamed && content.isBlank()
             val stopped = !streamed && message.status == STATUS_STOPPED
+            val incomplete = !streamed && message.status == STATUS_ERROR && !(isLast && streamError != null)
             val showActions = isLast && !streaming && lastMessageIsAssistant
 
             if (reasoning.isNotBlank() || thinking) {
@@ -342,12 +343,13 @@ private fun DetailContent(
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            if (content.isNotBlank() || streamed || stopped || showActions) {
+            if (content.isNotBlank() || streamed || stopped || incomplete || showActions) {
                 AnswerSection(
                     content = content,
                     streaming = streamed,
                     dark = darkTheme,
                     stopped = stopped,
+                    incomplete = incomplete,
                     showActions = showActions,
                     onCopy = onCopy,
                     onRegenerate = onRegenerate,
@@ -567,6 +569,7 @@ private fun AnswerSection(
     streaming: Boolean,
     dark: Boolean,
     stopped: Boolean,
+    incomplete: Boolean,
     showActions: Boolean,
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
@@ -618,14 +621,12 @@ private fun AnswerSection(
                 else -> Unit
             }
 
-            // Stopping during the thinking phase leaves no answer text, but the row is still
-            // stopped and must be labelled (Spec §10.5). `stopped` is never true for done/error
-            // or the streaming row itself.
-            if (stopped) {
+            // The live error card disappears when another session becomes active.
+            if (stopped || incomplete) {
                 Text(
-                    text = stringResource(R.string.detail_stopped),
-                    color = colors.muted,
-                    fontSize = 12.sp,
+                    text = stringResource(if (incomplete) R.string.detail_incomplete else R.string.detail_stopped),
+                    color = if (incomplete) colors.red else colors.muted,
+                    fontSize = if (incomplete) 14.sp else 12.sp,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -1012,3 +1013,4 @@ internal fun originalImageExists(path: String, exists: (String) -> Boolean): Boo
 private const val ROLE_USER = "user"
 private const val ROLE_ASSISTANT = "assistant"
 private const val STATUS_STOPPED = "stopped"
+private const val STATUS_ERROR = "error"

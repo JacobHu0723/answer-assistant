@@ -52,6 +52,52 @@ class OpenAiCompatibleClientTest {
 
     // ----- streaming -----
 
+    private fun streamEvents(vararg chunks: String): List<ChatStreamEvent> = runBlocking {
+        server.enqueue(sseResponse(*chunks))
+        client.stream(deepSeekAt(server), "sk-x", question, false).toList()
+    }
+
+    @Test
+    fun eof_after_partial_content_is_not_success() {
+        val events = streamEvents("""{"choices":[{"delta":{"content":"半截"}}]}""")
+        assertEquals(ChatStreamEvent.Content("半截"), events.first())
+        assertEquals(2, events.size)
+        assertEquals(AiErrorKind.NETWORK, (events.last() as ChatStreamEvent.Failure).kind)
+    }
+
+    @Test
+    fun length_preserves_final_delta_and_overrides_done() {
+        val events = streamEvents("""{"choices":[{"delta":{"content":"末尾"},"finish_reason":"length"}]}""", DONE)
+        assertEquals(ChatStreamEvent.Content("末尾"), events.first())
+        assertEquals(2, events.size)
+        assertTrue((events.last() as ChatStreamEvent.Failure).message.contains("上限"))
+    }
+
+    @Test
+    fun error_inside_http_success_never_leaks_provider_text_or_emits_done() {
+        val events = streamEvents(
+            """{"choices":[{"delta":{"content":"一半"}}]}""",
+            """{"error":{"message":"sensitive detail"}}""",
+            DONE,
+        )
+        assertEquals(2, events.size)
+        val failure = events.last() as ChatStreamEvent.Failure
+        assertEquals(AiErrorKind.SERVER, failure.kind)
+        assertTrue("sensitive" !in failure.message)
+    }
+
+    @Test
+    fun stop_with_text_is_a_valid_terminator_without_done() {
+        val events = streamEvents("""{"choices":[{"delta":{"content":"完整"},"finish_reason":"stop"}]}""")
+        assertEquals(listOf(ChatStreamEvent.Content("完整"), ChatStreamEvent.Done), events)
+    }
+
+    @Test
+    fun filtered_finish_cannot_be_reported_as_success() {
+        val events = streamEvents("""{"choices":[{"finish_reason":"content_filter"}]}""", DONE)
+        assertTrue(events.single() is ChatStreamEvent.Failure)
+    }
+
     @Test
     fun streams_content_and_reasoning_then_done() = runBlocking {
         server.enqueue(

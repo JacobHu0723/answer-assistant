@@ -8,6 +8,8 @@ import com.jacob.answerassistant.data.repository.SessionStore
 import com.jacob.answerassistant.overlay.OverlayController
 import com.jacob.answerassistant.session.SessionManager
 import com.jacob.answerassistant.session.SessionState
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -178,6 +180,23 @@ class HistoryViewModelTest {
 
         assertThat(vm.sessions.value.map { it.id }).containsExactly("s2")
     }
+
+    @Test
+    fun clearing_history_uses_the_manager_and_reports_failure_for_retry() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val vm = historyViewModel()
+            coEvery { sessionManager.clearHistory() } throws IllegalStateException("clear failed")
+            vm.clearAll()
+            runCurrent()
+            assertThat(vm.clearFailed.value).isTrue()
+            assertThat(vm.isClearing.value).isFalse()
+            coEvery { sessionManager.clearHistory() } returns Unit
+            vm.clearAll()
+            runCurrent()
+            assertThat(vm.clearFailed.value).isFalse()
+            coVerify(exactly = 2) { sessionManager.clearHistory() }
+            verify { overlay.dismissPanel() }
+        }
 
     @Test
     fun deleting_the_streaming_session_stops_it_and_dismisses_the_panel() =

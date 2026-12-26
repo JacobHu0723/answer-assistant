@@ -25,6 +25,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Clock
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -115,10 +117,13 @@ class SettingsViewModelTest {
                 darkTheme = secondArg(),
             )
         }
-        coEvery { store.setCustomProvider(any(), any()) } answers {
+        coEvery { store.setCustomProvider(any(), any(), any()) } answers {
+            val select = thirdArg<Boolean>()
             settingsState.value = settingsState.value.copy(
                 customBaseUrl = firstArg(),
                 customModel = secondArg(),
+                defaultProviderId = if (select) "custom" else settingsState.value.defaultProviderId,
+                defaultModelId = if (select) secondArg() else settingsState.value.defaultModelId,
             )
         }
         return store
@@ -128,13 +133,14 @@ class SettingsViewModelTest {
         client: AiClient = FakeAiClient(),
         permissionProvider: FakePermissionStatusProvider = this.permissionProvider,
         updateController: UpdateController = this.updateController,
+        io: CoroutineDispatcher = mainDispatcherRule.dispatcher,
     ): SettingsViewModel =
         SettingsViewModel(
             keyStore = keyStore,
             settingsStore = settingsStore,
             aiClient = client,
             permissionStatusProvider = permissionProvider,
-            ioDispatcher = mainDispatcherRule.dispatcher,
+            ioDispatcher = io,
             updateController = updateController,
         )
 
@@ -150,12 +156,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun saved_key_hint_shows_only_the_last_four_characters() = runTest {
+    fun saved_key_hint_preserves_only_the_standard_prefix_and_last_four_characters() = runTest {
         val vm = newViewModel()
 
         vm.saveKey("deepseek", "sk-secret-1234")
 
+        assertThat(vm.keyHints.value["deepseek"]).isEqualTo("sk-••••1234")
+        vm.saveKey("deepseek", "other-secret-1234")
         assertThat(vm.keyHints.value["deepseek"]).isEqualTo("••••1234")
+        vm.saveKey("deepseek", "sk-1234")
+        assertThat(vm.keyHints.value["deepseek"]).isEqualTo("••••")
     }
 
     @Test
@@ -319,6 +329,107 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun a_failed_key_write_does_not_activate_the_new_endpoint() = runTest {
+        val vm = newViewModel()
+        keyStore.failWrites = true
+        val write = vm.saveCustomKey("https://other.example/v1", "vision", "new-key")
+        assertThat(runCatching { write.await() }.exceptionOrNull()).isInstanceOf(java.io.IOException::class.java)
+        assertThat(vm.settings.value.defaultProviderId).isEqualTo("deepseek")
+        assertThat(vm.settings.value.customBaseUrl).isEmpty()
+    }
+
+    @Test
+    fun a_slow_save_cannot_overtake_a_test_or_a_subsequent_clear() = runTest {
+        // Simulate a busy IO pool where newer tasks finish before an older write.
+        val pending = ArrayDeque<Runnable>()
+        val io = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                pending.addLast(block)
+            }
+        }
+        fun drain() {
+            while (pending.isNotEmpty()) pending.removeLast().run()
+        }
+        val client = FakeAiClient()
+        val vm = newViewModel(client, io = io)
+        drain()
+        val url = "https://current.example/v1"
+        vm.saveCustomKey(url, "vision", "sk-new")
+        vm.testCustomConnection(url, "vision", "")
+        vm.selectProvider("deepseek", "deepseek-flash")
+        drain()
+        assertThat(client.lastApiKey).isEqualTo("sk-new")
+        assertThat(vm.settings.value.defaultProviderId).isEqualTo("deepseek")
+        vm.saveCustomKey(url, "vision", "sk-replacement")
+        vm.clearAllKeys()
+        drain()
+        assertThat(keyStore.getKey("custom:$url")).isNull()
+        assertThat(vm.keyHints.value.values).containsExactly(null, null)
+    }
+
+    @Test
+    fun testing_a_draft_does_not_use_stale_saved_settings_or_save_a_temporary_key() = runTest {
+        val client = FakeAiClient()
+        val vm = newViewModel(client)
+        vm.saveCustom("https://previous.example/v1", "previous")
+        vm.testCustomConnection(" https://current.example/v1/ ", " vision ", "sk-temp")
+        assertThat(client.lastConfig!!.baseUrl).isEqualTo("https://current.example/v1")
+        assertThat(client.lastConfig!!.model).isEqualTo("vision")
+        assertThat(client.lastApiKey).isEqualTo("sk-temp")
+        vm.testCustomConnection("https://current.example/v1", "vision", "")
+        assertThat(client.calls).isEqualTo(1)
+        vm.testCustomConnection("http://invalid.example", "vision", "sk-temp")
+        assertThat(client.calls).isEqualTo(1)
+        assertThat(vm.customError.value).isEqualTo(R.string.settings_custom_error_https_required)
+    }
+
+    @Test
+    fun switching_custom_endpoint_isolates_saved_keys_and_hints() = runTest {
+        val client = FakeAiClient()
+        val vm = newViewModel(client)
+        vm.saveCustom("https://one.example/v1/", "first")
+        vm.saveKey("custom", "sk-first-1234")
+        assertThat(vm.keyHints.value["custom:https://one.example/v1"]).isEqualTo("sk-••••1234")
+        vm.saveCustom("https://one.example/v2", "second")
+        vm.testConnection("custom", "")
+        assertThat(client.calls).isEqualTo(0)
+        assertThat(vm.keyHints.value["custom:https://one.example/v2"]).isNull()
+        assertThat(vm.testResult.value).isEqualTo(TestResult.Failed(R.string.settings_test_missing_key))
+        vm.saveKey("custom", "sk-second-5678")
+        vm.saveCustom("https://one.example/v1", "other-model")
+        vm.testConnection("custom", "")
+        assertThat(client.lastApiKey).isEqualTo("sk-first-1234")
+        assertThat(client.lastConfig!!.model).isEqualTo("other-model")
+        assertThat(vm.keyHints.value["custom:https://one.example/v1"]).isEqualTo("sk-••••1234")
+        vm.clearAllKeys()
+        vm.testConnection("custom", "")
+        assertThat(client.calls).isEqualTo(1)
+    }
+
+    @Test
+    fun an_unbound_legacy_key_cannot_be_used_to_test_a_custom_endpoint() = runTest {
+        keyStore.putKey("custom", "sk-legacy")
+        val client = FakeAiClient()
+        val vm = newViewModel(client)
+        vm.saveCustom("https://other.example/v1", "vision")
+        vm.testConnection("custom", "")
+        assertThat(client.calls).isEqualTo(0)
+        assertThat(vm.keyHints.value["custom:https://other.example/v1"]).isNull()
+    }
+
+    @Test
+    fun completing_custom_configuration_activates_it_and_tracks_the_model() = runTest {
+        val vm = newViewModel()
+        vm.saveCustom("https://one.example/v1", "first")
+        assertThat(vm.settings.value.defaultProviderId).isEqualTo("custom")
+        assertThat(vm.settings.value.defaultModelId).isEqualTo("first")
+        vm.saveCustom("https://one.example/v1", "next")
+        assertThat(vm.settings.value.defaultModelId).isEqualTo("next")
+        vm.selectProvider("deepseek", "deepseek-flash")
+        assertThat(vm.settings.value.defaultProviderId).isEqualTo("deepseek")
+    }
+
+    @Test
     fun custom_connection_uses_the_normalized_custom_config() = runTest {
         settingsState.value = AppSettings(
             defaultProviderId = "custom",
@@ -369,7 +480,7 @@ class SettingsViewModelTest {
 
         assertThat(vm.customError.value)
             .isEqualTo(R.string.settings_custom_error_https_required)
-        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any(), any()) }
         assertThat(settingsStore.settings.first().customBaseUrl).isEmpty()
     }
 
@@ -381,7 +492,7 @@ class SettingsViewModelTest {
 
         assertThat(vm.customError.value)
             .isEqualTo(R.string.settings_custom_error_invalid_url)
-        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any(), any()) }
         assertThat(settingsStore.settings.first().customBaseUrl).isEmpty()
     }
 
@@ -393,7 +504,7 @@ class SettingsViewModelTest {
 
         assertThat(vm.customError.value)
             .isEqualTo(R.string.settings_custom_error_model_required)
-        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any()) }
+        coVerify(exactly = 0) { settingsStore.setCustomProvider(any(), any(), any()) }
         assertThat(settingsStore.settings.first().customModel).isEmpty()
     }
 
@@ -549,10 +660,12 @@ class SettingsViewModelTest {
 
     private class FakeApiKeyStore : ApiKeyStore {
         private val keys = linkedMapOf<String, String>()
+        var failWrites = false
 
         override fun getKey(providerId: String): String? = keys[providerId]
 
         override fun putKey(providerId: String, key: String) {
+            if (failWrites) throw java.io.IOException()
             keys[providerId] = key
         }
 

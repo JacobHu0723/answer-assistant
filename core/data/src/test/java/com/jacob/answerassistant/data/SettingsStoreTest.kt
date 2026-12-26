@@ -119,6 +119,18 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun selecting_custom_saves_the_address_and_active_model_together() = runTest {
+        store.setQuickMode(true)
+        store.setCustomProvider(" https://one.example/v1/ ", " vision ", select = true)
+        val current = store.settings.first()
+        assertThat(current.defaultProviderId).isEqualTo("custom")
+        assertThat(current.defaultModelId).isEqualTo("vision")
+        assertThat(current.customModel).isEqualTo(current.defaultModelId)
+        assertThat(current.customBaseUrl).isEqualTo("https://one.example/v1")
+        assertThat(current.quickMode).isTrue()
+    }
+
+    @Test
     fun setCustomProvider_keeps_the_other_settings() = runTest {
         store.setDefaultModel("bailian", "qwen-plus")
         store.setQuickMode(true)

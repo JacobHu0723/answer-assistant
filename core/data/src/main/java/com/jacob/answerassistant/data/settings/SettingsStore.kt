@@ -56,11 +56,15 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) : SettingsSou
         }
     }
 
-    /** Persists the user-defined provider; blank values are stored as-is and rejected by consumers. */
-    suspend fun setCustomProvider(baseUrl: String, model: String) {
+    /** Optionally activate a validated provider in the same snapshot as its endpoint. */
+    suspend fun setCustomProvider(baseUrl: String, model: String, select: Boolean = false) {
         dataStore.edit { prefs ->
             prefs[KEY_CUSTOM_BASE_URL] = normalizeBaseUrl(baseUrl)
             prefs[KEY_CUSTOM_MODEL] = normalizeModel(model)
+            if (select) {
+                prefs[KEY_DEFAULT_PROVIDER] = "custom"
+                prefs[KEY_DEFAULT_MODEL] = normalizeModel(model)
+            }
         }
     }
 

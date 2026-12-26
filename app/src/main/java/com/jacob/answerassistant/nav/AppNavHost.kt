@@ -169,7 +169,6 @@ fun AppNavHost(
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val testResult by viewModel.testResult.collectAsStateWithLifecycle()
             val keyHints by viewModel.keyHints.collectAsStateWithLifecycle()
-            val customError by viewModel.customError.collectAsStateWithLifecycle()
             val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
             val updateState by viewModel.updateState.collectAsStateWithLifecycle()
             SettingsScreen(
@@ -177,9 +176,10 @@ fun AppNavHost(
                 settings = settings,
                 testResult = testResult,
                 keyHints = keyHints,
-                customError = customError,
-                onSaveKey = viewModel::saveKey,
-                onSaveCustom = viewModel::saveCustom,
+                onSaveKey = { id, key -> viewModel.saveKey(id, key).await() },
+                onSaveCustom = { url, model -> viewModel.saveCustom(url, model).await() },
+                onSaveCustomKey = { url, model, key -> viewModel.saveCustomKey(url, model, key).await() },
+                onTestCustomConnection = viewModel::testCustomConnection,
                 onTestConnection = viewModel::testConnection,
                 onSelectProvider = viewModel::selectProvider,
                 onSetQuickMode = viewModel::setQuickMode,

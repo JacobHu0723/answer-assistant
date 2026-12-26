@@ -1,8 +1,10 @@
 package com.jacob.answerassistant.ui.history
 
 import android.content.ClipboardManager
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -85,6 +87,21 @@ class SessionDetailScreenTest {
                 onDelete = onDelete,
             )
         }
+    }
+
+    @Test
+    fun reopening_a_failed_answer_shows_the_incomplete_status() {
+        setDetail(messages = listOf(message("m2", "assistant", "部分回答", status = "error")))
+        val label = composeRule.onNodeWithText("回答未完成").performScrollTo().assertIsDisplayed()
+        // Only sample the warning label. Both light and dark palettes use red ink.
+        val pixels = label.captureToImage().toPixelMap()
+        val redInk = (0 until pixels.height).any { y ->
+            (0 until pixels.width).any { x ->
+                val color = pixels[x, y]
+                color.red - maxOf(color.green, color.blue) > 0.25f
+            }
+        }
+        assertTrue("The incomplete answer warning must be visibly red", redInk)
     }
 
     @Test
