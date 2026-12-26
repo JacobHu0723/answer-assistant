@@ -105,6 +105,8 @@ private val SwipeDeleteWidth = 92.dp
 /** Swipe distance past which the row stays open on release (`dx < -46`). */
 private val SwipeOpenThreshold = 46.dp
 
+private val SearchListGap = 12.dp
+
 /**
  * History tab, ported from the prototype's `#screen-history`: a 32sp title with a 44dp clear
  * button, a 48dp search field, date groups (今天 / 昨天 / date), and cards with a gradient
@@ -203,7 +205,10 @@ fun HistoryScreen(
                         .fillMaxWidth()
                         .weight(1f),
                 )
+                TabBarSpacer()
             } else {
+                // Keep the gap below the search field outside the scrollable viewport.
+                Spacer(Modifier.height(SearchListGap))
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -215,9 +220,9 @@ fun HistoryScreen(
                         bottom = 96.dp,
                     ),
                 ) {
-                    groups.forEach { group ->
+                    groups.forEachIndexed { index, group ->
                         item(key = "date_${group.label}") {
-                            GroupLabel(group.label)
+                            GroupLabel(group.label, isFirst = index == 0)
                         }
                         items(group.sessions, key = { it.id }) { session ->
                             SwipeableHistoryCard(
@@ -230,7 +235,6 @@ fun HistoryScreen(
                     }
                 }
             }
-            TabBarSpacer()
         }
     }
 }
@@ -290,10 +294,12 @@ private fun SearchField(
 }
 
 @Composable
-private fun GroupLabel(label: String) {
+private fun GroupLabel(label: String, isFirst: Boolean) {
+    // The fixed gap already accounts for part of the first heading's top spacing.
+    val topPadding = if (isFirst) 22.dp - SearchListGap else 22.dp
     Text(
         text = label,
-        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 9.dp),
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = topPadding, bottom = 9.dp),
         color = LocalAppColors.current.muted,
         fontSize = 14.sp,
         fontWeight = FontWeight(620),
