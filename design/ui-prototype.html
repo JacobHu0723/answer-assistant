@@ -451,8 +451,23 @@
   .row-tail.ok { color: var(--green); font-weight: 560; }
   .row-tail.warn { color: var(--orange); font-weight: 560; }
   .row-tail svg { width: 17px; height: 17px; }
-  .row.action { cursor: pointer; }
-  .row.action:active { opacity: .7; }
+  .row.action { position: relative; cursor: pointer; }
+  .row-ripple {
+    position: absolute; inset: 0 4px; pointer-events: none; overflow: hidden;
+  }
+  .row-ripple::after {
+    content: ""; position: absolute; left: var(--x); top: var(--y);
+    width: 280px; height: 280px; margin: -140px;
+    background: radial-gradient(circle closest-side,
+      color-mix(in srgb, var(--text) 16%, transparent),
+      color-mix(in srgb, var(--text) 12%, transparent) 65%, transparent);
+    animation: rowSpread .3s cubic-bezier(.33,.67,.67,1), rowFade .3s linear forwards;
+  }
+  @keyframes rowSpread { from { transform: scale(.09); } to { transform: scale(1); } }
+  @keyframes rowFade { to { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .row-ripple::after { transform: scale(.3); animation: rowFade .09s steps(1) forwards; }
+  }
   .provider-card { padding: 0 16px; }
   .provider-select {
     border: 0; background: transparent; font: inherit; color: var(--accent);
@@ -721,6 +736,7 @@
     padding: 12px 14px; font-size: 14px; line-height: 1.65; color: var(--text); margin-bottom: 16px;
   }
   .notes p { margin: 0 0 8px; } .notes p:last-child { margin-bottom: 0; }
+  .notes .assistance { font-size: 13px; }
   .notes ul { margin: 0; padding-left: 18px; }
   .dialog-actions { display: flex; gap: 8px; }
   .dialog-actions .btn { flex: 1; height: 46px; border-radius: 23px; font-size: 15px; padding: 0 10px; gap: 6px; white-space: nowrap; }
@@ -1056,13 +1072,13 @@
 
         <div class="section-title">思考 / 快速模式</div>
         <div class="card settings-group">
-          <div class="row">
+          <div class="row action" onclick="toggleQuickMode()">
             <div class="row-icon"><svg><use href="#i-spark"/></svg></div>
             <div class="row-main">
               <div class="row-title">快速模式</div>
               <div class="row-sub" id="quickModeSub">减少思考耗时，适合选择与填空</div>
             </div>
-            <button class="switch on" id="quickModeSwitch" role="switch" aria-checked="true" aria-label="快速模式" onclick="toggleQuickMode()"></button>
+            <button class="switch on" id="quickModeSwitch" role="switch" aria-checked="true" aria-label="快速模式"></button>
           </div>
         </div>
 
@@ -1300,6 +1316,7 @@
         <div class="dialog">
           <h2>开源许可与隐私</h2>
           <div class="notes">
+            <p><strong>作者：Jacob Hu</strong><br><span class="assistance">使用了 DeepSeek 和 ChatGPT 协助开发。</span></p>
             <p>本应用使用以下开源组件：</p>
             <ul>
               <li>Compose</li>
@@ -1546,6 +1563,22 @@
     const open = card.classList.toggle('open');
     card.setAttribute('aria-expanded', String(open));
   }
+
+  document.querySelectorAll('#screen-settings .row.action').forEach(row => {
+    row.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      row.querySelector('.row-ripple')?.remove();
+      const ripple = document.createElement('span');
+      ripple.className = 'row-ripple';
+      ripple.setAttribute('aria-hidden', 'true');
+      row.append(ripple);
+      const rect = ripple.getBoundingClientRect();
+      ripple.style.setProperty('--x', (event.clientX - rect.left) / rect.width * 100 + '%');
+      ripple.style.setProperty('--y', (event.clientY - rect.top) / rect.height * 100 + '%');
+      ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+    });
+    row.addEventListener('pointercancel', () => row.querySelector('.row-ripple')?.remove());
+  });
 
   function toggleQuickMode() {
     quickMode = !quickMode;

@@ -94,6 +94,14 @@ class SettingsDialogTest {
             hasText(context.getString(R.string.settings_about_licenses_title)) and
                 hasAnyAncestor(hasTestTag(SETTINGS_ABOUT_DIALOG_TAG)),
         ).assertIsDisplayed()
+        composeRule.onNode(
+            hasText("作者：Jacob Hu") and
+                hasAnyAncestor(hasTestTag(SETTINGS_ABOUT_DIALOG_TAG)),
+        ).assertIsDisplayed()
+        composeRule.onNode(
+            hasText("使用了 DeepSeek 和 ChatGPT 协助开发。") and
+                hasAnyAncestor(hasTestTag(SETTINGS_ABOUT_DIALOG_TAG)),
+        ).assertIsDisplayed()
 
         composeRule.onNodeWithTag(SETTINGS_ABOUT_DIALOG_CLOSE_TAG).performClick()
 

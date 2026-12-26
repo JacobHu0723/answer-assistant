@@ -88,6 +88,8 @@
     <string name="settings_about_version_title">版本</string>
     <string name="settings_about_licenses">开源许可与隐私</string>
     <string name="settings_about_licenses_title">开源许可与隐私</string>
+    <string name="settings_about_author">作者：Jacob Hu</string>
+    <string name="settings_about_assistance">使用了 DeepSeek 和 ChatGPT 协助开发。</string>
     <string name="settings_about_licenses_body">本应用使用以下开源组件：\nCompose\nRoom\nOkHttp\nkotlinx.serialization\nHaze\nKaTeX\nmarkdown-it\n\n上述组件依据各自的开源许可发布。</string>
     <string name="settings_about_close">关闭</string>
     <string name="settings_key_label">API Key</string>

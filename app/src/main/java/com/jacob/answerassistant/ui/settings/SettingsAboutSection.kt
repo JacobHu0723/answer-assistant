@@ -170,6 +170,20 @@ internal fun AboutRows(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
+                    text = stringResource(R.string.settings_about_author),
+                    color = LocalAppColors.current.text,
+                    fontSize = 14.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.settings_about_assistance),
+                    color = LocalAppColors.current.text,
+                    fontSize = 13.sp,
+                    lineHeight = 23.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                Text(
                     text = stringResource(R.string.settings_about_licenses_body),
                     color = LocalAppColors.current.text,
                     fontSize = 14.sp,

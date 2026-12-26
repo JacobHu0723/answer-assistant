@@ -1,35 +1,51 @@
 package com.jacob.answerassistant.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -53,9 +69,11 @@ import com.jacob.answerassistant.designsystem.component.SectionTitle
 import com.jacob.answerassistant.designsystem.component.TabBarSpacer
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
 import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.permission.PermissionStatus
 import com.jacob.answerassistant.permission.PermissionTarget
 import com.jacob.answerassistant.update.UpdateUiState
+import kotlinx.coroutines.delay
 
 /** Test tags used by [SettingsScreen]; the screen can be tested without Hilt. */
 const val SETTINGS_QUICK_MODE_TAG = "settings_quick_mode"
@@ -297,14 +315,20 @@ internal fun SettingsRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     divider: Boolean = true,
-    onClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
     tail: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LocalAppColors.current
-    Row(
+    val interactions = remember { MutableInteractionSource() }
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .drawBehind {
                 if (divider) {
                     drawLine(
@@ -314,32 +338,103 @@ internal fun SettingsRow(
                         strokeWidth = 1.dp.toPx(),
                     )
                 }
-            }
-            .padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+            },
     ) {
-        RowIcon(icon)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = colors.text,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight(620),
-            )
-            if (subtitle != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            RowIcon(icon)
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    color = colors.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(top = 3.dp),
+                    text = title,
+                    color = colors.text,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight(620),
                 )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        color = colors.muted,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+            tail()
+        }
+        SettingsRowFeedback(interactions, Modifier.matchParentSize())
+    }
+}
+
+/** A short pulse at the actual press location, independent of how long the row is held. */
+@Composable
+private fun SettingsRowFeedback(interactions: InteractionSource, modifier: Modifier) {
+    val colors = LocalAppColors.current
+    val focused by interactions.collectIsFocusedAsState()
+    val hovered by interactions.collectIsHoveredAsState()
+    var press by remember { mutableStateOf<PressInteraction.Press?>(null) }
+    LaunchedEffect(interactions) {
+        // Release can arrive in the same frame as Press. Only cancellation stops a pulse early.
+        interactions.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> press = event
+                is PressInteraction.Cancel -> if (event.press === press) press = null
             }
         }
-        tail()
     }
+
+    val inset = 4.dp
+    val bounds = modifier.padding(horizontal = inset)
+    if (focused || hovered) Spacer(bounds.background(colors.chip))
+    val current = press ?: return
+    val reduced = rememberReducedMotion()
+    val progress = remember(current) { Animatable(0f) }
+    LaunchedEffect(current, reduced) {
+        if (reduced) {
+            delay(Tokens.PressDurationMs.toLong())
+        } else {
+            progress.animateTo(1f, tween(300, easing = LinearEasing))
+        }
+        if (press === current) press = null
+    }
+
+    val origin = current.pressPosition
+    val tint = colors.text
+    val brush = remember(tint) {
+        Brush.radialGradient(
+            0f to tint.copy(alpha = 0.16f),
+            0.65f to tint.copy(alpha = 0.12f),
+            1f to tint.copy(alpha = 0f),
+        )
+    }
+    Spacer(
+        bounds
+            .clipToBounds()
+            // Keep the wave circular even on short rows. Clip only its visible area.
+            .wrapContentSize(
+                align = if (origin.isSpecified) AbsoluteAlignment.TopLeft else Alignment.Center,
+                unbounded = true,
+            )
+            .size(280.dp)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                if (origin.isSpecified) {
+                    translationX = origin.x - inset.toPx() - size.width / 2f
+                    translationY = origin.y - size.height / 2f
+                }
+                val remaining = 1f - progress.value
+                // Expand from 9% to full radius with a quadratic ease-out.
+                val scale = if (reduced) 0.3f else 1f - 0.91f * remaining * remaining
+                scaleX = scale
+                scaleY = scale
+                alpha = remaining
+            }
+            .background(brush),
+    )
 }
 
 /** The prototype's `.row-icon`: a 34dp chip square with an 18dp glyph. */
