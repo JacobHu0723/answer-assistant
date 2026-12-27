@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -301,6 +302,51 @@ internal fun updateProgressLabel(state: UpdateUiState): UpdateProgressLabel? = w
     else -> null
 }
 
+/** Keep equal widths when possible, then share spare space before stacking the actions. */
+@Composable
+private fun UpdateDialogActions(onDismiss: () -> Unit, onDownload: () -> Unit) {
+    Layout(
+        content = {
+            Row {
+                DialogActionButton(
+                    text = stringResource(R.string.settings_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag(SETTINGS_UPDATE_DIALOG_CANCEL_TAG),
+                )
+            }
+            Row {
+                DialogActionButton(
+                    text = stringResource(R.string.settings_update_download_install),
+                    onClick = onDownload,
+                    tone = ButtonTone.Primary,
+                    icon = AnswerIcons.Download,
+                    modifier = Modifier.testTag(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG),
+                )
+            }
+        },
+    ) { (cancel, download), constraints ->
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val available = width - gap
+        val cancelMin = cancel.maxIntrinsicWidth(constraints.maxHeight)
+        val downloadMin = download.maxIntrinsicWidth(constraints.maxHeight)
+        val stacked = cancelMin + downloadMin > available
+        val cancelWidth = if (stacked) width else (available / 2).coerceIn(cancelMin, available - downloadMin)
+        val downloadWidth = if (stacked) width else available - cancelWidth
+        val first = cancel.measure(constraints.copy(minWidth = cancelWidth, maxWidth = cancelWidth))
+        val second = download.measure(constraints.copy(minWidth = downloadWidth, maxWidth = downloadWidth))
+        val height = if (stacked) first.height + gap + second.height else maxOf(first.height, second.height)
+        layout(width, height) {
+            first.placeRelative(0, 0)
+            if (stacked) {
+                second.placeRelative(0, first.height + gap)
+            } else {
+                second.placeRelative(first.width + gap, 0)
+            }
+        }
+    }
+}
+
 /**
  * The prototype's update dialog: 发现新版本, the pink version line, the notes card, then either
  * 取消 / 下载并安装 or a scaleX progress bar while the download runs.
@@ -329,20 +375,7 @@ private fun UpdateDialog(
         onDismiss = onDismiss,
         modifier = Modifier.testTag(SETTINGS_UPDATE_DIALOG_TAG),
         actions = if (downloading == null && !installing) {
-            {
-                DialogActionButton(
-                    text = stringResource(R.string.settings_cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag(SETTINGS_UPDATE_DIALOG_CANCEL_TAG),
-                )
-                DialogActionButton(
-                    text = stringResource(R.string.settings_update_download_install),
-                    onClick = onDownload,
-                    tone = ButtonTone.Primary,
-                    icon = AnswerIcons.Download,
-                    modifier = Modifier.testTag(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG),
-                )
-            }
+            { UpdateDialogActions(onDismiss, onDownload) }
         } else {
             null
         },
@@ -356,6 +389,8 @@ private fun UpdateDialog(
         )
         Box(
             modifier = Modifier
+                // Reserve space for the actions first. Long notes can scroll in the remaining height.
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .heightIn(max = 190.dp)
                 .clip(RoundedCornerShape(14.dp))

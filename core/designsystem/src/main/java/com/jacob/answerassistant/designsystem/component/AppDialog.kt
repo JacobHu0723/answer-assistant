@@ -155,5 +155,6 @@ fun RowScope.DialogActionButton(
         height = Tokens.DialogButtonHeight,
         radius = Tokens.DialogButtonRadius,
         fontSize = 15.sp,
+        horizontalPadding = if (icon != null) 10.dp else Tokens.ButtonHorizontalPadding,
     )
 }

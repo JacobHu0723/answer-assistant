@@ -3,6 +3,7 @@ package com.jacob.answerassistant.ui.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderPresets
@@ -22,11 +25,14 @@ import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.update.UpdateInfo
 import com.jacob.answerassistant.update.UpdateUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The dialog-bearing settings paths, run on the JVM so they are verified without a device.
@@ -118,6 +124,63 @@ class SettingsDialogTest {
         composeRule.onNodeWithText(context.getString(R.string.settings_privacy_update))
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w411dp-h914dp-xhdpi")
+    fun update_actions_show_both_labels_in_full() {
+        assertUpdateLabelsFit()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-xhdpi")
+    fun update_actions_show_both_labels_in_full_on_a_narrow_screen() {
+        assertUpdateLabelsFit()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w320dp-h440dp-xhdpi", fontScale = 1.5f)
+    fun narrow_update_dialog_keeps_both_labels_visible_with_large_text() {
+        assertUpdateLabelsFit(stacked = true)
+    }
+
+    private fun assertUpdateLabelsFit(stacked: Boolean = false) {
+        setSettingsContent(
+            updateState = UpdateUiState.Available(
+                UpdateInfo("0.2.0", "修复一些问题\n".repeat(12), "https://example.com/app.apk", 100L),
+            ),
+        )
+
+        // Semantics alone contains the full label even when the final glyph is clipped.
+        val labels = mapOf(
+            SETTINGS_UPDATE_DIALOG_CANCEL_TAG to "取消",
+            SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG to "下载并安装",
+        )
+        for ((tag, label) in labels) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithTag(tag).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(label, layout.layoutInput.text.text)
+            assertEquals(label, label.length, layout.getLineEnd(0, visibleEnd = true))
+            assertFalse(label, layout.isLineEllipsized(0))
+            // The semantics paragraph may span the entire slot. Check the actual line bounds.
+            assertTrue(label, layout.getLineLeft(0) >= 0 && layout.getLineRight(0) <= layout.size.width)
+        }
+
+        fun bounds(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val cancel = bounds(SETTINGS_UPDATE_DIALOG_CANCEL_TAG)
+        val download = bounds(SETTINGS_UPDATE_DIALOG_DOWNLOAD_TAG)
+        assertTrue(bounds(SETTINGS_UPDATE_DIALOG_NOTES_TAG).bottom < cancel.top)
+        assertTrue(download.bottom < bounds(SETTINGS_UPDATE_DIALOG_TAG).bottom)
+        if (stacked) {
+            assertTrue(cancel.bottom < download.top)
+        } else {
+            assertTrue(cancel.right < download.left)
+        }
     }
 
     @Test
