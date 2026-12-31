@@ -4,15 +4,21 @@ import java.io.IOException
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.DocumentBuilderFactory
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -22,21 +28,16 @@ import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
 
 /**
- * Reads the latest GitHub release for the app. This module owns its own client: the AI client
- * disables redirects, while GitHub must be allowed to redirect, and update traffic must not
- * share the streaming client's timeouts.
- *
- * The REST API is tried first. It is rate limited per IP (60 requests an hour for anonymous
- * callers), and shared or translated connections can exhaust that quota; in that case the public
- * releases Atom feed is used, which is not rate limited. The feed does not list assets, so the
- * fallback derives the download URL from the release tag: releases must publish their APK as
- * `answer-assistant-<version>.apk`.
+ * Reads the latest GitHub and Gitee releases with an isolated HTTP client. If the GitHub API
+ * fails, its Atom feed can still supply a tag. Both hosts publish the same signed asset using
+ * the stable name `answer-assistant-<version>.apk`.
  */
 class UpdateChecker(
     private val httpClient: OkHttpClient = createHttpClient(),
     private val currentVersion: String,
     private val releasesUrl: String = DEFAULT_RELEASES_URL,
     private val feedUrl: String = DEFAULT_FEED_URL,
+    private val mirrorUrl: String? = DEFAULT_GITEE_URL,
     private val fallbackApkUrlFor: (String) -> String = ::fallbackApkUrl,
 ) {
 
@@ -50,61 +51,106 @@ class UpdateChecker(
 
     enum class FailureKind { NETWORK, RATE_LIMIT, SERVER, INVALID_RESPONSE }
 
-    /**
-     * Latest release lookup; network work runs off the caller's thread. A failed API request is
-     * retried once against the Atom feed; when both fail the API failure is reported.
-     */
-    suspend fun check(): Result = withContext(Dispatchers.IO) {
-        val primary = checkApi()
-        if (primary !is Result.Failure) return@withContext primary
-        checkFeed().takeUnless { it is Result.Failure } ?: primary
-    }
-
-    private fun checkApi(): Result = fetch(releasesUrl, "application/vnd.github+json") { body ->
-        parse(body)
-    }
-
-    private fun checkFeed(): Result = fetch(feedUrl, "application/atom+xml") { body ->
-        parseFeed(body)
-    }
-
-    /**
-     * Performs one GET and maps transport/status failures. [parse] runs only for a 2xx body.
-     */
-    private fun fetch(url: String, accept: String, parse: (String) -> Result): Result {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", accept)
-            .header("User-Agent", "AnswerAssistant/$currentVersion")
-            .get()
-            .build()
-        return try {
-            httpClient.newCall(request).execute().use { response ->
-                if (response.code == 403 || response.code == 429) {
-                    val kind = if (response.code == 429 || isRateLimited(response)) {
-                        FailureKind.RATE_LIMIT
-                    } else {
-                        FailureKind.SERVER
-                    }
-                    return Result.Failure(kind, "HTTP ${response.code}")
-                }
-                if (!response.isSuccessful) {
-                    return Result.Failure(FailureKind.SERVER, "HTTP ${response.code}")
-                }
-                val body = response.body?.string()
-                    ?: return invalid("Empty response")
-                parse(body)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: IOException) {
-            Result.Failure(FailureKind.NETWORK, error.message ?: "Network error")
-        } catch (error: Exception) {
-            invalid(error.message ?: "Malformed response")
+    /** Prefer the fastest usable source, giving its peer time to report a newer version. */
+    suspend fun check(): Result = coroutineScope {
+        val url = mirrorUrl ?: return@coroutineScope checkGitHub()
+        val github = async { checkGitHub() }
+        val gitee = async { fetch(url, "application/json") { parse(it, mirror = true) } }
+        val mirrorFirst = select {
+            github.onAwait { false }
+            gitee.onAwait { true }
         }
+        val fast = if (mirrorFirst) gitee.await() else github.await()
+        val peer = if (mirrorFirst) github else gitee
+        val other = when (fast) {
+            is Result.Failure -> peer.await()
+            else -> withTimeoutOrNull(if (fast is Result.Available) 1200L else 3500L) { peer.await() }
+        }
+        peer.cancel()
+        if (mirrorFirst) choose(other, fast, true) else choose(fast, other, false)
     }
 
-    private fun parse(body: String): Result {
+    private suspend fun checkGitHub(): Result {
+        val primary = fetch(releasesUrl, "application/vnd.github+json") { parse(it) }
+        if (primary !is Result.Failure) return primary
+        return fetch(feedUrl, "application/atom+xml", ::parseFeed).takeUnless { it is Result.Failure } ?: primary
+    }
+
+    private fun choose(primary: Result?, mirror: Result?, mirrorFirst: Boolean): Result {
+        val gh = (primary as? Result.Available)?.info
+        val ge = (mirror as? Result.Available)?.info
+        if (gh == null && ge == null) {
+            if (primary == Result.UpToDate || mirror == Result.UpToDate) return Result.UpToDate
+            return primary ?: mirror ?: invalid("No available source")
+        }
+        val preferred = when {
+            gh == null -> checkNotNull(ge)
+            ge == null -> gh
+            gh.versionName != ge.versionName ->
+                if (compareVersions(gh.versionName, ge.versionName)!! >= 0) gh else ge
+            gh.sha256 != null && !gh.sha256.equals(ge.sha256, ignoreCase = true) ->
+                return Result.Available(gh)
+            else -> gh.copy(
+                apkUrl = if (mirrorFirst) ge.apkUrl else gh.apkUrl,
+                apkSize = gh.apkSize.takeIf { it > 0 } ?: ge.apkSize,
+                sha256 = gh.sha256 ?: ge.sha256,
+                releaseNotes = gh.releaseNotes.ifEmpty { ge.releaseNotes },
+            )
+        }
+        val version = preferred.versionName
+        val alternate = if (preferred.apkUrl == giteeApkUrl(version)) {
+            fallbackApkUrlFor(version)
+        } else {
+            giteeApkUrl(version)
+        }
+        return Result.Available(preferred.copy(alternateApkUrl = alternate))
+    }
+
+    /** Cancellation must also stop the socket when the faster source already answered. */
+    private suspend fun fetch(url: String, accept: String, parse: (String) -> Result): Result =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", accept)
+                .header("User-Agent", "AnswerAssistant/$currentVersion")
+                .build()
+            val call = httpClient.newCall(request)
+            call.timeout().timeout(10, TimeUnit.SECONDS)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resume(Result.Failure(FailureKind.NETWORK, e.message ?: "Network error"))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val outcome = try {
+                        response.use { parseResponse(it, parse) }
+                    } catch (error: IOException) {
+                        Result.Failure(FailureKind.NETWORK, error.message ?: "Network error")
+                    } catch (error: Exception) {
+                        invalid(error.message ?: "Malformed response")
+                    }
+                    continuation.resume(outcome)
+                }
+            })
+        }
+
+    private fun parseResponse(response: Response, parse: (String) -> Result): Result {
+        if (!response.isSuccessful) {
+            val kind = if (response.code == 429 || (response.code == 403 && isRateLimited(response))) {
+                FailureKind.RATE_LIMIT
+            } else {
+                FailureKind.SERVER
+            }
+            return Result.Failure(kind, "HTTP ${response.code}")
+        }
+        val body = response.body ?: return invalid("Empty response")
+        val source = body.source()
+        if (source.request(2_000_001L)) return invalid("Response too large")
+        return parse(body.string())
+    }
+
+    private fun parse(body: String, mirror: Boolean = false): Result {
         val root = try {
             Json.parseToJsonElement(body) as? JsonObject
         } catch (_: Exception) {
@@ -113,27 +159,41 @@ class UpdateChecker(
 
         val tag = root.string("tag_name")?.trim()
             ?: return invalid("Missing tag_name")
+        if ((root["prerelease"] as? JsonPrimitive)?.booleanOrNull == true ||
+            (root["draft"] as? JsonPrimitive)?.booleanOrNull == true || !releaseTag.matches(tag)
+        ) return invalid("Not a stable release")
         val comparison = compareVersions(tag, currentVersion)
             ?: return invalid("Unparsable version: $tag")
         if (comparison <= 0) return Result.UpToDate
 
+        val version = tag.removePrefix("v").removePrefix("V")
+        val expectedUrl = if (mirror) giteeApkUrl(version) else fallbackApkUrlFor(version)
         val apk = (root["assets"] as? JsonArray)
             ?.mapNotNull { it as? JsonObject }
             ?.firstOrNull { asset ->
-                asset.string("name")?.endsWith(".apk", ignoreCase = true) == true &&
-                    asset.string("browser_download_url") != null
+                if (mirrorUrl != null) {
+                    asset.string("name") == "answer-assistant-$version.apk" &&
+                        asset.string("browser_download_url") == expectedUrl
+                } else {
+                    asset.string("name")?.endsWith(".apk", ignoreCase = true) == true &&
+                        asset.string("browser_download_url") != null
+                }
             }
             ?: return invalid("Release has no downloadable APK asset")
 
+        val notes = root.string("body").orEmpty()
+        val published = checksumFooter.find(notes)?.groupValues?.get(1)
+        // Gitee omits the asset digest. Require the footer we publish with the same APK.
+        val digest = if (mirror) published ?: return invalid("Missing mirror checksum")
+        else apk.string("digest")?.removePrefix("sha256:")?.takeIf { it.isNotBlank() } ?: published
+        if (mirrorUrl != null && digest != null && !checksum.matches(digest)) return invalid("Invalid digest")
         return Result.Available(
             UpdateInfo(
-                versionName = tag.removePrefix("v").removePrefix("V"),
-                releaseNotes = root.string("body").orEmpty(),
+                versionName = version,
+                releaseNotes = checksumFooter.replace(notes, "").trim(),
                 apkUrl = apk.string("browser_download_url")!!,
                 apkSize = (apk["size"] as? JsonPrimitive)?.longOrNull ?: 0L,
-                sha256 = apk.string("digest")
-                    ?.removePrefix("sha256:")
-                    ?.takeIf { it.isNotBlank() },
+                sha256 = digest?.lowercase(),
             ),
         )
     }
@@ -166,19 +226,20 @@ class UpdateChecker(
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: return invalid("Feed entry has no title")
+        if (!releaseTag.matches(tag)) return invalid("Not a stable release")
         val comparison = compareVersions(tag, currentVersion)
             ?: return invalid("Unparsable version: $tag")
         if (comparison <= 0) return Result.UpToDate
 
         val versionName = tag.removePrefix("v").removePrefix("V")
-        val notes = entry.getElementsByTagName("content").item(0)?.textContent.orEmpty()
+        val notes = htmlToPlainText(entry.getElementsByTagName("content").item(0)?.textContent.orEmpty())
         return Result.Available(
             UpdateInfo(
                 versionName = versionName,
-                releaseNotes = htmlToPlainText(notes),
+                releaseNotes = checksumFooter.replace(notes, "").trim(),
                 apkUrl = fallbackApkUrlFor(versionName),
                 apkSize = 0L,
-                sha256 = null,
+                sha256 = checksumFooter.find(notes)?.groupValues?.get(1)?.lowercase(),
             ),
         )
     }
@@ -194,6 +255,16 @@ class UpdateChecker(
             response.header("Retry-After") != null
 
     companion object {
+        private val releaseTag = Regex("""[vV]?[0-9]+\.[0-9]+\.[0-9]+""")
+        private val checksum = Regex("""[a-fA-F0-9]{64}""")
+        private val checksumFooter = Regex("""(?im)^SHA-?256:[ \t]*([a-f0-9]{64})\s*\z""")
+
+        const val DEFAULT_GITEE_URL =
+            "https://gitee.com/api/v5/repos/jacobhu0723/answer-assistant/releases/latest"
+
+        fun giteeApkUrl(versionName: String): String =
+            "https://gitee.com/jacobhu0723/answer-assistant/releases/download/v$versionName/answer-assistant-$versionName.apk"
+
         const val DEFAULT_RELEASES_URL =
             "https://api.github.com/repos/JacobHu0723/answer-assistant/releases/latest"
 
@@ -209,10 +280,10 @@ class UpdateChecker(
 
         /** Redirects stay enabled: the releases API may answer with a redirect. */
         fun createHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 }

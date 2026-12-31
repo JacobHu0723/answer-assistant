@@ -1,6 +1,15 @@
 package com.jacob.answerassistant.ui
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +39,8 @@ import com.jacob.answerassistant.designsystem.component.TabItem
 import com.jacob.answerassistant.designsystem.icon.AnswerIcons
 import com.jacob.answerassistant.designsystem.theme.AnswerTheme
 import com.jacob.answerassistant.designsystem.theme.LocalAppColors
+import com.jacob.answerassistant.designsystem.theme.Tokens
+import com.jacob.answerassistant.designsystem.theme.rememberReducedMotion
 import com.jacob.answerassistant.nav.AppNavHost
 import com.jacob.answerassistant.nav.AppRoutes
 import com.jacob.answerassistant.nav.navigateToTab
@@ -166,12 +177,23 @@ fun AnswerApp(
                 }
             }
 
-            if (showTabBar) {
+            val reduced = rememberReducedMotion()
+            val routeTransition = updateTransition(currentRoute, label = "tabBarRoute")
+            routeTransition.AnimatedVisibility(
+                visible = { route -> tabs.any { it.route == route } },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = if (!reduced && routeTransition.currentState == AppRoutes.FEEDBACK) {
+                    fadeIn(tween(140, 65)) +
+                        slideInVertically(tween(Tokens.ScreenEnterDurationMs, 45, Tokens.EaseOut)) { it / 3 }
+                } else EnterTransition.None,
+                exit = if (!reduced && currentRoute == AppRoutes.FEEDBACK) {
+                    fadeOut(tween(95)) + slideOutVertically(tween(145)) { it / 3 }
+                } else ExitTransition.None,
+            ) {
                 FloatingTabBar(
                     items = tabs,
-                    selectedRoute = currentRoute,
-                    onSelect = navController::navigateToTab,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    selectedRoute = if (showTabBar) currentRoute else routeTransition.currentState,
+                    onSelect = { if (showTabBar) navController.navigateToTab(it) },
                     glassModifier = tabBarHaze,
                 )
             }

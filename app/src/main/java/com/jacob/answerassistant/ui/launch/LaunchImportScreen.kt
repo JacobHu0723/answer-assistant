@@ -4,7 +4,9 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,17 +32,23 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.designsystem.component.AppButton
+import com.jacob.answerassistant.designsystem.component.AppDialog
 import com.jacob.answerassistant.designsystem.component.ButtonTone
+import com.jacob.answerassistant.designsystem.component.CircleIconButton
+import com.jacob.answerassistant.designsystem.component.DialogActionButton
 import com.jacob.answerassistant.designsystem.component.GlassCard
 import com.jacob.answerassistant.designsystem.component.PageTitle
 import com.jacob.answerassistant.designsystem.component.ScreenEnter
@@ -60,9 +72,11 @@ const val LAUNCH_PERMISSION_STRIP_TAG = "launch_permission_strip"
 /** Test tag of the album import button. */
 const val LAUNCH_IMPORT_TAG = "launch_import"
 
+const val LAUNCH_CAMERA_TAG = "launch_camera"
+
 /**
  * Launch screen, ported from the prototype's `#screen-launch`: brand row, two-line hero title,
- * a live status card, the dual-state run button (start / exit), album import, a permission strip
+ * a live status card, the dual-state run button (start / exit), camera, album import, a permission strip
  * that leads to the settings tab, and the capture tips card.
  *
  * A denied permission shows an inline error with a retry action. The run button never starts a
@@ -81,16 +95,43 @@ fun LaunchImportScreen(
     onRetry: () -> Unit = {},
     onExit: () -> Unit = {},
     onImportAlbum: () -> Unit = {},
+    onOpenCamera: () -> Unit = {},
     onAlbumErrorAction: (AlbumImportAction) -> Unit = {},
     onOpenPermissions: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
+    val height = LocalConfiguration.current.screenHeightDp
+    val showTipsInline = height >= 790 && LocalDensity.current.fontScale <= 1.15f
+    var showTips by rememberSaveable { mutableStateOf(false) }
 
     // Returning from a system permission page must show the new grant without a restart (I10).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefreshPermissions() }
 
+    if (showTips) {
+        AppDialog(
+            title = stringResource(R.string.launch_tips_title),
+            headerIcon = AnswerIcons.Info,
+            onDismiss = { showTips = false },
+            actions = {
+                DialogActionButton(
+                    text = stringResource(R.string.settings_about_close),
+                    onClick = { showTips = false },
+                    tone = ButtonTone.Primary,
+                )
+            },
+        ) {
+            Text(
+                stringResource(R.string.launch_tips_body),
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                color = LocalAppColors.current.muted,
+                textAlign = TextAlign.Center,
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+            )
+        }
+    }
     ScreenEnter(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -99,9 +140,11 @@ fun LaunchImportScreen(
                 .padding(horizontal = Tokens.PageHorizontalPadding)
                 .padding(top = 8.dp),
         ) {
-            BrandRow()
-            Spacer(Modifier.height(18.dp))
-            PageTitle(stringResource(R.string.launch_hero_title))
+            BrandRow(showTipsIcon = !showTipsInline) { showTips = true }
+            if (height >= 675) {
+                Spacer(Modifier.height(18.dp))
+                PageTitle(stringResource(R.string.launch_hero_title))
+            }
             Spacer(Modifier.height(16.dp))
             StatusCard(isCapturing = isCapturing)
             Spacer(Modifier.height(16.dp))
@@ -113,14 +156,21 @@ fun LaunchImportScreen(
             )
             Spacer(Modifier.height(10.dp))
             AppButton(
+                text = stringResource(R.string.camera_title),
+                onClick = onOpenCamera,
+                enabled = !isImporting,
+                modifier = Modifier.fillMaxWidth().testTag(LAUNCH_CAMERA_TAG),
+                tone = ButtonTone.Secondary,
+                icon = AnswerIcons.Camera,
+            )
+            Spacer(Modifier.height(10.dp))
+            AppButton(
                 text = stringResource(
                     if (isImporting) R.string.launch_importing else R.string.launch_import_album,
                 ),
                 onClick = onImportAlbum,
                 enabled = !isImporting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(LAUNCH_IMPORT_TAG),
+                modifier = Modifier.fillMaxWidth().testTag(LAUNCH_IMPORT_TAG),
                 tone = ButtonTone.Secondary,
                 icon = AnswerIcons.Image,
             )
@@ -141,15 +191,17 @@ fun LaunchImportScreen(
             }
             Spacer(Modifier.height(14.dp))
             PermissionStrip(status = permissionStatus, onClick = onOpenPermissions)
-            SectionTitle(stringResource(R.string.launch_tips_title))
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.launch_tips_body),
-                    modifier = Modifier.padding(16.dp),
-                    color = LocalAppColors.current.muted,
-                    fontSize = 14.sp,
-                    lineHeight = 23.sp,
-                )
+            if (showTipsInline) {
+                SectionTitle(stringResource(R.string.launch_tips_title))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.launch_tips_body),
+                        modifier = Modifier.padding(16.dp),
+                        color = LocalAppColors.current.muted,
+                        fontSize = 14.sp,
+                        lineHeight = 23.sp,
+                    )
+                }
             }
             TabBarSpacer()
             Spacer(Modifier.height(24.dp))
@@ -188,7 +240,7 @@ private fun Modifier.brandGlass(): Modifier = clip(CircleShape).drawWithCache {
 }
 
 @Composable
-private fun BrandRow() {
+private fun BrandRow(showTipsIcon: Boolean, onTips: () -> Unit) {
     val colors = LocalAppColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -208,10 +260,14 @@ private fun BrandRow() {
         Spacer(Modifier.width(10.dp))
         Text(
             text = stringResource(R.string.app_name),
+            modifier = Modifier.weight(1f),
             color = colors.text,
             fontSize = 20.sp,
             fontWeight = FontWeight(620),
         )
+        if (showTipsIcon) {
+            CircleIconButton(AnswerIcons.Info, stringResource(R.string.launch_tips_title), onTips)
+        }
     }
 }
 
@@ -326,42 +382,56 @@ private fun ErrorRow(
 @Composable
 private fun PermissionStrip(status: PermissionStatus, onClick: () -> Unit) {
     val colors = LocalAppColors.current
+    val permissions = listOf(
+        stringResource(R.string.launch_permission_overlay) to status.overlayGranted,
+        stringResource(R.string.launch_permission_notifications) to status.notificationsEnabled,
+        stringResource(R.string.launch_permission_battery) to status.batteryOptimizationIgnored,
+    )
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag(LAUNCH_PERMISSION_STRIP_TAG)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.launch_permission_label),
-                color = colors.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight(560),
-                maxLines = 1,
-            )
-            PermissionChip(
-                label = stringResource(R.string.launch_permission_overlay),
-                granted = status.overlayGranted,
-            )
-            PermissionChip(
-                label = stringResource(R.string.launch_permission_notifications),
-                granted = status.notificationsEnabled,
-            )
-            PermissionChip(
-                label = stringResource(R.string.launch_permission_battery),
-                granted = status.batteryOptimizationIgnored,
-            )
-            Spacer(Modifier.weight(1f))
-            Icon(
-                imageVector = AnswerIcons.ChevronRight,
-                contentDescription = null,
-                tint = colors.muted,
-                modifier = Modifier.size(17.dp),
-            )
+            // Keep room for the longest label and the chevron, even with larger system text.
+            val compact = maxWidth < 170.dp + 150.dp * LocalDensity.current.fontScale
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!compact) {
+                    Text(
+                        text = stringResource(R.string.launch_permission_label),
+                        color = colors.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight(560),
+                    )
+                }
+                permissions.forEach { (label, granted) ->
+                    if (compact) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            PermissionStatusIcon(granted, Modifier.size(17.dp))
+                            PermissionLabel(label)
+                        }
+                    } else {
+                        PermissionChip(label, granted)
+                    }
+                }
+                if (!compact) Spacer(Modifier.weight(1f))
+                Icon(
+                    imageVector = AnswerIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.muted,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }
@@ -373,22 +443,35 @@ private fun PermissionChip(label: String, granted: Boolean) {
         modifier = Modifier
             .clip(CircleShape)
             .background(colors.chip)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(
-            imageVector = if (granted) AnswerIcons.Check else AnswerIcons.Warn,
-            contentDescription = null,
-            tint = if (granted) colors.green else colors.orange,
-            modifier = Modifier.size(13.dp),
-        )
-        Text(
-            text = label,
-            color = colors.text,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight(560),
-            maxLines = 1,
-        )
+        PermissionStatusIcon(granted, Modifier.size(13.dp))
+        PermissionLabel(label)
     }
+}
+
+@Composable
+private fun PermissionStatusIcon(granted: Boolean, modifier: Modifier) {
+    val colors = LocalAppColors.current
+    Icon(
+        imageVector = if (granted) AnswerIcons.Check else AnswerIcons.Warn,
+        contentDescription = if (granted) "已授予" else "待设置",
+        tint = if (granted) colors.green else colors.orange,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun PermissionLabel(label: String) {
+    Text(
+        text = label,
+        modifier = Modifier.width(IntrinsicSize.Max),
+        color = LocalAppColors.current.text,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight(560),
+        textAlign = TextAlign.Center,
+    )
 }

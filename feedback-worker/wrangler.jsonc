@@ -1,0 +1,20 @@
+{
+  "name": "answer-assistant-feedback",
+  "main": "src/index.mjs",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "kv_namespaces": [
+    { "binding": "IMAGES", "id": "f7abe06c309d40e987dead6b65ae1ae8" }
+  ],
+  "durable_objects": { "bindings": [
+    { "name": "QUOTA", "class_name": "FeedbackQuota" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FeedbackQuota"] }],
+  "ratelimits": [
+    { "name": "POST_LIMIT", "namespace_id": "18801", "simple": { "limit": 3, "period": 60 } },
+    { "name": "GET_LIMIT", "namespace_id": "18802", "simple": { "limit": 90, "period": 60 } }
+  ]
+}

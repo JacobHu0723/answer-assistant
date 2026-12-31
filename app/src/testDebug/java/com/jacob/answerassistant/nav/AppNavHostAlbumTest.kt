@@ -82,6 +82,8 @@ class AppNavHostAlbumTest {
     /** Records picker launches without leaving the test process. */
     private class RecordingRegistry : ActivityResultRegistry() {
         var launches = 0
+        var lastInput: Any? = null
+        var code = 0
 
         override fun <I, O> onLaunch(
             requestCode: Int,
@@ -90,6 +92,8 @@ class AppNavHostAlbumTest {
             options: ActivityOptionsCompat?,
         ) {
             launches++
+            lastInput = input
+            code = requestCode
         }
     }
 
@@ -175,6 +179,29 @@ class AppNavHostAlbumTest {
 
     private fun pickAnImageThatFailsToDecode() {
         albumViewModel.onImagePicked(Uri.parse("content://media/picker/0/1"))
+    }
+
+    @Test
+    fun camera_permission_is_requested_only_after_tap_and_denial_leaves_album_available() {
+        setAppNavHost()
+        compose.waitForIdle()
+        assertThat(registry.launches).isEqualTo(0)
+        compose.onNodeWithText(string(R.string.camera_title)).performClick()
+        compose.waitForIdle()
+        assertThat(registry.launches).isEqualTo(0)
+        val cancel = compose.onNodeWithText("取消").assertIsDisplayed()
+        val allow = compose.onNodeWithText("允许访问").assertIsDisplayed()
+        assertThat(cancel.fetchSemanticsNode().boundsInRoot.width)
+            .isWithin(1f).of(allow.fetchSemanticsNode().boundsInRoot.width)
+        allow.performClick()
+        compose.waitForIdle()
+        assertThat(registry.launches).isEqualTo(1)
+        assertThat(registry.lastInput).isEqualTo(android.Manifest.permission.CAMERA)
+        compose.runOnIdle { registry.dispatchResult(registry.code, false) }
+        compose.onNodeWithText(string(R.string.camera_settings)).assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithTag(LAUNCH_IMPORT_TAG).performClick()
+        assertThat(registry.launches).isEqualTo(2)
     }
 
     @Test

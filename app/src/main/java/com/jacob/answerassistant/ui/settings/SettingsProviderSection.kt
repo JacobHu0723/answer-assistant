@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jacob.answerassistant.R
 import com.jacob.answerassistant.ai.ProviderConfig
-import com.jacob.answerassistant.data.secure.apiKeyId
 import com.jacob.answerassistant.data.settings.AppSettings
 import com.jacob.answerassistant.designsystem.component.AppButton
 import com.jacob.answerassistant.designsystem.component.ButtonTone
@@ -196,8 +195,7 @@ internal class ProviderDraft(settings: AppSettings) {
     var error by mutableStateOf<Int?>(null)
 
     fun changeAddress(value: String) {
-        // A key entered for one endpoint must never be sent to a different one.
-        if (apiKeyId(CUSTOM_PROVIDER_ID, value) != apiKeyId(CUSTOM_PROVIDER_ID, address)) key = ""
+        // Only manually typed text lives in this draft. Stored keys stay scoped to their URL.
         address = value
         error = null
     }

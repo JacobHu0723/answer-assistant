@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -52,6 +55,7 @@ fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    headerIcon: ImageVector? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -113,8 +117,19 @@ fun AppDialog(
                         .pointerInput(Unit) { detectTapGestures { } }
                         .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
                 ) {
+                    if (headerIcon != null) {
+                        Icon(
+                            imageVector = headerIcon,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                .padding(bottom = 12.dp).size(52.dp)
+                                .background(colors.accentSoft, CircleShape).padding(12.dp),
+                        )
+                    }
                     Text(
                         text = title,
+                        modifier = if (headerIcon != null) Modifier.align(Alignment.CenterHorizontally) else Modifier,
                         color = colors.text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight(720),
@@ -144,6 +159,7 @@ fun RowScope.DialogActionButton(
     tone: ButtonTone = ButtonTone.Secondary,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    compactPadding: Boolean = false,
 ) {
     AppButton(
         text = text,
@@ -155,6 +171,6 @@ fun RowScope.DialogActionButton(
         height = Tokens.DialogButtonHeight,
         radius = Tokens.DialogButtonRadius,
         fontSize = 15.sp,
-        horizontalPadding = if (icon != null) 10.dp else Tokens.ButtonHorizontalPadding,
+        horizontalPadding = if (icon != null || compactPadding) 10.dp else Tokens.ButtonHorizontalPadding,
     )
 }

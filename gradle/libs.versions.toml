@@ -14,6 +14,7 @@ navigation = "2.8.5"
 lifecycle = "2.8.7"
 savedstate = "1.2.1"
 activityCompose = "1.9.3"
+cameraX = "1.4.2"
 junit = "4.13.2"
 truth = "1.4.4"
 robolectric = "4.14.1"
@@ -26,6 +27,9 @@ mockk = "1.13.13"
 haze = "1.1.0"
 
 [libraries]
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cameraX" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "cameraX" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "cameraX" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }

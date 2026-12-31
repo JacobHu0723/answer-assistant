@@ -30,6 +30,7 @@ class UpdateCheckerTest {
         currentVersion = currentVersion,
         releasesUrl = server.url(RELEASES_PATH).toString(),
         feedUrl = server.url(FEED_PATH).toString(),
+        mirrorUrl = null,
     )
 
     private fun enqueueFeed(xml: String, code: Int = 200) {

@@ -238,14 +238,25 @@ class CustomEndpointTest {
     }
 
     @Test
-    fun editing_the_address_discards_an_unsaved_key_even_before_focus_loss() {
-        compose.setContent { AnswerTheme { SettingsScreen(settings = settings) } }
+    fun entering_key_first_keeps_it_through_url_and_model_edits_until_save() {
+        val saves = mutableListOf<Triple<String, String, String>>()
+        compose.setContent {
+            AnswerTheme {
+                SettingsScreen(settings = settings, onSaveCustomKey = { url, model, key ->
+                    saves += Triple(url, model, key)
+                })
+            }
+        }
         val key = compose.onNodeWithTag(settingsKeyFieldTag("custom"))
         key.performScrollTo().performClick()
         key.performTextInput("unsaved")
+        compose.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG).performTextReplacement("")
         compose.onNodeWithTag(SETTINGS_CUSTOM_BASE_URL_TAG)
             .performScrollTo().performTextReplacement("https://two.example/v1")
-        key.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        compose.onNodeWithTag(SETTINGS_CUSTOM_MODEL_TAG).performTextReplacement("next")
+        compose.onNodeWithTag(settingsSaveKeyTag("custom")).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(Triple("https://two.example/v1", "next", "unsaved")), saves)
     }
 
     @Test

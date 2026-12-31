@@ -26,6 +26,20 @@ class LaunchImportScreenTest {
         InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
     @Test
+    fun camera_entry_opens_only_the_viewfinder() {
+        var opened = 0
+        var picks = 0
+        composeRule.setContent {
+            AnswerTheme {
+                LaunchImportScreen(onOpenCamera = { opened++ }, onImportAlbum = { picks++ })
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.camera_title)).assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+        assertEquals(0, picks)
+    }
+
+    @Test
     fun capturing_shows_the_live_status_and_the_run_button_exits() {
         var exits = 0
         composeRule.setContent {

@@ -66,6 +66,15 @@
             line-height: 1.75;
         }
 
+        /* Compose sizes the answer WebView from this box. Keep child margins inside it. */
+        html[data-variant="detail"] #content {
+            display: flow-root;
+        }
+
+        html[data-variant="detail"] #content > :last-child {
+            margin-bottom: 0;
+        }
+
         html[data-variant="detail"] h1,
         html[data-variant="detail"] h2,
         html[data-variant="detail"] h3,

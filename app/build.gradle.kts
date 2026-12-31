@@ -16,8 +16,8 @@ android {
         applicationId = "com.jacob.answerassistant"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -59,6 +59,9 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
@@ -70,6 +73,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.hilt.navigation.compose)
     implementation(libs.coil.compose)
+    implementation(libs.okhttp)
     // R67: backdrop blur lives in the app module only, so the Haze API never leaks into
     // :core:designsystem.
     implementation(libs.haze)
@@ -94,6 +98,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
+    testImplementation(libs.mockwebserver)
     // Compose UI tests also run on the JVM under Robolectric, so the device is not the only
     // place the stateless screens can be exercised.
     testImplementation(platform(libs.compose.bom))

@@ -16,6 +16,18 @@ import androidx.compose.ui.unit.dp
  * Material's filled icon set.
  */
 object AnswerIcons {
+    val Feedback: ImageVector = strokeIcon(
+        "Feedback",
+        "M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-6l-5 3v-3.2A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4Z",
+        "M8 9h8M8 13h5",
+    )
+
+    /** Rounded camera body and a clear lens at the same stroke weight as Scan and Image. */
+    val Camera: ImageVector = strokeIcon(
+        "Camera",
+        "M6.5 6.5 8.2 4h7.6l1.7 2.5H19a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9.5a3 3 0 0 1 3-3Z",
+        "M8 13a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+    )
 
     /** Scan frame with a centre line (`#i-scan`). */
     val Scan: ImageVector = strokeIcon(

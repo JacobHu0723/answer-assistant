@@ -63,6 +63,7 @@ internal fun AboutRows(
     updateState: UpdateUiState,
     onCheckUpdates: (Boolean) -> Unit,
     onDownloadAndInstall: () -> Unit,
+    onFeedback: () -> Unit = {},
 ) {
     var showLicenses by remember { mutableStateOf(false) }
     var dismissedVersion by remember { mutableStateOf<String?>(null) }
@@ -138,6 +139,13 @@ internal fun AboutRows(
         }
     }
 
+    SettingsRow(
+        icon = AnswerIcons.Feedback,
+        title = stringResource(R.string.feedback_title),
+        onClick = onFeedback,
+    ) {
+        RowTail(text = "", icon = AnswerIcons.ChevronRight)
+    }
     SettingsRow(
         icon = AnswerIcons.Lock,
         title = stringResource(R.string.settings_about_licenses),

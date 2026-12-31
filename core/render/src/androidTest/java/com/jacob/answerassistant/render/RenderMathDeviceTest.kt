@@ -24,6 +24,27 @@ import java.util.concurrent.TimeUnit
 class RenderMathDeviceTest {
 
     @Test
+    fun streamed_detail_stays_at_top_and_does_not_leak_the_trailing_margin() = withPage { view ->
+        val report = evalJs(view, """
+            (function() {
+                var api = window.AnswerRender;
+                api.setVariant(true);
+                api.setTransparent(true);
+                api.setMarkdown('答案：A', false);
+                api.appendChunk('\n\n依据。'.repeat(80));
+                var content = document.getElementById('content');
+                return JSON.stringify({
+                    top: content.firstElementChild.getBoundingClientRect().top,
+                    extra: document.documentElement.scrollHeight - Math.ceil(content.getBoundingClientRect().height)
+                });
+            })()
+        """.trimIndent())
+        val result = JSONObject(report)
+        assertTrue(report, result.getDouble("top") >= 0)
+        assertTrue(report, result.getDouble("extra") <= 1)
+    }
+
+    @Test
     fun inline_math_survives_the_markdown_emphasis_rule() {
         val report = renderAndInspect(SAMPLE)
 

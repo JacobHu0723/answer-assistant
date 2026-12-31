@@ -100,6 +100,23 @@ class AlbumImportViewModelTest {
     )
 
     @Test
+    fun photo_submits_once_without_opening_the_album_decoder() = runTest {
+        val vm = newViewModel()
+        val photo = requireNotNull(decoder.bitmap)
+        every { sessionManager.startCapture(any(), any()) } returns Unit
+        vm.onPhotoTaken(photo)
+        vm.onPhotoTaken(photo)
+        vm.onImagePicked(uri)
+        runCurrent()
+        assertThat(vm.isImporting.value).isTrue()
+        currentSessionId.value = CREATED_SESSION_ID
+        runCurrent()
+        verify(exactly = 1) { sessionManager.startCapture(photo, "camera") }
+        assertThat(decoder.decodeCalls).isEqualTo(0)
+        assertThat(vm.createdSessionId.value).isEqualTo(CREATED_SESSION_ID)
+    }
+
+    @Test
     fun picking_an_image_decodes_once_and_starts_album_capture() = runTest {
         val vm = newViewModel()
 

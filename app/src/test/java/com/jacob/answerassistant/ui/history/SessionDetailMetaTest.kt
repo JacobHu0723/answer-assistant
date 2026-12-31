@@ -24,6 +24,13 @@ class SessionDetailMetaTest {
     )
 
     @Test
+    fun camera_hides_only_the_initial_synthetic_question() {
+        val first = message("m1", "user").copy(content = "请解答照片中央的题目")
+        val followUp = first.copy(id = "m2")
+        assertThat(detailVisibleMessages(listOf(first, followUp))).containsExactly(followUp)
+    }
+
+    @Test
     fun turns_count_the_user_questions() {
         val messages = listOf(
             message("m1", "user"),

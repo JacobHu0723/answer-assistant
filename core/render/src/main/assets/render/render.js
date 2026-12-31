@@ -52,6 +52,10 @@
     }
 
     function scrollToBottom() {
+        // Detail grows to fit its contents. Only the floating panel scrolls inside the WebView.
+        if (document.documentElement.getAttribute('data-variant') === 'detail') {
+            return;
+        }
         window.scrollTo(0, document.documentElement.scrollHeight);
     }
 
@@ -501,6 +505,9 @@
      */
     function setVariant(detail) {
         document.documentElement.setAttribute('data-variant', detail ? 'detail' : 'panel');
+        if (detail && window.scrollY) {
+            window.scrollTo(0, 0);
+        }
         // The variant changes the type scale, so which formulas overflow changes with it.
         scheduleMathScrollState();
     }

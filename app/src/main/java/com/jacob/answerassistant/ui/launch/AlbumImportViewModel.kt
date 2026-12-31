@@ -9,6 +9,7 @@ import com.jacob.answerassistant.R
 import com.jacob.answerassistant.di.IoDispatcher
 import com.jacob.answerassistant.image.AlbumImageDecoder
 import com.jacob.answerassistant.session.SessionManager
+import com.jacob.answerassistant.session.PromptBuilder
 import com.jacob.answerassistant.session.SessionState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -80,13 +81,23 @@ class AlbumImportViewModel @Inject constructor(
     fun onImagePicked(uri: Uri) {
         if (_isImporting.value) return
         lastPickedUri = uri
+        submit(SOURCE_ALBUM) { decodeOrReportError(uri) }
+    }
+
+    fun onPhotoTaken(bitmap: Bitmap) {
+        if (_isImporting.value) return
+        lastPickedUri = null
+        submit(PromptBuilder.CAMERA_SOURCE) { bitmap }
+    }
+
+    private fun submit(source: String, load: suspend () -> Bitmap?) {
         _error.value = null
         _isImporting.value = true
 
         viewModelScope.launch {
             try {
-                val bitmap = decodeOrReportError(uri) ?: return@launch
-                sessionManager.startCapture(bitmap, SOURCE_ALBUM)
+                val bitmap = load() ?: return@launch
+                sessionManager.startCapture(bitmap, source)
                 when (val outcome = awaitSession()) {
                     is Outcome.Created -> _createdSessionId.value = outcome.sessionId
                     Outcome.Configuration -> _error.value = AlbumImportError.MissingConfig

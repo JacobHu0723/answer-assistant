@@ -120,6 +120,44 @@ class SessionManagerTest {
     }
 
     @Test
+    fun camera_targets_the_center_on_capture_and_regeneration_and_accepts_a_new_question_number() = runTest {
+        val manager = newManager()
+        manager.startCapture(bitmap(), "camera")
+        advanceUntilIdle()
+        val session = store.sessions.values.single()
+        assertThat(session.source).isEqualTo("camera")
+        assertThat(store.getMessages(session.id).first().content).isEqualTo("请解答照片中央的题目")
+        val initial = aiClient.lastMessages
+        assertThat(initial.first().content).contains("画面中央")
+        assertThat(initial.first().content).contains("【题目】")
+        assertThat(initial.first().content).doesNotContain("找出截图中所有题目")
+        assertThat(initial[1].imageBase64).isEqualTo("encoded-image")
+        imageStore.loadResult = bitmap()
+        aiClient.send(ChatStreamEvent.Content("解答"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        assertThat(manager.regenerate(session.id)).isTrue()
+        advanceUntilIdle()
+        assertThat(aiClient.lastMessages.first().content).isEqualTo(initial.first().content)
+        assertThat(aiClient.lastMessages[1].imageBase64).isEqualTo("encoded-image")
+        aiClient.send(ChatStreamEvent.Content("新解答"))
+        aiClient.send(ChatStreamEvent.Done)
+        advanceUntilIdle()
+        assertThat(manager.sendFollowUp("解答第 3 题")).isTrue()
+        advanceUntilIdle()
+        assertThat(aiClient.lastMessages.first().content).contains("指定题号")
+        assertThat(aiClient.lastMessages.last().content).isEqualTo("解答第 3 题")
+        assertThat(aiClient.lastMessages[1].imageBase64).isEqualTo("encoded-image")
+    }
+
+    @Test
+    fun album_keeps_the_original_all_questions_prompt() = runTest {
+        newManager().startCapture(bitmap(), "album")
+        advanceUntilIdle()
+        assertThat(aiClient.lastMessages.first().content).contains("找出截图中所有题目")
+    }
+
+    @Test
     fun a_new_stream_waits_for_reconciliation_and_stays_streaming() = runTest {
         val stale = store.createSession("history/old.webp", "screen", "model", "旧")
         store.addMessage(stale.id, "assistant", "旧的部分", null, "model", "streaming")

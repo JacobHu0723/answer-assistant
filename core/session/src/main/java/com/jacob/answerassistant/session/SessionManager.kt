@@ -258,7 +258,8 @@ class SessionManager @Inject constructor(
                     val imagePath = imageStore.saveScreenshot(bitmap, UUID.randomUUID().toString())
                     val session = sessionStore.createSession(imagePath, source, setup.provider.model, TITLE_PENDING)
                     sessionId = session.id
-                    sessionStore.addMessage(session.id, ROLE_USER, INITIAL_USER_TEXT, null, null, STATUS_DONE)
+                    val question = if (source == PromptBuilder.CAMERA_SOURCE) PromptBuilder.CAMERA_QUESTION else INITIAL_USER_TEXT
+                    sessionStore.addMessage(session.id, ROLE_USER, question, null, null, STATUS_DONE)
                     val placeholder = sessionStore.addMessage(
                         session.id,
                         ROLE_ASSISTANT,
@@ -270,7 +271,7 @@ class SessionManager @Inject constructor(
                     val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
                     assistant = stream
                     val imageBase64 = imageEncoder.toBase64Jpeg(bitmap)
-                    val prompt = promptBuilder.build(emptyList(), imageBase64, INITIAL_USER_TEXT)
+                    val prompt = promptBuilder.build(emptyList(), imageBase64, question, source)
                     publishStreaming(
                         token,
                         session.id,
@@ -344,7 +345,7 @@ class SessionManager @Inject constructor(
                     )
                     val stream = AssistantMessage(placeholder.id, STATUS_STREAMING)
                     assistant = stream
-                    val prompt = promptBuilder.build(history, imageBase64, text)
+                    val prompt = promptBuilder.build(history, imageBase64, text, session.source)
                     publishStreaming(
                         token,
                         sessionId,
@@ -408,7 +409,7 @@ class SessionManager @Inject constructor(
 
                     val stream = AssistantMessage(assistantId, STATUS_STREAMING)
                     assistant = stream
-                    val prompt = promptBuilder.build(history, imageBase64, newUserText = null)
+                    val prompt = promptBuilder.build(history, imageBase64, newUserText = null, source = session.source)
                     // Do not clear the stored answer here: replacement is commit-on-content, so a
                     // failed or stopped retry cannot destroy what the user already has.
                     publishStreaming(

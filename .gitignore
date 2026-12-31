@@ -18,3 +18,8 @@ build-tmp/
 .playwright-mcp/
 design/screenshots/
 .tmp-screens/
+
+# Worker local state and credentials
+.wrangler/
+.dev.vars*
+*.pem

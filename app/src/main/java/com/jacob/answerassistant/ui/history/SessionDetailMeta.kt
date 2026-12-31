@@ -1,6 +1,7 @@
 package com.jacob.answerassistant.ui.history
 
 import com.jacob.answerassistant.data.db.MessageEntity
+import com.jacob.answerassistant.session.PromptBuilder
 import java.time.Instant
 import java.time.ZoneId
 
@@ -14,11 +15,13 @@ fun detailTurnCount(messages: List<MessageEntity>): Int =
 
 /**
  * The rows the detail page lays out. The capture flow seeds every session with a synthetic
- * 「请解答截图中的题目」 question; the screenshot card stands in for it, so repeating it as a
- * user bubble would be noise. Album imports never carry that text.
+ * question which is already represented by the image card.
  */
 fun detailVisibleMessages(messages: List<MessageEntity>): List<MessageEntity> =
-    messages.filterNot { it.role == ROLE_USER && it.content == SYNTHETIC_QUESTION }
+    messages.filterIndexed { index, message ->
+        message.role != ROLE_USER || (message.content != SYNTHETIC_QUESTION &&
+            !(index == 0 && message.content == PromptBuilder.CAMERA_QUESTION))
+    }
 
 /** Kept in sync with `SessionManager.INITIAL_USER_TEXT`. */
 internal const val SYNTHETIC_QUESTION = "请解答截图中的题目"

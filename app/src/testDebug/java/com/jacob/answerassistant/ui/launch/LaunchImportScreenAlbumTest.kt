@@ -32,6 +32,27 @@ class LaunchImportScreenAlbumTest {
         InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
     @Test
+    fun all_three_actions_stack_at_equal_width_on_a_regular_phone() {
+        compose.setContent { AnswerTheme { LaunchImportScreen() } }
+        val run = compose.onNodeWithTag(LAUNCH_RUN_TAG).assertIsDisplayed().fetchSemanticsNode()
+        val camera = compose.onNodeWithText(string(R.string.camera_title)).assertIsDisplayed().fetchSemanticsNode()
+        val album = compose.onNodeWithTag(LAUNCH_IMPORT_TAG).assertIsDisplayed().fetchSemanticsNode()
+        assertThat(run.boundsInRoot.bottom).isLessThan(camera.boundsInRoot.top)
+        assertThat(camera.boundsInRoot.bottom).isLessThan(album.boundsInRoot.top)
+        assertThat(camera.boundsInRoot.width).isEqualTo(run.boundsInRoot.width)
+        assertThat(album.boundsInRoot.width).isEqualTo(run.boundsInRoot.width)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w280dp-h873dp-xxhdpi")
+    fun narrow_screen_stacks_the_actions() {
+        compose.setContent { AnswerTheme(darkTheme = true) { LaunchImportScreen() } }
+        val camera = compose.onNodeWithText(string(R.string.camera_title)).assertIsDisplayed().fetchSemanticsNode()
+        val album = compose.onNodeWithTag(LAUNCH_IMPORT_TAG).assertIsDisplayed().fetchSemanticsNode()
+        assertThat(camera.boundsInRoot.bottom).isLessThan(album.boundsInRoot.top)
+    }
+
+    @Test
     fun album_button_opens_the_picker_flow() {
         var imports = 0
         compose.setContent {
@@ -55,6 +76,7 @@ class LaunchImportScreenAlbumTest {
 
         compose.onNodeWithText(string(R.string.launch_importing)).assertIsDisplayed()
         compose.onNodeWithTag(LAUNCH_IMPORT_TAG).assertIsNotEnabled()
+        compose.onNodeWithText(string(R.string.camera_title)).assertIsNotEnabled()
         compose.onNodeWithTag(LAUNCH_RUN_TAG).assertIsNotEnabled()
     }
 

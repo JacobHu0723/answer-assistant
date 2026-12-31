@@ -166,6 +166,7 @@ fun SettingsScreen(
     appVersion: String = BuildConfig.VERSION_NAME,
     updateState: UpdateUiState = UpdateUiState.Idle,
     onCheckUpdates: (Boolean) -> Unit = {},
+    onFeedback: () -> Unit = {},
     onDownloadAndInstall: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -271,6 +272,7 @@ fun SettingsScreen(
                     appVersion = appVersion,
                     updateState = updateState,
                     onCheckUpdates = onCheckUpdates,
+                    onFeedback = onFeedback,
                     onDownloadAndInstall = onDownloadAndInstall,
                 )
             }

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.StringRes
 import com.jacob.answerassistant.R
@@ -12,14 +13,12 @@ import com.jacob.answerassistant.di.UpdateHttpClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
-import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 
 /**
  * Downloads a release APK into the cache and commits it to a full-install `PackageInstaller`
@@ -37,13 +36,15 @@ class UpdateInstaller @Inject constructor(
         info: UpdateInfo,
         onProgress: (Int) -> Unit,
     ): InstallResult {
-        if (!isAllowedUpdateUrl(info.apkUrl)) {
+        if (!isAllowedUpdateUrl(info.apkUrl, info.versionName)) {
             return InstallResult.Failed(R.string.settings_update_error_invalid_url)
         }
         val apk = try {
             download(info, onProgress)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: InvalidUpdatePackage) {
+            return InstallResult.Failed(R.string.settings_update_error_install_invalid)
         } catch (_: IOException) {
             return InstallResult.Failed(R.string.settings_update_error_download_network)
         } catch (_: Exception) {
@@ -63,37 +64,24 @@ class UpdateInstaller @Inject constructor(
         withContext(ioDispatcher) {
             val directory = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
             val target = File(directory, "answer-assistant-${sanitize(info.versionName)}.apk")
-            val request = Request.Builder().url(info.apkUrl).get().build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Empty response body")
-                val total = body.contentLength().takeIf { it > 0L }
-                    ?: info.apkSize.takeIf { it > 0L }
-                    ?: -1L
-                var lastPercent = -1
-                body.byteStream().use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var copied = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            copied += read
-                            if (total > 0) {
-                                val percent = (copied * 100 / total).toInt().coerceIn(0, 100)
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    onProgress(percent)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            onProgress(100)
+            downloadRelease(httpClient, info, { target.outputStream() }, {
+                isSignedUpgrade(target, info.versionName)
+            }, onProgress)
             target
         }
+
+    @Suppress("DEPRECATION")
+    private fun isSignedUpgrade(apk: File, version: String): Boolean {
+        val manager = context.packageManager
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        val archive = manager.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
+        if (archive.packageName != context.packageName || archive.versionName != version ||
+            archive.longVersionCode <= installed.longVersionCode
+        ) return false
+        val trusted = installed.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        return trusted.isNotEmpty() && archive.signingInfo?.apkContentsSigners?.toSet() == trusted
+    }
 
     private fun install(apk: File) {
         val packageInstaller = context.packageManager.packageInstaller
@@ -139,18 +127,6 @@ class UpdateInstaller @Inject constructor(
         const val UPDATES_DIR = "updates"
         const val APK_NAME = "base.apk"
     }
-}
-
-/**
- * Only GitHub release downloads are accepted. The browser URL is checked here; OkHttp may
- * follow GitHub's redirect to its CDN afterwards.
- */
-internal fun isAllowedUpdateUrl(url: String): Boolean {
-    val uri = runCatching { URI(url) }.getOrNull() ?: return false
-    if (!uri.scheme.equals("https", ignoreCase = true)) return false
-    if (!uri.host.equals("github.com", ignoreCase = true)) return false
-    val path = uri.path
-    return !path.isNullOrBlank() && path != "/"
 }
 
 /** Chinese message for a `PackageInstaller` status code. */
